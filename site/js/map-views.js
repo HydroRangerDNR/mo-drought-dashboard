@@ -1,24 +1,60 @@
-// Shows the shapes of the current map view. A new view fades in while the old one fades out (200 ms). Streamgages
-// show only in view "flow", well-level squares only in "wlvl" and well-trend symbols only in "wtr", as in the dashboard.
-// Speed: after the page has drawn, the other views' files (views/<key>.geojson) and the site files are loaded in idle
-// moments, and each view's layer is added and drawn once out of sight, so switching views later shows the shapes at
-// once. A layer, once added, stays on the map (hidden), so going back to a view is instant too.
-import { loadView, loadJSON } from './data.js';
+// Shows the shapes of the current map view. A new view fades in while the old one fades out (200 ms). Never moves the
+// map. Four kinds of view (meta.view_info says which; a view not listed there is "polygons", or one of the three site
+// views):
+//   polygons  views/<key>.geojson: shapes filled with each feature's `color`.
+//   counties  views/<key>.json: {"classes": [[color, label], ...], "fips": {fips: class index or null}}; each county is
+//             filled with its class color (no fill for null).
+//   points    views/<key>.geojson: points drawn like the streamgages (see map-symbols.js pointStyle), hoverable and
+//             clickable (map-hover.js, map-select.js).
+//   sites     the streamgages ("flow"), well-level squares ("wlvl") and well-trend symbols ("wtr").
+// Speed: after the page has drawn, the other views' files are loaded in idle moments, and each view's layer is added
+// and drawn once out of sight, so switching views later shows the shapes at once. A layer, once added, stays on the map
+// (hidden), so going back to a view is instant too.
+import { loadJSON } from './data.js';
+import { addPickableLayer } from './map-hover.js';
+import { addPointImages, pointStyle } from './map-symbols.js';
 
 // Layer opacity 0.85 times fill alpha 210/255, as in the web map.
 const FILL_OPACITY = 0.85 * (210 / 255);
 const SITE_VIEWS = { flow: 'gages', wlvl: 'wells-level', wtr: 'wells-trend' };
 
 let map = null;
+let viewInfo = {};
 let shownView = null;
 let fadeMs = 200;
 let hideTimers = {};
 const loadedSiteSources = new Set();
+const pointsByView = new Map(); // view key -> Map(point id -> original GeoJSON feature)
 
 function layerId(key) {
   return `view-${key}`;
 }
 
+// 'polygons', 'counties', 'points' or 'sites'.
+export function viewKind(key) {
+  if (SITE_VIEWS[key]) {
+    return 'sites';
+  }
+  return (viewInfo[key] && viewInfo[key].kind) || 'polygons';
+}
+
+export function isSiteView(key) {
+  return viewKind(key) === 'sites';
+}
+
+function viewFile(key) {
+  const info = viewInfo[key] || {};
+  return info.file || `views/${key}.${info.kind === 'counties' ? 'json' : 'geojson'}`;
+}
+
+// The point feature of a points view by its id, as written in the file (a feature found on the map has its lists
+// turned into text).
+export function pointFeature(key, id) {
+  const points = pointsByView.get(key);
+  return (points && points.get(String(id))) || null;
+}
+
+// ------------------------------------------------------------------ adding a view's layer
 // True when every shape is a plain rectangle (the gridded views: soil moisture, rain, outlooks, ...).
 function isGrid(geojson) {
   const rings = (f) => (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates.flat() : f.geometry.coordinates);
@@ -28,7 +64,7 @@ function isGrid(geojson) {
   });
 }
 
-function addViewLayer(key, geojson) {
+function addPolygons(key, geojson) {
   map.addSource(layerId(key), { type: 'geojson', data: geojson });
   map.addLayer({
     id: layerId(key),
@@ -50,18 +86,118 @@ function addViewLayer(key, geojson) {
   }, 'playback');
 }
 
+// A counties view colors the map's own county shapes: one color per county, looked up by FIPS code.
+function addCounties(key, file) {
+  const classes = Array.isArray(file.classes) ? file.classes : [];
+  const pairs = Object.entries(file.fips || {})
+    .filter(([, index]) => Number.isInteger(index) && classes[index])
+    .flatMap(([fips, index]) => [fips, classes[index][0]]);
+  map.addLayer({
+    id: layerId(key),
+    type: 'fill',
+    source: 'counties',
+    layout: { visibility: 'none' },
+    filter: ['in', ['get', 'fips'], ['literal', pairs.filter((v, i) => i % 2 === 0)]],
+    paint: {
+      'fill-color': pairs.length ? ['match', ['get', 'fips'], ...pairs, 'rgba(0, 0, 0, 0)'] : 'rgba(0, 0, 0, 0)',
+      'fill-opacity': 0,
+      'fill-opacity-transition': { duration: fadeMs },
+    },
+  }, 'playback');
+}
+
+// A points view: symbols like the streamgages, a slightly larger copy for the hovered one, and a click target.
+function addPoints(key, geojson) {
+  const features = (geojson.features || []).filter((f) => f.geometry && f.geometry.type === 'Point');
+  features.forEach((f, i) => {
+    f.properties = f.properties || {};
+    if (f.properties.id === undefined || f.properties.id === null) {
+      f.properties.id = `${key}-${i}`;
+    }
+    const style = pointStyle(f.properties);
+    f.properties.symbol_image = style.image;
+    f.properties.symbol_radius = style.radius;
+  });
+  pointsByView.set(key, new Map(features.map((f) => [String(f.properties.id), f])));
+  addPointImages(map, features);
+  map.addSource(layerId(key), { type: 'geojson', data: { type: 'FeatureCollection', features }, promoteId: 'id' });
+  const layout = {
+    visibility: 'none',
+    'icon-image': ['get', 'symbol_image'],
+    'icon-allow-overlap': true,
+    'icon-ignore-placement': true,
+  };
+  map.addLayer({
+    id: layerId(key),
+    type: 'symbol',
+    source: layerId(key),
+    layout,
+    paint: { 'icon-opacity': 0, 'icon-opacity-transition': { duration: fadeMs } },
+  }, 'county-labels');
+  map.addLayer({
+    id: `${layerId(key)}-hover`,
+    type: 'symbol',
+    source: layerId(key),
+    layout: { ...layout, 'icon-size': 1.3 },
+    paint: { 'icon-opacity': ['coalesce', ['feature-state', 'grow'], 0] },
+  }, 'site-highlight');
+  addPickableLayer(layerId(key), 'point', (feature) => feature.properties.symbol_radius || 6.7, () => shownView === key);
+}
+
+function addViewLayer(key, file) {
+  const kind = viewKind(key);
+  if (kind === 'counties') {
+    addCounties(key, file);
+  } else if (kind === 'points') {
+    addPoints(key, file);
+  } else {
+    addPolygons(key, file);
+  }
+}
+
+// Loads a view's file and adds its layer, once. Resolves to true when the layer is on the map.
+async function ensureView(key) {
+  if (map.getLayer(layerId(key))) {
+    return true;
+  }
+  let file;
+  try {
+    file = await loadJSON(viewFile(key));
+  } catch (error) {
+    console.warn(`Could not load the shapes of map view ${key}.`, error);
+    return false;
+  }
+  // A second request for the same view may have added the layer while this one waited.
+  if (!map.getLayer(layerId(key))) {
+    addViewLayer(key, file);
+  }
+  return true;
+}
+
+// ------------------------------------------------------------------ showing and hiding
+function opacityProperty(key) {
+  return viewKind(key) === 'points' ? 'icon-opacity' : 'fill-opacity';
+}
+
+function setVisibility(key, visibility) {
+  map.setLayoutProperty(layerId(key), 'visibility', visibility);
+  if (map.getLayer(`${layerId(key)}-hover`)) {
+    map.setLayoutProperty(`${layerId(key)}-hover`, 'visibility', visibility);
+  }
+}
+
 function fadeIn(key) {
   clearTimeout(hideTimers[key]);
-  map.setLayoutProperty(layerId(key), 'visibility', 'visible');
-  map.setPaintProperty(layerId(key), 'fill-opacity', FILL_OPACITY);
+  setVisibility(key, 'visible');
+  map.setPaintProperty(layerId(key), opacityProperty(key), viewKind(key) === 'points' ? 1 : FILL_OPACITY);
 }
 
 function fadeOut(key) {
   if (!map.getLayer(layerId(key))) {
     return;
   }
-  map.setPaintProperty(layerId(key), 'fill-opacity', 0);
-  hideTimers[key] = setTimeout(() => map.setLayoutProperty(layerId(key), 'visibility', 'none'), fadeMs + 50);
+  map.setPaintProperty(layerId(key), opacityProperty(key), 0);
+  hideTimers[key] = setTimeout(() => setVisibility(key, 'none'), fadeMs + 50);
 }
 
 // Site layers need their GeoJSON file the first time they show.
@@ -79,10 +215,6 @@ async function ensureSites(sourceId) {
   }
 }
 
-export function isSiteView(key) {
-  return Boolean(SITE_VIEWS[key]);
-}
-
 function showSites(view) {
   Object.entries(SITE_VIEWS).forEach(([key, layer]) => {
     const visibility = key === view ? 'visible' : 'none';
@@ -96,31 +228,18 @@ function showSites(view) {
 }
 
 // Shows one view. Resolves when its shapes are on the map (or failed to load: the legend then still explains the
-// view and the panels still work). Never moves the map.
+// view and the panels still work).
 export async function showView(key) {
   const previous = shownView;
   shownView = key;
   showSites(key);
-  if (previous && previous !== key) {
+  if (previous && previous !== key && !SITE_VIEWS[previous]) {
     fadeOut(previous);
   }
   if (SITE_VIEWS[key]) {
     return;
   }
-  if (!map.getLayer(layerId(key))) {
-    let geojson;
-    try {
-      geojson = await loadView(key);
-    } catch (error) {
-      console.warn(`Could not load the shapes of map view ${key}.`, error);
-      return;
-    }
-    // A second request for the same view may have added the layer while this one waited.
-    if (!map.getLayer(layerId(key))) {
-      addViewLayer(key, geojson);
-    }
-  }
-  if (shownView === key) {
+  if (await ensureView(key) && shownView === key) {
     fadeIn(key);
   }
 }
@@ -139,35 +258,35 @@ function idle() {
 // Draws a hidden view once at opacity 0, so its map tiles are made now and not when the reader picks the view.
 function warmUp(key) {
   return new Promise((resolve) => {
-    map.setLayoutProperty(layerId(key), 'visibility', 'visible');
+    setVisibility(key, 'visible');
     map.once('idle', () => {
       if (shownView !== key) {
-        map.setLayoutProperty(layerId(key), 'visibility', 'none');
+        setVisibility(key, 'none');
       }
       resolve();
     });
   });
 }
 
-// keys: the polygon views to get ready, most likely next first.
+// keys: the views to get ready (any kind but sites), most likely next first.
 export async function preloadViews(keys) {
   await idle();
   await Promise.all(Object.keys(siteFiles).map((file) => loadJSON(siteFiles[file]).catch(() => null)));
   for (const key of keys) {
     await idle();
-    if (!map.getLayer(layerId(key))) {
-      let geojson;
+    let ready = Boolean(map.getLayer(layerId(key)));
+    if (!ready) {
       try {
-        geojson = await loadView(key);
+        const file = await loadJSON(viewFile(key));
+        if (!map.getLayer(layerId(key))) {
+          addViewLayer(key, file);
+        }
+        ready = true;
       } catch (error) {
-        continue; // tried again, with a message, if the reader picks the view
+        // tried again, with a message, if the reader picks the view
       }
-      if (map.getLayer(layerId(key))) {
-        continue;
-      }
-      addViewLayer(key, geojson);
     }
-    if (shownView !== key && map.getLayoutProperty(layerId(key), 'visibility') === 'none') {
+    if (ready && shownView !== key && map.getLayoutProperty(layerId(key), 'visibility') === 'none') {
       await warmUp(key);
     }
   }
@@ -176,12 +295,14 @@ export async function preloadViews(keys) {
 // Hides or shows the current view's shapes without changing the view (the playback draws its own county colors).
 export function setViewShapesHidden(hidden) {
   if (shownView && map.getLayer(layerId(shownView))) {
-    map.setPaintProperty(layerId(shownView), 'fill-opacity', hidden ? 0 : FILL_OPACITY);
+    const shown = viewKind(shownView) === 'points' ? 1 : FILL_OPACITY;
+    map.setPaintProperty(layerId(shownView), opacityProperty(shownView), hidden ? 0 : shown);
   }
 }
 
-export function setupViews(theMap, reducedMotion) {
+export function setupViews(theMap, meta, reducedMotion) {
   map = theMap;
+  viewInfo = meta.view_info || {};
   fadeMs = reducedMotion ? 0 : 200;
   hideTimers = {};
 }

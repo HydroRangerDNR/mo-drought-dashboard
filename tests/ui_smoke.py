@@ -27,6 +27,8 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
+import ui_v2
+
 DESKTOP = {'width': 1400, 'height': 875}
 SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'site')
 PHONE = {'width': 390, 'height': 844}
@@ -1263,6 +1265,8 @@ def main():
             lambda: test_popup_docking(c, page, base, args.out),
             lambda: test_site_search(c, page, base, args.out),
             lambda: test_smoothness_fixes(c, browser, base, args.out, errors),
+            # v2 page framework (tests/ui_v2.py, with the made-up data of tests/v2_fixture.py)
+            *ui_v2.steps(sys.modules[__name__], c, browser, base, args.out, errors),
         ]
         for step in steps:
             try:
@@ -1274,8 +1278,9 @@ def main():
     # NWS) can fail during a run (an outage upstream, seen with NWS on 2026-12-22); the page shows a sentence for that,
     # checked above, so those are reported as a warning. Any failure from the site's own files, other than the ones
     # the tests remove on purpose, and every other console error or page error still fails the test.
+    # rail_lines.json is optional (the page asks for it and does without it), so its absence is not a failure either.
     deliberate = ('/data/meta.json', '/data/places.json', '/data/panels.json', '/data/legend.json',
-                  '/data/counties.geojson', '/data/hydro/06910230.json')
+                  '/data/counties.geojson', '/data/hydro/06910230.json', '/data/rail_lines.json')
     own_failures = [a for a in FAILED_ANSWERS if '://127.0.0.1' in a and not a.endswith(deliberate)]
     other_errors = [e for e in errors if 'Failed to load resource' not in e]
     c.check('no console errors or page errors', not other_errors and not own_failures,

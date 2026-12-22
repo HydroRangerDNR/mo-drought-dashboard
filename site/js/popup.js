@@ -60,6 +60,53 @@ export function siteContent(props, kind) {
   return body;
 }
 
+// A point's list of lines: an array in the view file; on a feature found on the map, the same list written as text.
+function lineList(lines) {
+  if (Array.isArray(lines)) {
+    return lines;
+  }
+  try {
+    const parsed = JSON.parse(lines);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    return isMissing(lines) ? [] : [String(lines)];
+  }
+}
+
+// Pop-up body of a point of a "points" map view: its bold kind ("Condition report"), its lines of text, and its link
+// (https only) with the link text the data gives (or the web address's host name).
+export function pointContent(props) {
+  const body = document.createDocumentFragment();
+  if (!isMissing(props.kind_label)) {
+    const first = document.createElement('div');
+    const bold = document.createElement('b');
+    bold.textContent = props.kind_label;
+    first.append(bold);
+    body.append(first);
+  }
+  const lines = lineList(props.lines).filter((line) => !isMissing(line));
+  if (lines.length) {
+    const block = document.createElement('div');
+    lines.forEach((line, i) => {
+      if (i) block.append(document.createElement('br'));
+      block.append(String(line));
+    });
+    body.append(block);
+  }
+  if (/^https:\/\//.test(props.link || '')) {
+    const linkRow = document.createElement('div');
+    linkRow.style.marginTop = '4px';
+    const link = document.createElement('a');
+    link.href = props.link;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = isMissing(props.link_text) ? new URL(props.link).host : props.link_text;
+    linkRow.append(link);
+    body.append(linkRow);
+  }
+  return body;
+}
+
 // A small square of a county's Drought Monitor color followed by the category name (pop-up and hover tooltip).
 export function categoryLine(props, className) {
   const line = document.createElement('div');

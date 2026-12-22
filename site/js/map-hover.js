@@ -1,8 +1,7 @@
-// What the pointer is over on the map: a streamgage or well shows a small tooltip with its name and its class in words
-// and grows slightly; otherwise the county under the pointer gets a dark outline and a tooltip with its name and Drought
-// Monitor category. Both use feature states, so hovering never redraws the map's data. The cursor is a pointer over
-// anything that can be clicked.
-import { SITE_LAYERS } from './map-setup.js';
+// What the pointer is over on the map: a streamgage, well or other point (a "points" map view) shows a small tooltip
+// with its name and one line about it, and grows slightly; otherwise the county under the pointer gets a dark outline
+// and a tooltip with its name and Drought Monitor category. Both use feature states, so hovering never redraws the
+// map's data. The cursor is a pointer over anything that can be clicked.
 import { categoryLine } from './popup.js';
 import { isMissing } from './text.js';
 
@@ -15,32 +14,54 @@ let hoveredCounty = null;
 let hoveredSite = null; // { source, id }
 let growFrame = 0;
 
-function visibleSiteLayers() {
-  return SITE_LAYERS.filter((id) => map.getLayoutProperty(id, 'visibility') === 'visible');
-}
-
-// Half the drawn size of each site symbol, in pixels (10 pt circles, 9 pt squares, 11 pt triangles; 1 pt = 4/3 px).
-const SYMBOL_RADIUS = { gages: 6.7, 'wells-level': 6, 'wells-trend': 7.3 };
 const SLACK = 3; // pixels around a symbol that still count, so small symbols are easy to hit by touch too
 
-// The streamgages and wells whose symbol is under the point (or within SLACK pixels of it), the one whose center is
-// nearest first. In a dense cluster several symbols overlap the pointer; the nearest is the one the reader is on.
-export function sitesAt(point) {
-  const reach = Math.max(...Object.values(SYMBOL_RADIUS)) + SLACK;
+// The point layers that can be hovered and clicked: layer id -> { kind, radius(feature) in pixels, shown() }. The
+// site layers are here from the start (10 pt circles, 9 pt squares, 11 pt triangles; 1 pt = 4/3 px); map-views.js adds
+// the layer of each "points" view as it is loaded (kind 'point', radius from each point's size), with shown() true
+// only while its view is the one on screen: a layer being drawn out of sight or fading out cannot be hovered.
+const always = () => true;
+const pickable = new Map([
+  ['gages', { kind: 'gage', radius: () => 6.7, shown: always }],
+  ['wells-level', { kind: 'well', radius: () => 6, shown: always }],
+  ['wells-trend', { kind: 'well', radius: () => 7.3, shown: always }],
+]);
+
+export function addPickableLayer(layerId, kind, radius, shown = always) {
+  pickable.set(layerId, { kind, radius, shown });
+}
+
+// 'gage', 'well' or 'point' for a feature found by pointsAt.
+export function pickedKind(feature) {
+  return pickable.get(feature.layer.id).kind;
+}
+
+// The points whose symbol is under the pointer (or within SLACK pixels of it), the one whose center is nearest first.
+// In a dense cluster several symbols overlap the pointer; the nearest is the one the reader is on.
+export function pointsAt(point) {
+  const layers = [...pickable.keys()].filter((id) => map.getLayer(id)
+    && map.getLayoutProperty(id, 'visibility') === 'visible' && pickable.get(id).shown());
+  if (!layers.length) {
+    return [];
+  }
+  const reach = 16 + SLACK;
   const box = [[point.x - reach, point.y - reach], [point.x + reach, point.y + reach]];
-  return map.queryRenderedFeatures(box, { layers: visibleSiteLayers() })
+  return map.queryRenderedFeatures(box, { layers })
     .map((feature) => {
       const center = map.project(feature.geometry.coordinates);
       return { feature, distance: Math.hypot(center.x - point.x, center.y - point.y) };
     })
-    .filter(({ feature, distance }) => distance <= SYMBOL_RADIUS[feature.layer.id] + SLACK)
+    .filter(({ feature, distance }) => distance <= pickable.get(feature.layer.id).radius(feature) + SLACK)
     .sort((a, b) => a.distance - b.distance)
     .map(({ feature }) => feature);
 }
 
-// The site's kind and class in words, e.g. "Streamgage · Below normal for the date".
-function siteLine(feature) {
+// The point's line in the tooltip, e.g. "Streamgage · Below normal for the date"; a points view gives its own.
+function pointLine(feature) {
   const p = feature.properties;
+  if (pickedKind(feature) === 'point') {
+    return isMissing(p.hover_line) ? '' : p.hover_line;
+  }
   if (feature.layer.id === 'gages') {
     const cls = isMissing(p.flow_class) ? 'Not ranked' : p.flow_class;
     return `Streamgage · ${cls === 'Not ranked' ? cls : `${cls} for the date`}`;
@@ -120,15 +141,15 @@ function showTip(title, line, point) {
 }
 
 function onMove(event) {
-  const site = sitesAt(event.point)[0];
+  const site = pointsAt(event.point)[0];
   const county = site ? null : map.queryRenderedFeatures(event.point, { layers: ['counties-fill'] })[0];
   map.getCanvas().style.cursor = site || county ? 'pointer' : '';
   setSiteHover(site || null);
   setCountyHover(county ? county.properties.fips : null);
   if (site) {
     const line = document.createElement('div');
-    line.textContent = siteLine(site);
-    showTip(site.properties.site_name || '', line, event.point);
+    line.textContent = pointLine(site);
+    showTip(site.properties.site_name || site.properties.name || '', line, event.point);
   } else if (county) {
     showTip(county.properties.county_name || '', categoryLine(county.properties), event.point);
   } else {

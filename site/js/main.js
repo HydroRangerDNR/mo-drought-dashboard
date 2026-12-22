@@ -76,7 +76,7 @@ async function setupMap(data) {
     },
   });
   setupLocate(controls.topRight, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
-  setupViews(map, reducedMotion);
+  setupViews(map, data.meta, reducedMotion);
   setupHover(map, controls.tooltip, { reducedMotion });
   setupSelection(map, data.meta, counties, { reducedMotion });
   setupHydroWindow();

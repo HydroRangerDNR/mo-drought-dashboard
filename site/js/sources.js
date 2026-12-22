@@ -7,15 +7,17 @@ import { trapTab } from './dialogs.js';
 let dialog = null;
 let opener = null;
 let places = {};
+let meta = {};
 
 function csvCell(value) {
   const text = value === null || value === undefined ? '' : String(value);
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-// One row per week: week, then one column per series. Weeks without a value stay empty.
+// One row per period: its first day (in a column named "week", "month" or "year"), then one column per series.
+// Periods without a value stay empty.
 function chartCsv(data) {
-  const rows = [['week', ...data.series.map((s) => s.name)]];
+  const rows = [[data.x, ...data.series.map((s) => s.name)]];
   data.weeks.forEach((week, i) => rows.push([week, ...data.series.map((s) => s.values[i])]));
   return `${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
@@ -25,9 +27,20 @@ function placeName() {
   return place ? place.county_name : 'Missouri';
 }
 
+// What the chart shows, for the link and the file name: the map view's name when the view has a chart of its own
+// (meta.chart_view_data), otherwise the topic.
+function chartName() {
+  const ownChart = (meta.chart_view_data || {})[state.view];
+  const button = ownChart && (meta.view_buttons || []).find((b) => b.key === state.view);
+  return button ? button.label : state.topic;
+}
+
+function slug(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 function fileName() {
-  const name = placeName().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `missouri-drought-dashboard-${state.topic.toLowerCase()}-${name}.csv`;
+  return `missouri-drought-dashboard-${slug(chartName())}-${slug(placeName())}.csv`;
 }
 
 function updateCsvLink() {
@@ -35,7 +48,7 @@ function updateCsvLink() {
   const what = document.getElementById('csv-what');
   const data = currentChartSeries();
   link.hidden = !data;
-  what.textContent = data ? `(chart data: ${placeName()}, ${state.topic})` : '';
+  what.textContent = data ? `(chart data: ${placeName()}, ${chartName()})` : '';
 }
 
 function downloadCsv(event) {
@@ -69,7 +82,8 @@ function closeSources() {
   return true;
 }
 
-export function setupSources(meta, placesData) {
+export function setupSources(metaData, placesData) {
+  meta = metaData;
   places = placesData;
   dialog = document.getElementById('sources');
   // sources_html is written by the data pipeline (values escaped there) and is meant to be inserted as HTML.

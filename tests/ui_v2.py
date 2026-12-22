@@ -1,0 +1,211 @@
+"""Browser checks of the v2 page framework, run by ui_smoke.py (which passes itself in as `u` for its helpers).
+
+The new map view kinds, view charts and rail lines are checked with the made-up data of v2_fixture.py, served in
+place of (or on top of) the real files by Playwright's request routing, so these checks run before the pipeline
+writes the real files and keep running after.
+"""
+import json
+import time
+
+import v2_fixture as fx
+
+FILL_OPACITY = 0.85 * (210 / 255)
+COLUMBIA = [-92.33, 38.95]       # the fixture's Columbia point (Boone County, a 12 pt circle)
+BULL_SHOALS = [-92.57, 36.36]    # the fixture's point in Arkansas (no county)
+
+
+def route_fixture(page):
+    """Serves the fixture: meta.json, legend.json and chart.json are the real files with the fixture added; the views
+    and rail_lines.json are the fixture's own."""
+    def patched(patch):
+        def handler(route):
+            response = route.fetch()
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(patch(response.json())))
+        return handler
+
+    def fixed(content):
+        return lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps(content))
+
+    page.route('**/data/meta.json', patched(fx.patch_meta))
+    page.route('**/data/legend.json', patched(fx.patch_legend))
+    page.route('**/data/chart.json', patched(fx.patch_chart))
+    page.route('**/data/rail_lines.json', fixed(fx.rail_lines()))
+    page.route(f'**/data/views/{fx.POINTS_KEY}.geojson', fixed(fx.points()))
+    page.route(f'**/data/views/{fx.COUNTIES_KEY}.json', fixed(fx.counties()))
+
+
+def fixture_page(u, browser, errors, viewport=None):
+    # Service workers are blocked here: a page's request routing does not see the requests a service worker makes.
+    page = u.new_page(browser, viewport or u.DESKTOP, errors, service_workers='block')
+    route_fixture(page)
+    return page
+
+
+def layer_state(u, page, layer):
+    return u.js(page, f'''const m = window.droughtMap; const id = {json.dumps(layer)};
+      if (!m.getLayer(id)) return null;
+      const prop = m.getLayer(id).type === 'symbol' ? 'icon-opacity' : 'fill-opacity';
+      return {{ visibility: m.getLayoutProperty(id, 'visibility'), opacity: m.getPaintProperty(id, prop) }};''')
+
+
+def chart_facts(u, page):
+    return u.js(page, '''const canvas = document.getElementById('chart'); const c = Chart.getChart(canvas);
+      if (!c) return null;
+      return { type: c.config.type, label: canvas.getAttribute('aria-label'),
+               ticks: c.scales.x.ticks.map((t) => t.label), plugins: c.config.plugins.map((p) => p.id),
+               points: c.data.datasets.reduce((n, d) => n + d.data.length, 0) };''')
+
+
+def pick_view(u, page, key):
+    page.click(f'#view-pills .pill[data-key="{key}"]')
+    u.wait_map_idle(page)
+    time.sleep(0.4)
+
+
+def open_sources(page):
+    """Opens the Sources window from the header menu."""
+    page.click('#menu-btn')
+    item = page.locator('#header-menu [role="menuitem"]', has_text='Sources and data status')
+    if item.count():
+        item.click()
+    page.wait_for_selector('#sources[open]')
+
+
+# ---------------------------------------------------------------------------------------------- view kinds
+def test_point_view(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    time.sleep(0.5)
+    c.check('v2: a points view has its button in the sidebar',
+            page.locator(f'#view-pills .pill[data-key="{fx.POINTS_KEY}"]').count() == 1)
+    drawn = u.rendered_count(page, [f'view-{fx.POINTS_KEY}'])
+    c.check('v2: every fixture point is drawn (12)', drawn == 12, f'{drawn} drawn')
+    c.check('v2: the points view legend comes from legend.json', 'Test points (fixture)' in u.text_of(page, '#legend'))
+    page.screenshot(path=f'{out}/v2-points-view.png')
+
+    start = u.camera(page)
+    p = u.screen_point(page, COLUMBIA)
+    page.mouse.move(p['x'] + 2, p['y'] + 1)
+    time.sleep(0.4)
+    tip = u.js(page, 'const t = document.querySelector(".hover-tip"); return t && !t.hidden ? t.innerText : "";')
+    c.check('v2: hover on a point shows its name and hover_line', tip.startswith('Test point Columbia')
+            and 'Test report · circle' in tip, repr(tip))
+    page.mouse.click(p['x'] + 2, p['y'] + 1)
+    time.sleep(0.5)
+    popup = u.text_of(page, '.popup')
+    c.check('v2: a point pop-up pages with its county ("1 of 2")', '1 of 2' in popup, popup[:80])
+    c.check('v2: point pop-up has the name, the bold kind label, the lines and the link',
+            'Test point Columbia' in popup and 'Reported Dec 10, 2026' in popup and 'Second line of test text' in popup
+            and u.js(page, '''const b = document.querySelector('.popup-body b');
+                               const a = document.querySelector('.popup-body a');
+                               return !!b && b.textContent === 'Test report' && !!a
+                                 && a.href === 'https://www.usgs.gov/' && a.textContent === 'Test link to usgs.gov';'''),
+            popup[:200])
+    c.check('v2: a click on a point with a county selects that county', u.selected_fips(page) == '29019')
+    c.check('v2: the clicked point gets the cyan ring, sized to the symbol',
+            u.js(page, '''const f = window.droughtMap.queryRenderedFeatures({ layers: ['site-highlight'] });
+                          return f.length === 1 && f[0].properties.ring_radius > 9;'''))
+    page.click('.popup [aria-label="Next feature"]')
+    time.sleep(0.3)
+    c.check('v2: page 2 of a point pop-up is its county', u.text_of(page, '.popup-title') == 'Boone County')
+    page.screenshot(path=f'{out}/v2-point-popup.png')
+    c.check('v2: clicks on points never move the map', u.camera(page) == start)
+    c.check('v2: rail lines show under the takeaway for the selected place',
+            u.js(page, 'const r = document.querySelector("#take .rail-lines"); return r ? r.innerText : "";')
+            == 'Test rail line for Boone County.')
+
+    q = u.screen_point(page, BULL_SHOALS)
+    page.mouse.click(q['x'], q['y'])
+    time.sleep(0.5)
+    popup = u.text_of(page, '.popup')
+    c.check('v2: a point without a county shows alone and leaves the selection as it was',
+            popup.startswith('Test point Bull Shoals') and 'of 2' not in popup and u.selected_fips(page) == '29019',
+            popup[:80])
+    page.keyboard.press('Escape')
+
+    facts = chart_facts(u, page)
+    c.check('v2: a view with its own chart (chart_view_data) draws it: a monthly line since 1895',
+            facts and facts['type'] == 'line' and facts['label'] == 'Monthly chart: Test index, Jan 1895 to Nov 2026',
+            json.dumps(facts)[:200])
+    c.check('v2: a record since 1895 is labeled by whole decades on the date axis',
+            facts and len(facts['ticks']) >= 4 and all(t.isdigit() and int(t) % 10 == 0 for t in facts['ticks']),
+            json.dumps(facts and facts['ticks']))
+    c.check('v2: the long line is thinned to the chart width and shaded periods are drawn',
+            facts and facts['points'] < 1583 and 'periodMarks' in facts['plugins'], json.dumps(facts)[:200])
+    timing = u.js(page, '''const canvas = document.getElementById('chart'); const old = Chart.getChart(canvas);
+      const t0 = performance.now(); old.update('none'); return performance.now() - t0;''')
+    c.check('v2: the 1,583-value chart redraws in under 100 ms', timing < 100, f'{timing:.1f} ms')
+    page.context.close()
+
+
+def test_counties_view(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors)
+    u.open_site(page, base, '#topic=Drought&view=dm')
+    # The fixture views load in idle moments after the first map is drawn.
+    ready = False
+    end = time.time() + 20
+    while time.time() < end and not ready:
+        ready = u.js(page, f'''const m = window.droughtMap;
+          return !!m.getLayer('view-{fx.POINTS_KEY}') && !!m.getLayer('view-{fx.COUNTIES_KEY}');''')
+        time.sleep(0.3)
+    c.check('v2: points and counties views are preloaded after the first map is drawn', ready)
+    chart = chart_facts(u, page)
+    pick_view(u, page, fx.COUNTIES_KEY)
+    shown = layer_state(u, page, f'view-{fx.COUNTIES_KEY}')
+    old = layer_state(u, page, 'view-dm')
+    c.check('v2: a counties view fades in to the polygon views\' opacity and the old view fades out',
+            shown and shown['visibility'] == 'visible' and abs(shown['opacity'] - FILL_OPACITY) < 1e-6
+            and old and old['visibility'] == 'none' and old['opacity'] == 0, f'{shown} {old}')
+    fills = u.js(page, f'''const m = window.droughtMap;
+      const at = (fips) => {{
+        const f = m.querySourceFeatures('counties').find((x) => x.properties.fips === fips);
+        const p = m.project([f.properties.cx, f.properties.cy]);
+        const hit = m.queryRenderedFeatures(p, {{ layers: ['view-{fx.COUNTIES_KEY}'] }});
+        return hit.length ? hit[0].layer.paint['fill-color'] : null;
+      }};
+      const color = (c) => c ? [c.r, c.g, c.b].map((v) => Math.round(v * 255)).join(',') : null;
+      return {{ boone: color(at('29019')), nullCounty: at('29007') }};''')
+    expected = fx.CLASSES[fx.counties()['fips']['29019']][0]
+    rgb = ','.join(str(int(expected[i:i + 2], 16)) for i in (1, 3, 5))
+    c.check('v2: each county is filled with its class color, and a county with no class is not filled',
+            fills['boone'] == rgb and fills['nullCounty'] is None, f'{fills} expected Boone {rgb}')
+    c.check('v2: the counties view legend comes from legend.json',
+            'Test counties (fixture)' in u.text_of(page, '#legend'))
+    facts = chart_facts(u, page)
+    c.check('v2: the counties view chart: yearly stacked bars',
+            facts and facts['type'] == 'bar' and facts['label'].startswith('Yearly chart: Test moderate, Test high'),
+            json.dumps(facts)[:200])
+    c.check('v2: rail lines for statewide (two lines)',
+            u.js(page, 'return document.querySelectorAll("#take .rail-lines > div").length;') == 2)
+    page.screenshot(path=f'{out}/v2-counties-view.png')
+    start = u.camera(page)
+    boone = u.county_center(page, '29019')
+    u.click_lng_lat(page, boone)
+    time.sleep(0.4)
+    c.check('v2: a county click on a counties view selects it without moving the map',
+            u.selected_fips(page) == '29019' and u.camera(page) == start)
+    page.keyboard.press('Escape')
+    pick_view(u, page, 'dm')
+    back = chart_facts(u, page)
+    c.check('v2: back on a view without its own chart, the topic chart returns',
+            back and chart and back['label'] == chart['label'] and back['type'] == 'bar', json.dumps(back)[:160])
+    # The CSV follows the chart on screen.
+    pick_view(u, page, fx.POINTS_KEY)
+    open_sources(page)
+    with page.expect_download() as info:
+        page.click('#csv-link')
+    path = f'{out}/{info.value.suggested_filename}'
+    info.value.save_as(path)
+    with open(path, encoding='utf-8') as f:
+        lines = f.read().strip().splitlines()
+    c.check('v2: the CSV of a monthly view chart has a "month" column and one row per month',
+            lines[0] == 'month,Test index' and len(lines) == 1584 and 'test-points' in path, f'{lines[0]} {len(lines)}')
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+def steps(u, c, browser, base, out, errors):
+    return [
+        lambda: test_point_view(c, u, browser, base, out, errors),
+        lambda: test_counties_view(c, u, browser, base, out, errors),
+    ]

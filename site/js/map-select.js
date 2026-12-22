@@ -1,16 +1,21 @@
 // County selection on the map, as in the dashboard: a click on a county selects it (cyan outline and light cyan fill)
 // and shows its pop-up; the right rail follows. A click on a streamgage or well shows the site's pop-up first (with its
-// hydrographs) and the county's second, and selects the county. A click outside Missouri, the Clear selection button,
-// or a second click on the selected county returns to statewide.
+// hydrographs) and the county's second, and selects the county. A click on a point of a "points" map view does the
+// same when the point names its county (fips), and otherwise shows the point alone. A click outside Missouri, the
+// Clear selection button, or a second click on the selected county returns to statewide.
 // The map never moves on these clicks: it stays where the user left it. The pop-up docks in the top corner away from
 // the click, a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything
 // outside the selected county. Only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons,
 // the Zoom to selection button, and a gentle pan after a search or "Use my location" when the place is not on screen.
 import { state, setState, isStatewide, onStateChange } from './state.js';
-import { openPopup, closePopup, popupFips, siteContent, countyContent } from './popup.js';
-import { sitesAt } from './map-hover.js';
+import {
+  openPopup, closePopup, popupFips, siteContent, countyContent, pointContent,
+} from './popup.js';
+import { pointsAt, pickedKind } from './map-hover.js';
+import { pointFeature } from './map-views.js';
 import { mountHydrographs } from './hydrographs.js';
 import { maskAround, boundsOf, EMPTY } from './geo.js';
+import { isMissing } from './text.js';
 
 const MASK_OPACITY = 0.2;
 
@@ -46,6 +51,24 @@ function siteItem(feature, kind) {
   };
 }
 
+// A point of a "points" map view (found on the map in the layer "view-<key>"). Its pop-up reads the point as the
+// view's file has it, since a feature found on the map has its list of lines turned into text.
+function pointItem(picked) {
+  const key = picked.layer.id.replace(/^view-/, '');
+  const feature = pointFeature(key, picked.id ?? picked.properties.id) || picked;
+  const props = feature.properties;
+  return {
+    kind: 'point',
+    view: key,
+    title: isMissing(props.name) ? '' : String(props.name),
+    props,
+    content: () => pointContent(props),
+    lngLat: feature.geometry.coordinates,
+    // The cyan ring sits just outside the symbol, as it does around a streamgage (9 px around a 6.7 px symbol).
+    ringRadius: (props.symbol_radius || 6.7) + 2.3,
+  };
+}
+
 // The original county feature (full geometry, not the tile-clipped copy that queryRenderedFeatures returns).
 function countyFeature(fips) {
   return countyByFips.get(fips) || null;
@@ -74,17 +97,20 @@ function dockFor(point, wide) {
 }
 
 function onMapClick(event) {
-  const sites = sitesAt(event.point);
+  const picked = pointsAt(event.point)[0];
   const hit = map.queryRenderedFeatures(event.point, { layers: ['counties-fill'] })[0];
-  if (sites.length) {
-    const site = sites[0];
-    const fips = site.properties.fips || (hit && hit.properties.fips);
-    const county = countyFeature(fips);
-    const item = siteItem(site, site.layer.id === 'gages' ? 'gage' : 'well');
-    openPopup([item, county && countyItem(county)], { returnFocus: map.getCanvas(), dock: dockFor(event.point, true) });
-    ringSite(item.lngLat);
+  if (picked) {
+    const kind = pickedKind(picked);
+    const item = kind === 'point' ? pointItem(picked) : siteItem(picked, kind);
+    // A site always belongs to a county (its own, or the one under it); a point only when its data names one.
+    const fips = kind === 'point' ? item.props.fips : (picked.properties.fips || (hit && hit.properties.fips));
+    const county = isMissing(fips) ? null : countyFeature(String(fips));
+    openPopup([item, county && countyItem(county)], {
+      returnFocus: map.getCanvas(), dock: dockFor(event.point, Boolean(item.wide)),
+    });
+    ringSite(item.lngLat, item.ringRadius);
     if (county) {
-      setState({ fips });
+      setState({ fips: county.properties.fips });
     }
     return;
   }
@@ -220,10 +246,12 @@ export function panToItem(item) {
   }
 }
 
-// The cyan ring around the clicked or chosen site, kept while its pop-up is open (null removes it).
-export function ringSite(lngLat) {
+// The cyan ring around the clicked or chosen site, kept while its pop-up is open (null removes it). radius: in pixels,
+// for a symbol larger than a streamgage's (9 px when left out).
+export function ringSite(lngLat, radius) {
+  const properties = Number.isFinite(radius) ? { ring_radius: radius } : {};
   const data = lngLat
-    ? { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: lngLat } }
+    ? { type: 'Feature', properties, geometry: { type: 'Point', coordinates: lngLat } }
     : EMPTY;
   map.getSource('site-highlight').setData(data);
 }

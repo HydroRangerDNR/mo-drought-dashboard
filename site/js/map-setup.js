@@ -69,8 +69,6 @@ function siteHoverLayer(baseLayer) {
   };
 }
 
-export const SITE_LAYERS = ['gages', 'wells-level', 'wells-trend'];
-
 function mapStyle(counties, outline) {
   const noSelection = ['==', ['get', 'fips'], ''];
   const siteLayers = [
@@ -157,7 +155,8 @@ function mapStyle(counties, outline) {
         type: 'circle',
         source: 'site-highlight',
         paint: {
-          'circle-radius': 9,
+          // 9 px around a streamgage; map-select.js sets a larger ring for a larger symbol of a points view.
+          'circle-radius': ['coalesce', ['get', 'ring_radius'], 9],
           'circle-color': 'rgba(0, 255, 255, 0.25)',
           'circle-stroke-color': '#00FFFF',
           'circle-stroke-width': 2,

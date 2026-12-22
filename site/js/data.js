@@ -21,11 +21,6 @@ export function loadJSON(path) {
   return loaded.get(path);
 }
 
-// The shapes of one polygon map view (views/<key>.geojson).
-export function loadView(key) {
-  return loadJSON(`views/${key}.geojson`);
-}
-
 // Loads a file, or resolves to null (with a warning in the console) when it cannot be loaded, so that one missing file
 // never stops the rest of the page from working.
 export async function loadOptional(path) {
@@ -38,15 +33,19 @@ export async function loadOptional(path) {
 }
 
 // The files the header, sidebar and panels need. Each is loaded on its own: whatever arrives is drawn, and a missing
-// meta.json is replaced by the built-in copy of its fixed parts.
+// meta.json is replaced by the built-in copy of its fixed parts. rail_lines.json (extra lines under the takeaway) is
+// optional: without it there are no extra lines, and no warning. It is loaded with the others, so the takeaway is
+// drawn once, with its lines, and does not grow a moment later.
 export async function loadStartupData() {
-  const [meta, places, panels, legend] = await Promise.all(
-    ['meta.json', 'places.json', 'panels.json', 'legend.json'].map(loadOptional),
-  );
+  const [meta, places, panels, legend, railLines] = await Promise.all([
+    ...['meta.json', 'places.json', 'panels.json', 'legend.json'].map(loadOptional),
+    loadJSON('rail_lines.json').catch(() => null),
+  ]);
   return {
     meta: { ...FALLBACK_META, ...(meta || {}) },
     places: places || {},
     panels: panels || {},
     legend: legend || {},
+    railLines: railLines || {},
   };
 }

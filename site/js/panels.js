@@ -1,6 +1,7 @@
 // The text panels: the right rail (headline, takeaway, numbers, the line above the chart and the note under it) and
-// the legend row under the map. Their HTML is written by the data pipeline (places.json, panels.json, legend.json) and
-// is inserted as HTML. A missing piece shows the dashboard's own "no data" sentence (meta.no_data), never a blank.
+// the legend row under the map. Their HTML is written by the data pipeline (places.json, panels.json, legend.json, and
+// the optional rail_lines.json under the takeaway) and is inserted as HTML. A missing piece shows the dashboard's own
+// "no data" sentence (meta.no_data), never a blank.
 import { state, onStateChange } from './state.js';
 import { escapeHtml, isMissing } from './text.js';
 
@@ -30,10 +31,23 @@ function drawHero(place) {
   hero.replaceChildren(box);
 }
 
+// The place's extra lines (rail_lines.json), under a thin rule; nothing when the place has none.
+function railLinesHtml() {
+  const lines = (data.railLines || {})[state.fips];
+  if (!Array.isArray(lines)) {
+    return '';
+  }
+  const shown = lines.filter((line) => !isMissing(line));
+  return shown.length ? `<div class="rail-lines">${shown.map((line) => `<div>${line}</div>`).join('')}</div>` : '';
+}
+
 function drawPlace() {
   const place = data.places[state.fips];
   drawHero(place);
-  document.getElementById('take').innerHTML = htmlOr(place && place.take_html, 'take');
+  const take = document.getElementById('take');
+  const lines = railLinesHtml();
+  take.innerHTML = htmlOr(place && place.take_html, 'take') + lines;
+  take.classList.toggle('has-lines', Boolean(lines));
 }
 
 function drawView() {

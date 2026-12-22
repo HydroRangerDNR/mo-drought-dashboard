@@ -62,7 +62,7 @@ class HowRareIsThis(unittest.TestCase):
             text = plain(row["nums_html"])
             self.assertIn("How rare is this", text, fips)
             self.assertIsNone(BAD_TEXT.search(text), f"{fips}: {BAD_TEXT.search(text)}")
-        self.assertIn("(NOAA statewide)", plain(self.panels[STATEWIDE][VIEW]["nums_html"]))
+        self.assertIn("Missouri (NOAA statewide)", plain(self.panels[STATEWIDE][VIEW]["chart_title_html"]))
 
     def test_legend_and_sources(self):
         legend = plain(load("legend.json")[VIEW])
@@ -98,7 +98,7 @@ class HowRareIsThis(unittest.TestCase):
         month = self.chart["weeks"][-1][5:7]
         checked = 0
         for fips, cls in self.view["fips"].items():
-            m = re.search(r"Rank among \w+s since 1895\s*</td>.*?>(\d+)(?:st|nd|rd|th) driest<",
+            m = re.search(r"Palmer index, \w+ \d{4}</td>[^>]*>[^<]*?, (\d+)(?:st|nd|rd|th) driest<",
                           self.panels[fips][VIEW]["nums_html"])
             if cls is None or not m or fips not in self.chart["places"]:
                 continue

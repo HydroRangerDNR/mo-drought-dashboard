@@ -44,7 +44,7 @@ def feature_helpers():
     definitions named here are taken from the feature file."""
     names = {"REPORT_DAYS", "REPORT_TEXT_LIMIT", "REPORT_SENTENCE_LIMIT", "REPORT_CONDITIONS", "REPORT_COLORS",
              "REPORT_FLAGGED_WORDS", "report_condition_name", "report_without_contacts", "report_trimmed",
-             "report_rail_words", "report_first_sentence"}
+             "report_rail_words", "report_first_sentence", "report_capitalized"}
     with open(FEATURE, encoding="utf-8") as f:
         tree = ast.parse(f.read())
     keep = [node for node in tree.body
@@ -89,6 +89,13 @@ class ReportWords(unittest.TestCase):
         self.assertEqual(first("Ponds are dry. Hay is short."), "Ponds are dry.")
         self.assertEqual(first(""), "")
 
+    def test_first_letter_capitalized_and_nothing_else(self):
+        cap = self.h["report_capitalized"]
+        self.assertEqual(cap("the native plant garden is as expected. it's dry"), "The native plant garden is as "
+                                                                                   "expected. it's dry")
+        self.assertEqual(cap(".28 in of rain"), ".28 in of rain")
+        self.assertEqual(cap(""), "")
+
     def test_rail_words_never_look_like_code_faults(self):
         words = self.h["report_rail_words"]("None of the rain helped; nan, NaN, null and undefined.")
         self.assertIsNone(re.search(r"\bNone\b|\bNaN\b|\bnan\b|\bnull\b|\bundefined\b", words), words)
@@ -127,6 +134,7 @@ class ReportFiles(unittest.TestCase):
             self.assertIn(p["hover_line"].split(" · ", 1)[1], CONDITIONS)
             self.assertTrue(p["kind_label"].startswith(f"{source} report, "))
             self.assertTrue(p["lines"][0].startswith("Condition: ") and p["lines"][1].startswith("Impacts: "))
+            self.assertFalse(p["lines"][-1][:1].islower(), f"{p['id']}: description starts with a small letter")
 
     def test_no_names_or_contact_details(self):
         for p in self.props:
@@ -157,7 +165,8 @@ class ReportFiles(unittest.TestCase):
 
     def test_last_60_days_newest_on_top(self):
         dates = [p["date"] for p in self.props]
-        self.assertEqual(dates, sorted(dates), "points must be oldest first, so the newest is drawn on top")
+        self.assertEqual(dates, sorted(dates, reverse=True),
+                         "points must be newest first: the map draws the first of the points on one spot on top")
         first = self.run_day - dt.timedelta(days=59)
         for d in dates:
             self.assertTrue(first <= dt.date.fromisoformat(d) <= self.run_day, d)
@@ -178,13 +187,13 @@ class ReportFiles(unittest.TestCase):
             by_fips[p["fips"]] = by_fips.get(p["fips"], 0) + 1
         for fips, views in self.panels.items():
             html = views["reports"]["nums_html"]
-            self.assertIn("Condition reports, last 60 days", html)
             expected = len(self.props) if fips == STATEWIDE else by_fips.get(fips, 0)
-            found = re.search(r">Reports</td><td[^>]*>(\d+) \(", html)
+            found = re.search(r">(\d+) condition reports? in the last 60 days<", html)
             if expected:
                 self.assertIsNotNone(found, f"{fips} shows no report count")
                 self.assertEqual(int(found.group(1)), expected, fips)
             else:
+                self.assertIn(">Condition reports, last 60 days<", html, fips)
                 self.assertIn("No condition reports from", html, fips)
 
     def test_legend_and_sources(self):

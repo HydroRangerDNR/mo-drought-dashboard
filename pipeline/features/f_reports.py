@@ -20,7 +20,7 @@ COCORAHS_REPORT_URL = ("https://www.cocorahs.org/ViewData/ViewConditionMonitorin
 REPORT_DAYS = 60                         # the map shows reports dated today and the 59 days before
 REPORT_DOWNLOAD_DAYS = REPORT_DAYS + 2   # a little more, so a day's delay in the run never drops a report at the edge
 REPORT_TEXT_LIMIT = 400                  # characters of the observer's description kept for the pop-up
-REPORT_SENTENCE_LIMIT = 140              # characters of the first sentence shown in the right rail
+REPORT_SENTENCE_LIMIT = 70               # characters of the first sentence in the rail (two lines with the condition)
 REPORT_PLACE_DIGITS = 2                  # 0.01 degree, about 1 km: near the place, not at a house
 
 # The shared seven-step scale, dry to wet, on the design K dry-to-wet palette.
@@ -196,12 +196,14 @@ run_source("cocorahs", "Condition reports (CoCoRaHS)", fetch_cocorahs)
 
 # ---------------------------------------------------------------- the last 60 days, both sources
 def report_recent():
-    """Reports dated in the last 60 days, oldest first, so the newest is drawn on top. The window is counted from
-    today, so a source that failed today (its last good reports kept) still drops reports as they age out."""
+    """Reports dated in the last 60 days, newest first: of several points on one spot (a station that reports every
+    week), the map draws the first one in the file on top (checked in the browser on Dec 22, 2026), and its hover
+    names it. The window is counted from today, so a source that failed today (its last good reports kept) still
+    drops reports as they age out."""
     start = TODAY - dt.timedelta(days=REPORT_DAYS - 1)
     reports = result("cmor", "reports", []) + result("cocorahs", "reports", [])
     recent = [r for r in reports if start <= to_date(r["date"]) <= TODAY]
-    return sorted(recent, key=lambda r: (r["date"], r["id"]))
+    return sorted(recent, key=lambda r: (r["date"], r["id"]), reverse=True)
 
 
 REPORTS = report_recent()
@@ -219,13 +221,18 @@ def report_color(r):
 
 
 # ---------------------------------------------------------------- the map points
+def report_capitalized(text):
+    """The observer's words with the first letter capitalized ("the garden" -> "The garden"); nothing else changes."""
+    return text[:1].upper() + text[1:]
+
+
 def report_popup_lines(r):
     lines = [f"Condition: {report_condition_text(r)}",
              f"Impacts: {', '.join(r['impacts'])}" if r["impacts"] else "Impacts: none listed"]
     if r["ratings"]:
         lines.append(r["ratings"])
     if r["text"]:
-        lines.append(r["text"])
+        lines.append(report_capitalized(r["text"]))
     return lines
 
 
@@ -275,16 +282,16 @@ def report_count_text(reports):
 
 
 def report_recent_rows(reports, n=3):
-    """The newest reports: date on the left; condition, source and the first sentence on the right."""
+    """The newest reports: date on the left; condition and the first sentence on the right."""
     rows = []
-    for r in sorted(reports, key=lambda r: (r["date"], r["id"]), reverse=True)[:n]:
-        sentence = report_rail_words(report_first_sentence(r["text"]))
-        words = f"{report_condition_text(r)} ({r['source']})" + (f". {sentence}" if sentence else "")
-        rows.append((day_text(r["date"]), words))
+    for r in reports[:n]:      # reports are newest first
+        # Capitalized first, so a sentence that starts "None of..." still loses the word the run summary flags.
+        sentence = report_rail_words(report_capitalized(report_first_sentence(r["text"])))
+        rows.append((day_text(r["date"]), report_condition_text(r) + (f". {sentence}" if sentence else "")))
     return outlook_rows_html(rows)
 
 
-def report_most_dry_rows(n=5):
+def report_most_dry_rows(n=3):
     """Counties with the most dry reports (mildly, moderately or severely dry), most first."""
     dry = [(sum(1 for r in reports if r["condition"] in REPORT_DRY), BY_FIPS[fips]["county_name"])
            for fips, reports in REPORTS_BY_FIPS.items()]
@@ -292,20 +299,24 @@ def report_most_dry_rows(n=5):
     return rows_html([(name, f"{count}", False) for count, name in top])
 
 
-REPORT_ABOUT = ("Observers' own descriptions of local conditions, sent to CMOR (National Drought Mitigation Center) "
-                 "or CoCoRaHS (volunteer rain observers).")
+REPORT_ABOUT = "Observers' own words, sent to CMOR (National Drought Mitigation Center) or CoCoRaHS (rain observers)."
+
+
+def report_head(reports):
+    """'117 condition reports in the last 60 days' (the bar under it gives the count of each condition)."""
+    count = f"{len(reports)} condition report{'' if len(reports) == 1 else 's'}"
+    return head_html(f"{count} in the last {REPORT_DAYS} days")
 
 
 def report_numbers(place):
     name = "Missouri" if place is None else place["county_name"]
     reports = REPORTS if place is None else REPORTS_BY_FIPS.get(place["fips"], [])
-    head = head_html(f"Condition reports, last {REPORT_DAYS} days")
     if not reports:
-        return panel_html(head, empty_html(f"No condition reports from {name} in the last {REPORT_DAYS} days."),
+        return panel_html(head_html(f"Condition reports, last {REPORT_DAYS} days"),
+                          empty_html(f"No condition reports from {name} in the last {REPORT_DAYS} days."),
                           small_html(REPORT_ABOUT))
-    parts = [head, rows_html([("Reports", report_count_text(reports), False),
-                              ("Newest", day_text(max(r["date"] for r in reports)), False)]),
-             report_condition_bar(reports)]
+    # Short on purpose: the numbers panel is 35% of the rail height (design K) and scrolls when its text is longer.
+    parts = [report_head(reports), report_condition_bar(reports)]
     if place is None and any(r["condition"] in REPORT_DRY for r in reports):
         parts += [group_html("Counties with the most dry reports"), report_most_dry_rows()]
     else:

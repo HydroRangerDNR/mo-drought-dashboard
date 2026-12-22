@@ -9,6 +9,11 @@ let items = [];
 let page = 0;
 let handlers = {};
 let returnFocus = null;
+let open = false;
+let unmount = null; // undoes item.mount() (stops the hydrograph charts) when the page changes or the pop-up closes
+let hideTimer = 0;
+
+const FADE_MS = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150;
 
 const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 
@@ -122,7 +127,15 @@ function actionRow(item) {
   return row;
 }
 
+function stopMounted() {
+  if (unmount) {
+    unmount();
+    unmount = null;
+  }
+}
+
 function render() {
+  stopMounted();
   const item = items[page];
   const parts = [];
   if (items.length > 1) {
@@ -134,18 +147,24 @@ function render() {
   body.append(item.content());
   parts.push(body);
   box.replaceChildren(...parts);
+  box.classList.toggle('popup-wide', Boolean(item.wide));
   box.setAttribute('aria-labelledby', 'popup-title');
+  // Extra content that loads on its own (the hydrographs of a site), only while the body is shown.
+  if (item.mount && !box.classList.contains('collapsed')) {
+    unmount = item.mount(body);
+  }
 }
 
 function showPage(index) {
   page = (index + items.length) % items.length;
   render();
-  handlers.onShow(items[page]);
 }
 
-// features: [{kind: 'gage' | 'well' | 'county', title, content(): Node, props, lngLat}].
+// features: [{kind: 'gage' | 'well' | 'county', title, content(): Node, props, lngLat, wide, mount(body): undo}].
 // options.focus: move the keyboard focus into the pop-up (after a search or "Use my location", so keyboard users land
 // on it). options.returnFocus: where the focus goes back when the pop-up closes (otherwise the map).
+// options.dock: { side: 'left' | 'right', width: px or null }, the top corner of the map it docks in and, when it must
+// be narrower to stay clear of the place the reader clicked, its width.
 export function openPopup(features, options = {}) {
   items = features.filter(Boolean);
   if (!items.length) {
@@ -154,23 +173,49 @@ export function openPopup(features, options = {}) {
   }
   page = 0;
   returnFocus = options.returnFocus || null;
+  // The pop-up and the selection tools above it move together (their container is docked left or right).
+  const dock = options.dock || {};
+  box.parentElement.classList.toggle('dock-right', dock.side === 'right');
+  box.style.width = dock.width ? `${dock.width}px` : '';
   box.classList.remove('collapsed');
-  box.hidden = false;
   render();
-  handlers.onShow(items[0]);
+  fadeIn();
   if (options.focus) {
     box.focus();
   }
 }
 
+// The pop-up fades in and out over FADE_MS (at once when the reader asked for less motion).
+function fadeIn() {
+  clearTimeout(hideTimer);
+  if (!open) {
+    open = true;
+    box.hidden = false;
+    box.classList.remove('is-open');
+    // Read the layout once so the browser starts the fade from transparent.
+    void box.offsetWidth;
+  }
+  box.classList.add('is-open');
+}
+
+function fadeOut() {
+  open = false;
+  box.classList.remove('is-open');
+  hideTimer = setTimeout(() => {
+    box.hidden = true;
+    box.replaceChildren();
+  }, FADE_MS);
+}
+
 // Closes the pop-up; true when it was open. If the keyboard focus was in the pop-up, it goes back to where the user
 // came from, so it never drops to the page itself.
 export function closePopup() {
-  if (!box || box.hidden) {
+  if (!box || !open) {
     return false;
   }
   const hadFocus = box.contains(document.activeElement);
-  box.hidden = true;
+  stopMounted();
+  fadeOut();
   items = [];
   handlers.onClose();
   if (hadFocus) {
@@ -185,12 +230,7 @@ export function popupFips() {
   return items.filter((item) => item.kind === 'county').map((item) => item.props.fips);
 }
 
-// The pop-up's box on the page, or null when it is closed (the map keeps the selected county clear of it).
-export function popupRect() {
-  return box && !box.hidden ? box.getBoundingClientRect() : null;
-}
-
-// container: where the pop-up goes. callbacks: onShow(item), onClose(), onZoomTo(item), onPanTo(item), and
+// container: where the pop-up goes. callbacks: onClose(), onZoomTo(item), onPanTo(item), and
 // fallbackFocus() (the element that gets the focus back when the pop-up closes).
 export function setupPopup(container, callbacks) {
   handlers = callbacks;

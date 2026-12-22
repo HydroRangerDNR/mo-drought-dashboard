@@ -149,14 +149,14 @@
     padding-bottom: 12px;
   }
 
-  .sources {
+  .window {
     width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);
   }
 
   /* Map controls: smaller search box, and the playback control spans the map width. */
   .search-box {
-    width: min(240px, calc(100vw - 120px));
+    width: min(280px, calc(100vw - 120px));
   }
 
   /* Above the scale bar, at the left. */
@@ -193,10 +193,9 @@
     width: min(272px, calc(100vw - 90px));
   }
 
-  /* On a phone the pop-up takes at most about half of the map (its text scrolls), so the selected county can be shown
-     in the free part below it. */
-  .ui-top-left {
-    max-height: 48%;
+  /* On a phone a site's pop-up is as wide as the map allows next to the search buttons; its charts scroll inside. */
+  .popup.popup-wide {
+    width: min(400px, calc(100vw - 92px));
   }
 }
 
@@ -204,5 +203,6 @@
   * {
     scroll-behavior: auto !important;
     transition-duration: 0s !important;
+    animation: none !important;
   }
 }

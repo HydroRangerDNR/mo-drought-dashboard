@@ -20,7 +20,7 @@ function toImage(canvas) {
 }
 
 // One marker: shape 'circle', 'square', 'up' or 'down' (triangles), fill color, size in points, navy 0.75 pt outline.
-export function markerImage(shape, color, sizePt) {
+function markerImage(shape, color, sizePt) {
   const size = sizePt * PT;
   const line = 0.75 * PT;
   const box = size + line + 2;

@@ -15,3 +15,8 @@ place; every other key is a county FIPS code. All shapes are GeoJSON in longitud
 | `outline.geojson` | Missouri outline | web map outline |
 | `gages.geojson`, `wells.geojson` | Streamgages and wells with their pop-up lines and classes | "Streamgages" and "Wells" layers |
 | `views/<key>.geojson` | The shapes of each polygon map view, with class, label and color | "Map views" layer |
+| `hydro/<site_no>.json` | Per streamgage: a year of daily mean flow (`daily.values`, one per day from `daily.start`) with the 10th, 25th, 50th, 75th and 90th percentiles for each date (`p10`..`p90`, null when the gage has under 10 years), and `nws` (forecast point id, name and flood stages) when the gage is an NWS forecast point. Per well: a year of daily depth below land surface with the 25th-75th percentile and median of the same dates in the past 10 years, and `longterm`, the weekly mean depth for every year on file | GitHub version only (section 9c) |
+
+The streamgages in `gages.geojson` also carry `nws_lid`, the NWS forecast point id (or null). The pop-up loads the last
+7 days of 15-minute flow and gage height from the USGS Water Data API, and the NWS forecast from the National Water
+Prediction Service, live in the browser.

@@ -11,7 +11,7 @@ const listeners = [];
 
 export const state = { topic: null, view: null, fips: null };
 
-export function statewideFips() {
+function statewideFips() {
   return meta.statewide_fips || '29000';
 }
 
@@ -22,11 +22,6 @@ export function isStatewide() {
 // The map view buttons of a topic, in button order.
 export function viewsOf(topic) {
   return meta.view_buttons.filter((button) => button.topic === topic);
-}
-
-export function viewLabel(key) {
-  const button = meta.view_buttons.find((b) => b.key === key);
-  return button ? button.label : '';
 }
 
 export function defaultTopic() {
@@ -55,6 +50,17 @@ function hashFor(s) {
     params.set('county', s.fips);
   }
   return `#${params.toString()}`;
+}
+
+// The topic and view the address asks for, checked against a button list, without changing the page state. Used to
+// draw the buttons before the data has arrived.
+export function requestedView(buttons) {
+  const wanted = readHash();
+  const topics = [...new Set(buttons.map((b) => b.topic))];
+  const topic = topics.includes(wanted.topic) ? wanted.topic : topics[0];
+  const views = buttons.filter((b) => b.topic === topic);
+  const view = views.some((b) => b.key === wanted.view) ? wanted.view : views[0].key;
+  return { topic, view };
 }
 
 function readHash() {

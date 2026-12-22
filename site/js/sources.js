@@ -2,6 +2,7 @@
 // data of the place and topic on screen, and the AI-use note in its footer.
 import { state, onStateChange } from './state.js';
 import { currentChartSeries } from './chart-panel.js';
+import { trapTab } from './dialogs.js';
 
 let dialog = null;
 let opener = null;
@@ -54,31 +55,13 @@ function downloadCsv(event) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Tab and Shift+Tab cycle through the window's controls and never leave it while it is open.
-function keepTabInside(event) {
-  if (event.key !== 'Tab') {
-    return;
-  }
-  const stops = [...dialog.querySelectorAll('a[href], button, [tabindex="0"]')]
-    .filter((el) => !el.hidden && el.offsetParent !== null);
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-  if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
 export function openSources() {
   opener = document.activeElement;
   updateCsvLink();
   dialog.showModal();
 }
 
-export function closeSources() {
+function closeSources() {
   if (!dialog.open) {
     return false;
   }
@@ -99,7 +82,7 @@ export function setupSources(meta, placesData) {
       closeSources();
     }
   });
-  dialog.addEventListener('keydown', keepTabInside);
+  trapTab(dialog);
   dialog.addEventListener('close', () => {
     if (opener && opener.focus) {
       opener.focus();

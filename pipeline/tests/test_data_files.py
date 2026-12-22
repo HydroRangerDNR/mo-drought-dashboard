@@ -85,6 +85,26 @@ class DataFiles(unittest.TestCase):
         for f in wells:
             self.assertTrue(f["properties"]["line1"] and f["properties"]["link"].startswith("https://"))
 
+    def test_hydrographs(self):
+        """GitHub version only: one hydrograph file per site, with one value per day and matching normal-range arrays."""
+        gages = [f["properties"] for f in load("gages.geojson")["features"]]
+        wells = [f["properties"] for f in load("wells.geojson")["features"]]
+        have = set(os.listdir(os.path.join(DATA, "hydro")))
+        missing = [s["site_no"] for s in gages + wells if f"{s['site_no']}.json" not in have]
+        self.assertLessEqual(len(missing), 0.05 * (len(gages) + len(wells)), f"no hydrograph file for {missing[:10]}")
+        for site in gages + wells:
+            if f"{site['site_no']}.json" not in have:
+                continue
+            h = load(f"hydro/{site['site_no']}.json")
+            days = h["daily"]["values"]
+            for key in ("p25", "p50", "p75") + (("p10", "p90") if h["kind"] == "gage" else ()):
+                self.assertEqual(len(h["daily"][key]), len(days), f"{site['site_no']} {key}")
+            if h["kind"] == "gage":
+                self.assertEqual(bool(h["nws"]), bool(site["nws_lid"]), f"{site['site_no']} forecast point")
+            else:
+                self.assertEqual(h["longterm"]["step_days"], 7)
+        self.assertGreater(sum(1 for s in gages if s["nws_lid"]), 10, "too few NWS forecast points matched")
+
     def test_chart(self):
         chart = load("chart.json")
         for topic in set(self.meta["chart_topic_data"].values()):

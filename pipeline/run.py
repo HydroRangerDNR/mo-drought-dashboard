@@ -22,6 +22,7 @@ SECTIONS = [
     "s08_download.py",                # section 8: download every source
     "s09_words.py",                   # section 9: words and numbers (headline, takeaway, panels, legend)
     "s09b_chart_and_sources.py",      # section 9, second cell: chart rows, map shapes, Sources window
+    "s09c_hydrographs.py",            # GitHub version only: a year of daily values per site for the pop-up hydrographs
     "s10_export.py",                  # GitHub version of sections 10-12: write site/data/ instead of ArcGIS items
     "s11_summary.py",                 # section 14: run summary (PASS, WARN or FAIL per part)
 ]

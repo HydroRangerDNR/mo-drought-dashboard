@@ -165,8 +165,8 @@
   background: #005E95;
 }
 
-/* ------------------------------------------------------------------ Sources and data status window */
-.sources {
+/* ------------------------------------------------------------------ windows: Sources and data status, hydrographs */
+.window {
   width: min(880px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
   padding: 0;
@@ -177,12 +177,12 @@
   font-family: var(--font);
 }
 
-.sources[open] {
+.window[open] {
   display: flex;
   flex-direction: column;
 }
 
-.sources::backdrop {
+.window::backdrop {
   background: rgba(0, 0, 0, 0.45);
 }
 

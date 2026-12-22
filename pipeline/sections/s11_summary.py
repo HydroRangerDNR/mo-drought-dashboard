@@ -27,6 +27,15 @@ def summary_lines():
     leaks = [r["fips"] for r in PLACE_ROWS + VIEW_ROWS
              if re.search(r"\bnan\b|NaN|\bNone\b", json.dumps(r).replace(">None</td>", ">-</td>"))]
     add(not leaks, "No NaN or None in the panel text", f"{len(leaks)} rows" if leaks else "")
+    hydro = sum(1 for name in WRITTEN_FILES if name.startswith("hydro/"))
+    for key, what, detail in (("hydro", "Hydrographs for the site pop-ups", f"{hydro} of {len(GAGES) + len(WELLS)} site files"),
+                              ("nws", "NWS river forecast points", f"{sum(1 for g in GAGES if g['site_no'] in NWS_BY_USGS)} streamgages are forecast points")):
+        failed = FETCHED.get(key)     # GitHub version only (section 9c); same PASS/WARN/FAIL rule as the sources
+        if not failed:
+            add(True, what, detail)
+        else:
+            add(False if failed["kind"] == "error" else None, what,
+                f"{detail}; not updated today ({failed['text']}); last good values kept")
     for keys, data, _, _ in SOURCE_TABLE:
         status, why, level = source_status(keys)
         add({"PASS": True, "WARN": None, "FAIL": False}[level], f"Source: {data}", f"{status}{': ' + why if why else ''}")

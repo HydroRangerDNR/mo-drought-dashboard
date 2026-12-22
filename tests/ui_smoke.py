@@ -4,7 +4,10 @@ It opens the site, clicks through every topic and map view, the county and site 
 shortcuts, the Drought Monitor playback, "Use my location", the Sources window and its CSV download, a shared link
 and the phone layout, and saves a screenshot of each step. The "regression checks" at the end keep each finding of the
 independent checker's review (Dec 22) fixed: label order and set, type widths, the opening extent, missing data files,
-search spelling, keyboard focus, the hover tooltip and the phone pop-up.
+search spelling, keyboard focus, the hover tooltip and the phone pop-up. The "round 3" checks cover the owner's
+requests of Dec 22: no map movement on clicks, site names on hover, the hydrographs in the site pop-ups (USGS and
+National Weather Service answers come from tests/fixtures, moved to the current time; one soft check calls USGS for
+real) and the Content Security Policy for those hosts.
 
 Usage (from the repository root, with the site served locally):
     python3 -m http.server 8765 --directory site &
@@ -14,6 +17,7 @@ Exit code 0 when every check passes, 1 otherwise. When the environment variable 
 sandbox), map tiles are fetched through that proxy.
 """
 import argparse
+import datetime
 import json
 import os
 import re
@@ -173,6 +177,22 @@ def outside_point(page):
       return null;''')
 
 
+def camera(page):
+    """The map's center and zoom, rounded so float noise does not count as a move."""
+    return js(page, '''const m = window.droughtMap; const c = m.getCenter();
+                       return [Math.round(c.lng * 1e6), Math.round(c.lat * 1e6), Math.round(m.getZoom() * 1e4)];''')
+
+
+def popup_closed(page, timeout=2):
+    """True once the pop-up has faded out and is hidden."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if js(page, 'const p = document.querySelector(".popup"); return !p || p.hidden;'):
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def selected_fips(page):
     return js(page, 'return new URLSearchParams(location.hash.slice(1)).get("county") || "29000";')
 
@@ -226,7 +246,9 @@ def test_every_view(c, page, out, meta):
 
 
 def test_county_click(c, page, base, out):
+    """County click, a second click and a click outside Missouri select and clear, and never move the map."""
     open_site(page, base, '#topic=Drought&view=dm')
+    start = camera(page)
     click_lng_lat(page, county_center(page, BOONE))
     wait_map_idle(page)
     c.check('county click selects the county', selected_fips(page) == BOONE)
@@ -236,24 +258,21 @@ def test_county_click(c, page, base, out):
     bad = bad_text(page)
     c.check('county panels: no NaN, null, undefined or None on screen', not bad, bad)
     c.check('Clear selection button shows', page.locator('.sel-tools').is_visible())
-    c.check('the map flew to the county', js(page, 'return window.droughtMap.getZoom() > 6.4;'))
-    c.check('mask fades the area outside the county',
-            js(page, 'return window.droughtMap.getPaintProperty("mask", "fill-opacity") > 0;'))
+    c.check('round 3 item 1: a county click leaves the map where it was', camera(page) == start, (start, camera(page)))
+    time.sleep(0.4)
+    c.check('round 3 item 1: a light veil (20% white) fades the area outside the county',
+            abs(js(page, 'return window.droughtMap.getPaintProperty("mask", "fill-opacity");') - 0.2) < 1e-9)
     page.screenshot(path=f'{out}/03-boone-drought.png')
     click_lng_lat(page, county_center(page, BOONE))
     wait_map_idle(page)
     c.check('clicking the selected county again returns to statewide', selected_fips(page) == '29000')
+    c.check('round 3 item 1: the second click leaves the map where it was', camera(page) == start)
     click_lng_lat(page, county_center(page, BOONE))
     wait_map_idle(page)
     page.click('.sel-tools [aria-label="Clear selection"]')
     wait_map_idle(page)
     c.check('Clear selection returns to statewide', selected_fips(page) == '29000')
     click_lng_lat(page, county_center(page, BOONE))
-    wait_map_idle(page)
-    # Zoomed in on Boone County no land outside Missouri is in view; zoom out first, then click a spot of the map
-    # outside every county.
-    page.click('[aria-label="Zoom out"]')
-    page.click('[aria-label="Zoom out"]')
     wait_map_idle(page)
     spot = outside_point(page)
     c.check('a spot outside Missouri is in view', spot is not None)
@@ -262,7 +281,8 @@ def test_county_click(c, page, base, out):
         page.mouse.move(5, 5)
     wait_map_idle(page)
     c.check('a click outside Missouri returns to statewide', selected_fips(page) == '29000')
-    c.check('pop-up closes on return to statewide', not page.locator('.popup').is_visible())
+    c.check('round 3 item 1: the outside click leaves the map where it was', camera(page) == start)
+    c.check('pop-up closes on return to statewide', popup_closed(page))
 
 
 def test_hover(c, page):
@@ -301,7 +321,7 @@ def test_site_popup(c, page, base, out):
     page.click('.popup-head [aria-label="Collapse"]')
     c.check('pop-up collapses', not page.locator('.popup-body').is_visible())
     page.keyboard.press('Escape')
-    c.check('Esc closes the pop-up first', not page.locator('.popup').is_visible() and selected_fips(page) == BOONE)
+    c.check('Esc closes the pop-up first', popup_closed(page) and selected_fips(page) == BOONE)
     page.keyboard.press('Escape')
     wait_map_idle(page)
     c.check('second Esc returns to statewide', selected_fips(page) == '29000')
@@ -312,11 +332,11 @@ def test_search(c, page):
     page.keyboard.press('/')
     c.check('"/" opens county search', page.locator('.search-input').is_visible()
             and js(page, 'return document.activeElement.classList.contains("search-input");'))
-    page.keyboard.type('oon')
-    c.check('search matches any part of the name', 'Boone County' in text_of(page, '.search-list'))
+    page.keyboard.type('boo')
+    c.check('search matches the start of a word in the name', 'Boone County' in text_of(page, '.search-list'))
     page.keyboard.press('Enter')
     wait_map_idle(page)
-    c.check('Enter selects and zooms to the county', selected_fips(page) == BOONE
+    c.check('Enter selects the county and shows its pop-up', selected_fips(page) == BOONE
             and text_of(page, '.popup-title') == 'Boone County')
     page.click('.search [aria-label="Search"]')
     page.keyboard.type('jack')
@@ -398,7 +418,7 @@ def test_sources_and_csv(c, page, base, out):
     dialog = page.locator('#sources')
     c.check('menu opens the Sources window', dialog.is_visible() and text_of(page, '#sources-title') == 'Sources and data status')
     c.check('Sources window lists the sources', page.locator('#sources-body table tr').count() > 5)
-    c.check('AI-use note in the footer', 'built with the help of AI' in text_of(page, '.sources-foot'))
+    c.check('AI-use note in the footer', 'built with the help of AI' in text_of(page, '#sources .sources-foot'))
     page.screenshot(path=f'{out}/07-sources.png')
     with page.expect_download() as info:
         page.click('#csv-link')
@@ -667,31 +687,15 @@ def test_stale_tooltip(c, page, base):
     c.check('fix 11: tooltip hidden after a click and the flight that follows', not page.locator('.hover-tip').is_visible())
 
 
-POPUP_OVER_BOONE = '''const m = window.droughtMap; const c = m.getCanvas().getBoundingClientRect();
-  return fetch("data/counties.geojson").then((r) => r.json()).then((d) => {
-    const b = d.features.find((f) => f.properties.fips === "29019").properties.bbox;
-    const a = m.project([b[0], b[3]]); const z = m.project([b[2], b[1]]);
-    const pop = document.querySelector(".popup").getBoundingClientRect();
-    const w = Math.min(z.x + c.left, pop.right) - Math.max(a.x + c.left, pop.left);
-    const h = Math.min(z.y + c.top, pop.bottom) - Math.max(a.y + c.top, pop.top);
-    return w > 0 && h > 0 ? Math.round(w * h) : 0; });'''
 PLAYBACK_FITS = '''const l = document.querySelector(".playback-label"); const r = l.getBoundingClientRect();
   const m = document.getElementById("map").getBoundingClientRect();
   return l.scrollWidth <= l.clientWidth + 1 && r.right <= m.right && /drought/.test(l.textContent);'''
 
 
 def test_phone_popup(c, browser, base, out, errors):
-    """Fixes 12 and 14 on a phone: the pop-up does not cover the selected county; the playback text is not cut off."""
+    """Fix 14 on a phone: the playback text is not cut off. (Fix 12, fitting the county beside the pop-up, gave way to
+    round 3 item 1: clicks never move the map.)"""
     page = new_page(browser, PHONE, errors, has_touch=True, is_mobile=True)
-    open_site(page, base, '#topic=Streams&view=flow')
-    wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
-    p = site_point(page, 'gages', 'Hinkson Creek at Columbia')
-    page.touchscreen.tap(p['x'], p['y'])
-    wait_map_idle(page)
-    c.check('phone: tapping the Hinkson Creek gage selects Boone County', selected_fips(page) == BOONE)
-    overlap = js(page, POPUP_OVER_BOONE)
-    c.check('fix 12: phone: the pop-up does not cover the selected county', overlap == 0, overlap)
-    page.screenshot(path=f'{out}/10-phone-boone-gage-popup.png')
     open_site(page, base, '#topic=Drought&view=dm')
     page.locator('.playback button').first.click()
     time.sleep(1.5)
@@ -721,6 +725,486 @@ def test_small_fixes(c, page, base):
     c.check('fix 19: no sourceMappingURL lines in the vendored files', not with_maps, with_maps)
 
 
+
+# ---------------------------------------------------------------------------------------------- round 3 (Dec 22)
+# The owner's requests: no camera moves on clicks, names when hovering a site, hydrographs in the site pop-up, a
+# smoother map. Live USGS and National Weather Service answers are served from tests/fixtures (recorded Dec 22, 2026,
+# with their times moved to "now") so the checks do not depend on those services; one soft check calls USGS for real.
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
+CORS = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
+ISO_TIME = re.compile(r'(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\+00:00|Z)')
+HINKSON, HERMANN, CARDWELL_WELL = '06910230', '06934500', '360252090173201'
+
+
+def moved_to_now(text, latest):
+    """The fixture's text with every time moved so that `latest` (an ISO time in it) becomes the current quarter hour."""
+    def parse(stamp):
+        return datetime.datetime.fromisoformat(stamp).replace(tzinfo=datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.timezone.utc).replace(second=0, microsecond=0)
+    now -= datetime.timedelta(minutes=now.minute % 15)
+    shift = now - parse(latest[:19])
+    return ISO_TIME.sub(lambda m: (parse(m.group(1)) + shift).strftime('%Y-%m-%dT%H:%M:%S') + m.group(2), text)
+
+
+def fixture_text(name):
+    with open(os.path.join(FIXTURES, name), encoding='utf-8') as f:
+        return f.read()
+
+
+def route_live(page, usgs_status=200, nws_status=200):
+    """Answers the page's USGS and NWS requests from the fixtures (or with the given error status)."""
+    def usgs(route):
+        site = re.search(r'monitoring_location_id=USGS-(\d+)', route.request.url).group(1)
+        name = f'usgs-{site}.json'
+        if usgs_status != 200 or not os.path.exists(os.path.join(FIXTURES, name)):
+            body = '{"type":"FeatureCollection","features":[]}' if usgs_status == 200 else '{}'
+            route.fulfill(status=usgs_status, headers=CORS, body=body)
+            return
+        text = fixture_text(name)
+        latest = max(f['properties']['time'] for f in json.loads(text)['features'])
+        route.fulfill(status=200, headers=CORS, body=moved_to_now(text, latest))
+
+    def nwps(route):
+        if nws_status != 200:
+            route.fulfill(status=nws_status, headers=CORS, body='{}')
+            return
+        lid = re.search(r'/gauges/([^/]+)/stageflow', route.request.url).group(1)
+        name = f'nwps-{lid}.json'
+        if not os.path.exists(os.path.join(FIXTURES, name)):
+            route.fulfill(status=404, headers=CORS, body='{"code":5,"message":"could not find gauge ID"}')
+            return
+        text = fixture_text(name)
+        latest = max(d['validTime'] for d in json.loads(text)['observed']['data'])
+        route.fulfill(status=200, headers=CORS, body=moved_to_now(text, latest))
+
+    page.route('https://api.waterdata.usgs.gov/**', usgs)
+    page.route('https://api.water.noaa.gov/**', nwps)
+
+
+def open_site_popup(page, source, site_no):
+    """Clicks a streamgage or well and waits until every chart card has finished loading."""
+    wait_until(page, f'return window.droughtMap.querySourceFeatures("{source}").length > 0;', 20, source)
+    coords = js(page, f'''const f = window.droughtMap.querySourceFeatures("{source}")
+                           .find((x) => x.properties.site_no === "{site_no}"); return f ? f.geometry.coordinates : null;''')
+    p = screen_point(page, coords)
+    page.mouse.click(p['x'], p['y'])
+    page.mouse.move(5, 870)
+    wait_until(page, 'return document.querySelectorAll(".popup .hydro-card").length > 0'
+                     ' && !document.querySelector(".popup .hydro-plot.is-loading");', 40, 'the hydrographs')
+
+
+CARDS = '''return [...document.querySelectorAll("{} .hydro-card")].map((card) => {{
+  const canvas = card.querySelector("canvas"); const chart = canvas && window.Chart.getChart(canvas);
+  return {{ title: card.querySelector(".hydro-title").textContent,
+           text: card.innerText,
+           datasets: chart ? chart.data.datasets.map((d) => d.label) : null,
+           points: chart ? chart.data.datasets.map((d) => d.data.filter((p) => Number.isFinite(p.y)).length) : null,
+           yType: chart ? chart.options.scales.y.type || "linear" : null,
+           yReverse: chart ? Boolean(chart.options.scales.y.reverse) : null }}; }});'''
+
+
+def cards(page, where='.popup'):
+    return js(page, CARDS.format(where))
+
+
+def scroll_to_card(page, title_start):
+    js(page, f'''const card = [...document.querySelectorAll(".popup .hydro-card")]
+                  .find((c) => c.querySelector(".hydro-title").textContent.startsWith("{title_start}"));
+                if (card) card.scrollIntoView({{ block: "start" }});''')
+
+
+def test_site_hover(c, page, base, out):
+    """Round 3 item 2: hovering a streamgage or well names it, in all three site views."""
+    for topic, view, source, start in (('Streams', 'flow', 'gages', 'Streamgage · '),
+                                       ('Groundwater', 'wlvl', 'wells', 'Monitoring well · '),
+                                       ('Groundwater', 'wtr', 'wells', 'Monitoring well · ')):
+        open_site(page, base, f'#topic={topic}&view={view}')
+        wait_until(page, f'return window.droughtMap.querySourceFeatures("{source}").length > 0;', 20, source)
+        site = HINKSON if source == 'gages' else CARDWELL_WELL
+        coords = js(page, f'''return window.droughtMap.querySourceFeatures("{source}")
+                              .find((x) => x.properties.site_no === "{site}").geometry.coordinates;''')
+        p = screen_point(page, coords)
+        page.mouse.move(p['x'] - 40, p['y'] - 40)
+        page.mouse.move(p['x'], p['y'])
+        samples = []           # the grow animation must never go below 0 and must end at 1
+        for _ in range(40):
+            samples.append(js(page, f'return window.droughtMap.getFeatureState({{ source: "{source}", id: "{site}" }}).grow || 0;'))
+            if samples[-1] == 1:
+                break
+            time.sleep(0.05)
+        tip = text_of(page, '.hover-tip').split('\n')
+        grow = samples[-1] if min(samples) >= 0 else min(samples)
+        c.check(f'round 3 item 2: hovering a site in view {view} shows its name and class', len(tip) == 2
+                and tip[1].startswith(start) and 'Not' not in tip[0], tip)
+        c.check(f'round 3 item 2: the hovered site grows (view {view})', grow == 1, grow)
+        c.check(f'round 3 item 2: pointer cursor over a site (view {view})',
+                js(page, 'return window.droughtMap.getCanvas().style.cursor;') == 'pointer')
+        if view == 'flow':
+            c.check('round 3 item 2: gage line reads "Streamgage · <class> for the date"',
+                    tip == ['Hinkson Creek at Columbia', 'Streamgage · Below normal for the date']
+                    or tip[1].endswith('for the date') or tip[1].endswith('Not ranked'), tip)
+            page.screenshot(path=f'{out}/14-hover-gage.png', clip={'x': p['x'] - 150, 'y': p['y'] - 80,
+                                                                   'width': 420, 'height': 150})
+        page.mouse.move(5, 870)
+
+
+def test_gage_hydrographs(c, page, base, out):
+    """Round 3 item 3: the Hinkson Creek pop-up shows every hydrograph, stacked, and the map does not move."""
+    open_site(page, base, '#topic=Streams&view=flow')
+    start = camera(page)
+    open_site_popup(page, 'gages', HINKSON)
+    c.check('round 3 item 1: a site click leaves the map where it was', camera(page) == start)
+    found = cards(page)
+    titles = [card['title'] for card in found]
+    c.check('round 3 item 3: Hinkson Creek pop-up has the 7-day flow and gage-height charts',
+            titles[:2] == ['Streamflow, last 7 days', 'Gage height, last 7 days']
+            and all(card['points'] and card['points'][0] > 300 for card in found[:2]), titles)
+    daily = next((card for card in found if card['title'].startswith('Daily streamflow')), None)
+    c.check('round 3 item 3: the 12-month chart has its normal band, median and a log axis',
+            daily is not None and 'Normal range (25th-75th percentile)' in (daily['datasets'] or [])
+            and 'Median for the date' in daily['datasets'] and daily['yType'] == 'logarithmic', daily)
+    nws = next((card for card in found if card['title'] == 'NWS river forecast (stage)'), None)
+    c.check('round 3 item 3: Hinkson Creek (nws_lid TGRM7) has its NWS stage chart', nws is not None
+            and nws['datasets'] and nws['datasets'][0] == 'Observed', nws)
+    text = text_of(page, '.popup')
+    c.check('round 3 item 3: no NaN, null or undefined in the pop-up', not BAD_WORDS.search(text))
+    width = js(page, 'return document.querySelector(".popup").getBoundingClientRect().width;')
+    c.check('round 3 item 3: the site pop-up is about 400 px wide on a desktop (narrower, 300 px or more, when it must'
+            ' stay clear of the clicked gage)', 300 <= width <= 410, width)
+    page.screenshot(path=f'{out}/11-boone-hinkson-popup.png')
+    scroll_to_card(page, 'Daily streamflow')
+    time.sleep(0.3)
+    page.screenshot(path=f'{out}/11b-boone-hinkson-popup-scrolled.png')
+    page.click('.popup .hydro-expand')
+    wait_until(page, 'return document.getElementById("hydro-window").open'
+                     ' && !document.querySelector("#hydro-window .hydro-plot.is-loading");', 30, 'the Expand window')
+    big = cards(page, '#hydro-window')
+    c.check('round 3 item 3: Expand shows the same charts larger', [b['title'] for b in big] == titles
+            and js(page, 'return document.querySelector("#hydro-window .hydro-plot").clientHeight;') >= 240)
+    page.screenshot(path=f'{out}/11c-hinkson-expand-window.png')
+    page.keyboard.press('Escape')
+    c.check('round 3 item 3: Esc closes the Expand window', not js(page, 'return document.getElementById("hydro-window").open;'))
+    page.keyboard.press('Escape')
+    popup_closed(page)
+
+
+def test_hermann_forecast(c, page, base, out):
+    """Round 3 item 3d: a gage with a current NWS forecast (Missouri River at Hermann) draws observed and forecast stages
+    and lists its flood stages."""
+    open_site(page, base, '#topic=Streams&view=flow')
+    open_site_popup(page, 'gages', HERMANN)
+    nws = next((card for card in cards(page) if card['title'] == 'NWS river forecast (stage)'), None)
+    c.check('round 3 item 3: Hermann NWS chart shows observed and forecast stages',
+            nws is not None and nws['datasets'] == ['Observed', 'Forecast'] and min(nws['points']) > 5, nws)
+    c.check('round 3 item 3: Hermann NWS card lists the flood stages and the issue time', nws is not None
+            and 'Action 19 ft' in nws['text'] and 'Major flood 33 ft' in nws['text'] and 'Forecast issued' in nws['text'])
+    scroll_to_card(page, 'NWS river forecast')
+    time.sleep(0.3)
+    page.screenshot(path=f'{out}/12-hermann-popup-nws.png')
+    page.keyboard.press('Escape')
+    popup_closed(page)
+
+
+def test_well_hydrographs(c, page, base, out):
+    """Round 3 item 3: a well pop-up has its 12-month (upside-down axis, normal band) and 10-year charts."""
+    open_site(page, base, '#topic=Groundwater&view=wlvl')
+    open_site_popup(page, 'wells', CARDWELL_WELL)
+    found = cards(page)
+    titles = [card['title'] for card in found]
+    c.check('round 3 item 3: well pop-up has both charts', len(titles) == 2
+            and titles[0] == 'Water level, last 12 months, compared with normal for each date'
+            and all(card['datasets'] for card in found), titles)
+    c.check('round 4 item 5: the long-term chart is titled from its data ("Water level since Nov 2015, weekly")',
+            titles[1] == 'Water level since Nov 2015, weekly', titles[1])
+    c.check('round 3 item 3: well charts have the axis upside down (up = more water) and a normal band',
+            all(card['yReverse'] for card in found) and 'Normal range (25th-75th percentile)' in found[0]['datasets'])
+    page.screenshot(path=f'{out}/13-well-popup.png')
+    page.keyboard.press('Escape')
+    popup_closed(page)
+
+
+def test_hydro_failures(c, browser, base, errors):
+    """Round 3 item 3: a USGS 429 answer and a missing hydro file each show their sentence, never an empty box."""
+    page = new_page(browser, DESKTOP, errors)
+    route_live(page, usgs_status=429)
+    page.route(f'**/data/hydro/{HINKSON}.json', lambda route: route.fulfill(status=404, body='not found'))
+    open_site(page, base, '#topic=Streams&view=flow')
+    open_site_popup(page, 'gages', HINKSON)
+    found = cards(page)
+    limited = 'USGS is limiting requests from this network right now. Try again in a few minutes.'
+    c.check('round 3 item 3: a USGS 429 answer shows the rate-limit sentence in the 7-day cards',
+            all(limited in card['text'] for card in found[:2]), [card['text'][:120] for card in found[:2]])
+    daily = next(card for card in found if card['title'].startswith('Daily streamflow'))
+    c.check('round 3 item 3: a missing hydro file shows "No daily record is available for this site yet."',
+            'No daily record is available for this site yet.' in daily['text'], daily['text'])
+    page.context.close()
+    page = new_page(browser, DESKTOP, errors)
+    route_live(page, nws_status=429)
+    open_site(page, base, '#topic=Streams&view=flow')
+    open_site_popup(page, 'gages', HERMANN)
+    nws = next(card for card in cards(page) if card['title'] == 'NWS river forecast (stage)')
+    c.check('round 4 item 2: an NWS 429 answer names the National Weather Service',
+            'The National Weather Service is limiting requests right now. Try again in a few minutes.' in nws['text']
+            and 'USGS' not in nws['text'], nws['text'][:150])
+    page.context.close()
+    # Only the browser's own lines for the deliberate 404 and 429 answers may be in the console.
+    errors[:] = [e for e in errors if BROWSER_404 not in e]
+
+
+def test_real_usgs(c, browser, base):
+    """Soft check (reported, not counted): the real USGS and NWS services answer the page, and the Content Security
+    Policy lets the page reach them."""
+    messages = []
+    page = new_page(browser, DESKTOP, [])
+    page.on('console', lambda m: messages.append(m.text))
+    open_site(page, base, '#topic=Streams&view=flow')
+    try:
+        open_site_popup(page, 'gages', HINKSON)
+        found = cards(page)
+        live = bool(found and found[0]['points'] and found[0]['points'][0] > 0)
+        print(('SOFT PASS' if live else 'SOFT FAIL') + '  real USGS call draws the 7-day flow chart  '
+              + ('' if live else found[0]['text'][:150] if found else 'no cards'))
+    except TimeoutError as error:
+        print(f'SOFT FAIL  real USGS call  {error}')
+    csp = [m for m in messages if 'Content Security Policy' in m]
+    c.check('round 3: the Content Security Policy allows the USGS and NWS hosts (no violations)', not csp, csp[:2])
+    page.context.close()
+
+
+def test_no_camera_moves(c, page, base):
+    """Round 3 item 1: a shared link with a county opens at the statewide extent; search pans only when needed."""
+    open_site(page, base, '#topic=Rain&view=p30')
+    home = camera(page)
+    page.goto(base + f'#topic=Rain&view=p30&county={BOONE}')
+    page.reload()
+    wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'reload')
+    wait_map_idle(page)
+    c.check('round 3 item 1: a link with a county opens at the statewide extent', camera(page) == home,
+            (camera(page), home))
+    open_site(page, base, '#topic=Rain&view=p30')
+    page.locator('body').click(position={'x': 150, 'y': 500})
+    page.keyboard.press('/')
+    page.keyboard.type('boone')
+    page.keyboard.press('Enter')
+    wait_map_idle(page)
+    c.check('round 3 item 1: search for a county already in view does not move the map', camera(page) == home)
+    page.keyboard.press('Escape')
+    js(page, 'window.droughtMap.jumpTo({ center: [-90.3, 36.6], zoom: 7.5 });')
+    wait_map_idle(page)
+    zoom_before = camera(page)[2]
+    page.locator('body').click(position={'x': 150, 'y': 500})
+    page.keyboard.press('/')
+    page.keyboard.type('atchison')
+    page.keyboard.press('Enter')
+    wait_map_idle(page)
+    in_view = js(page, '''const m = window.droughtMap; const r = m.getContainer().getBoundingClientRect();
+      return fetch("data/counties.geojson").then((x) => x.json()).then((d) => {
+        const b = d.features.find((f) => f.properties.county === "Atchison").properties.bbox;
+        const a = m.project([b[0], b[3]]); const z = m.project([b[2], b[1]]);
+        return a.x >= 0 && a.y >= 0 && z.x <= r.width && z.y <= r.height; });''')
+    c.check('round 3 item 1: search for a county out of view pans it into view without zooming',
+            in_view and camera(page)[2] == zoom_before, (in_view, camera(page)[2], zoom_before))
+
+
+def test_phone_gage_popup(c, browser, base, out, errors):
+    """Round 3 item 3 on a phone: the gage pop-up fits beside the map buttons, its charts scroll inside it, and Expand
+    opens them full width."""
+    page = new_page(browser, PHONE, errors, has_touch=True, is_mobile=True)
+    route_live(page)
+    open_site(page, base, '#topic=Streams&view=flow')
+    wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+    p = site_point(page, 'gages', 'Hinkson Creek at Columbia')
+    page.touchscreen.tap(p['x'], p['y'])
+    wait_until(page, 'return !document.querySelector(".popup .hydro-plot.is-loading")'
+                     ' && document.querySelectorAll(".popup canvas").length > 0;', 40, 'the hydrographs')
+    fits = js(page, '''const p = document.querySelector(".popup").getBoundingClientRect();
+                       const s = document.querySelector(".search").getBoundingClientRect();
+                       const b = document.querySelector(".popup-body");
+                       return p.left >= 0 && p.right < s.left && b.scrollHeight > b.clientHeight
+                         && getComputedStyle(b).overflowY === "auto";''')
+    c.check('round 3 item 3: phone: the gage pop-up fits beside the map buttons and scrolls inside', fits)
+    page.screenshot(path=f'{out}/15-phone-gage-popup.png')
+    page.click('.popup .hydro-expand')
+    wait_until(page, 'return document.getElementById("hydro-window").open;', 10, 'the Expand window')
+    width = js(page, 'return document.getElementById("hydro-window").getBoundingClientRect().width;')
+    c.check('round 3 item 3: phone: Expand opens the charts nearly full width', width >= 340, width)
+    page.screenshot(path=f'{out}/15b-phone-expand-window.png')
+    page.context.close()
+
+
+
+# ---------------------------------------------------------------------------------------------- round 4 (Dec 22)
+# Fixes after the independent checker's round 3 review.
+ST_LOUIS_GAGES = ['Deer Creek at Ladue', 'MacKenzie Creek near Shrewsbury', 'River Des Peres Tributary at Pagedale',
+                  'Deer Creek at Maplewood', 'Engelholm Creek near Wellston', 'Black Creek near Brentwood',
+                  'Two Mile Creek at Ladue', 'Sugar Creek at Kirkwood', 'River Des Peres at Shrewsbury',
+                  'Yarnell Creek at Fenton', 'Deer Creek at Litzinger Road at Ladue']
+GAGE_POINT = '''const f = window.droughtMap.querySourceFeatures("gages").find((x) => x.properties.site_name === {});
+  const p = window.droughtMap.project(f.geometry.coordinates); const r = window.droughtMap.getCanvas().getBoundingClientRect();
+  return {{ x: p.x + r.left, y: p.y + r.top }};'''
+
+
+def test_cluster_pick(c, page, base, out):
+    """Round 4 item 1: in the St. Louis cluster at zoom 9, the pointer on a gage's own symbol names and opens that
+    gage, not a neighbor."""
+    open_site(page, base, '#topic=Streams&view=flow')
+    wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+    js(page, 'window.droughtMap.jumpTo({ center: [-90.45, 38.62], zoom: 9 });')
+    wait_map_idle(page)
+    wrong = []
+    for name in ST_LOUIS_GAGES:
+        p = js(page, GAGE_POINT.format(json.dumps(name)))
+        page.mouse.move(p['x'] + 20, p['y'] + 20)
+        page.mouse.move(p['x'], p['y'])
+        time.sleep(0.15)
+        shown = text_of(page, '.hover-tip').split('\n')[0]
+        if shown != name:
+            wrong.append((name, shown))
+        if name == 'Deer Creek at Ladue':
+            page.screenshot(path=f'{out}/17-stl-cluster-hover-deer-creek-ladue.png',
+                            clip={'x': p['x'] - 170, 'y': p['y'] - 110, 'width': 420, 'height': 200})
+    c.check('round 4 item 1: every gage of the St. Louis cluster is named when the pointer is on its symbol', not wrong,
+            wrong)
+    p = js(page, GAGE_POINT.format(json.dumps('Two Mile Creek at Ladue')))
+    page.mouse.click(p['x'], p['y'])
+    wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
+    c.check('round 4 item 1: a click on a gage in the cluster opens that gage', text_of(page, '.popup-title')
+            == 'Two Mile Creek at Ladue', text_of(page, '.popup-title'))
+    page.keyboard.press('Escape')
+    popup_closed(page)
+    # Back to the opening view for the next checks (the map keeps its zoom across topic and view changes).
+    page.reload()
+    wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'reload')
+    wait_map_idle(page)
+
+
+POPUP_OVER = '''const pop = document.querySelector(".popup").getBoundingClientRect();
+  return {}.x >= pop.left && {}.x <= pop.right && {}.y >= pop.top && {}.y <= pop.bottom;'''
+
+
+def test_popup_docking(c, page, base, out):
+    """Round 4 item 6: the pop-up docks where it does not cover the clicked gage, and a ring marks the gage."""
+    open_site(page, base, '#topic=Streams&view=flow')
+    open_site_popup(page, 'gages', HINKSON)
+    p = js(page, GAGE_POINT.format(json.dumps('Hinkson Creek at Columbia')))
+    covered = js(page, POPUP_OVER.format(*[json.dumps(p)] * 4))
+    c.check('round 4 item 6: the Hinkson Creek pop-up does not cover the clicked gage', not covered, p)
+    ring = js(page, 'return window.droughtMap.querySourceFeatures("site-highlight").length;')
+    c.check('round 4 item 6: a ring marks the clicked gage while its pop-up is open', ring > 0, ring)
+    page.screenshot(path=f'{out}/18-hinkson-popup-docked-away.png')
+    page.click('.popup-nav [aria-label="Next feature"]')
+    c.check('round 4 item 6: the ring stays on the county page of the pop-up',
+            js(page, 'return window.droughtMap.querySourceFeatures("site-highlight").length;') > 0)
+    page.keyboard.press('Escape')
+    popup_closed(page)
+    try:
+        wait_until(page, 'return window.droughtMap.querySourceFeatures("site-highlight").length === 0;', 5, 'no ring')
+        gone = True
+    except TimeoutError:
+        gone = False
+    c.check('round 4 item 6: closing the pop-up removes the ring', gone)
+    # A gage in the left half: the pop-up docks on the right.
+    open_site(page, base, '#topic=Streams&view=flow')
+    wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+    west = js(page, '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
+      const f = m.querySourceFeatures("gages").filter((x) => m.project(x.geometry.coordinates).x < 150)[0];
+      const p = m.project(f.geometry.coordinates); return { x: p.x + r.left, y: p.y + r.top };''')
+    page.mouse.click(west['x'], west['y'])
+    wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
+    c.check('round 4 item 6: a gage at the left of the map gets its pop-up docked on the right',
+            js(page, 'return document.querySelector(".ui-top-left").classList.contains("dock-right");')
+            and not js(page, POPUP_OVER.format(*[json.dumps(west)] * 4)))
+    page.keyboard.press('Escape')
+    popup_closed(page)
+
+
+def test_site_search(c, page, base, out):
+    """Round 4 items 8 and 9: search finds streamgages and wells too, grouped, and matches the start of words."""
+    open_site(page, base, '#topic=Drought&view=dm')
+    page.locator('body').click(position={'x': 150, 'y': 500})
+    page.keyboard.press('/')
+    c.check('round 4 item 8: search placeholder names counties, streamgages and wells',
+            page.get_attribute('.search-input', 'placeholder') == 'Find a county, streamgage or well')
+    page.keyboard.type('hermann')
+    wait_until(page, 'return document.querySelector(".search-list").innerText.includes("Missouri River at Hermann");',
+               10, 'site results')
+    listed = text_of(page, '.search-list').split('\n')
+    c.check('round 4 item 8: "hermann" lists the streamgage under "Streamgages" (wells under "Wells")',
+            listed[:2] == ['Streamgages', 'Missouri River at Hermann'] and (
+                'Wells' not in listed or listed.index('Wells') > 1), listed)
+    page.screenshot(path=f'{out}/19-search-hermann.png', clip={'x': 640, 'y': 110, 'width': 420, 'height': 220})
+    page.keyboard.press('Escape')
+    page.locator('body').click(position={'x': 150, 'y': 500})
+    page.keyboard.press('/')
+    page.keyboard.type('hinkson')
+    wait_until(page, 'return document.querySelector(".search-list").innerText.includes("Hinkson Creek at Columbia");',
+               10, 'site results')
+    page.keyboard.press('Enter')
+    wait_until(page, 'return !!document.querySelector(".popup .hydro-card")'
+                     ' && !document.querySelector(".popup .hydro-plot.is-loading");', 40, 'the hydrographs')
+    c.check('round 4 item 8: choosing a streamgage switches to Streams, opens its pop-up and selects its county',
+            'topic=Streams&view=flow' in current_hash(page) and selected_fips(page) == BOONE
+            and text_of(page, '.popup-title') == 'Hinkson Creek at Columbia', current_hash(page))
+    c.check('round 4 item 8: the keyboard focus is in the site pop-up', js(page, 'return !!document.activeElement.closest(".popup");'))
+    page.keyboard.press('Escape')
+    popup_closed(page)
+    page.locator('body').click(position={'x': 150, 'y': 500})
+    page.keyboard.press('/')
+    page.keyboard.type('cardwell alluvial')
+    wait_until(page, 'return document.querySelector(".search-list").innerText.includes("Cardwell Alluvial Aquifer");',
+               10, 'well results')
+    page.keyboard.press('Enter')
+    wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
+    c.check('round 4 item 8: choosing a well switches to the well-level view and opens its pop-up',
+            'topic=Groundwater&view=wlvl' in current_hash(page)
+            and text_of(page, '.popup-title') == 'Cardwell Alluvial Aquifer', current_hash(page))
+    page.keyboard.press('Escape')
+    popup_closed(page)
+    page.locator('body').click(position={'x': 150, 'y': 500})
+    page.keyboard.press('/')
+    page.keyboard.type('saint')
+    listed = text_of(page, '.search-list').split('\n')
+    counties = listed[1:listed.index('Streamgages')] if 'Streamgages' in listed else listed[1:]
+    c.check('round 4 item 9: "saint" finds only the six St. and Ste. counties', sorted(counties) == [
+        'St. Charles County', 'St. Clair County', 'St. Francois County', 'St. Louis City', 'St. Louis County',
+        'Ste. Genevieve County'], counties)
+    page.keyboard.press('Escape')
+
+
+COLD_SHIFTS = '''window.__shifts = []; new PerformanceObserver((list) => list.getEntries().forEach((e) => {
+  if (!e.hadRecentInput) window.__shifts.push(e.value); })).observe({ type: "layout-shift", buffered: true });'''
+
+
+def test_smoothness_fixes(c, browser, base, out, errors):
+    """Round 4 items 3, 4, 7 and 11: 200 ms cross-fade, flood lines drawn, no layout shift on a cold load, and no ruled
+    strip above the first chart of the Expand window."""
+    page = new_page(browser, DESKTOP, errors)
+    page.add_init_script(COLD_SHIFTS)
+    route_live(page)
+    open_site(page, base, '#topic=Drought&view=dm')
+    cls = js(page, 'return window.__shifts.reduce((a, b) => a + b, 0);')
+    c.check('round 4 item 7: no layout shift while the page loads (CLS about 0)', cls < 0.005, cls)
+    fade = js(page, 'return window.droughtMap.getPaintProperty("view-dm", "fill-opacity-transition");')
+    c.check('round 4 item 3: the map views cross-fade over 200 ms', fade and fade.get('duration') == 200, fade)
+    open_site(page, base, '#topic=Streams&view=flow')
+    open_site_popup(page, 'gages', HERMANN)
+    floods = js(page, '''const card = [...document.querySelectorAll(".popup .hydro-card")]
+        .find((c) => c.querySelector(".hydro-title").textContent === "NWS river forecast (stage)");
+      const chart = window.Chart.getChart(card.querySelector("canvas"));
+      const y = chart.scales.y;
+      return chart.options.plugins.floodLines.lines.filter((l) => l.value >= y.min && l.value <= y.max).map((l) => l.key);''')
+    c.check('round 4 item 4: the Hermann stage chart draws the flood lines (at least the action stage)',
+            'action' in floods, floods)
+    scroll_to_card(page, 'NWS river forecast')
+    time.sleep(0.3)
+    page.screenshot(path=f'{out}/20-hermann-popup-flood-lines.png')
+    page.click('.popup .hydro-expand')
+    wait_until(page, 'return document.getElementById("hydro-window").open;', 10, 'the Expand window')
+    strip = js(page, 'return getComputedStyle(document.querySelector("#hydro-window .hydro")).borderTopWidth;')
+    c.check('round 4 item 11: no ruled strip above the first chart of the Expand window', strip == '0px', strip)
+    page.context.close()
+
+
 # ---------------------------------------------------------------------------------------------- main
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
@@ -734,6 +1218,7 @@ def main():
     with sync_playwright() as playwright:
         browser = launch(playwright)
         page = new_page(browser, DESKTOP, errors)
+        route_live(page)
         open_site(page, base)
         meta = js(page, 'return fetch("data/meta.json").then((r) => r.json());')
         steps = [
@@ -760,6 +1245,18 @@ def main():
             lambda: test_stale_tooltip(c, page, base),
             lambda: test_phone_popup(c, browser, base, args.out, errors),
             lambda: test_small_fixes(c, page, base),
+            lambda: test_site_hover(c, page, base, args.out),
+            lambda: test_gage_hydrographs(c, page, base, args.out),
+            lambda: test_hermann_forecast(c, page, base, args.out),
+            lambda: test_well_hydrographs(c, page, base, args.out),
+            lambda: test_hydro_failures(c, browser, base, errors),
+            lambda: test_no_camera_moves(c, page, base),
+            lambda: test_phone_gage_popup(c, browser, base, args.out, errors),
+            lambda: test_real_usgs(c, browser, base),
+            lambda: test_cluster_pick(c, page, base, args.out),
+            lambda: test_popup_docking(c, page, base, args.out),
+            lambda: test_site_search(c, page, base, args.out),
+            lambda: test_smoothness_fixes(c, browser, base, args.out, errors),
         ]
         for step in steps:
             try:

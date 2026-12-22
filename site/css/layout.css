@@ -27,7 +27,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, p {
+h1, h2, h3, p {
   margin: 0;
   font-weight: inherit;
   font-size: inherit;
@@ -35,6 +35,13 @@ h1, h2, p {
 
 [hidden] {
   display: none !important;
+}
+
+/* The topic and map view buttons and the sidebar note stay invisible (but keep their place) until main.js has drawn
+   them with their fonts, so they appear at once in their final place instead of shifting the page. */
+html:not([data-shell]) .hdr-topic,
+html:not([data-shell]) .sidebar {
+  visibility: hidden;
 }
 
 .app {
@@ -80,6 +87,8 @@ h1, h2, p {
 
 .hdr-sub {
   margin-top: 2px;
+  /* Room for the line before the data arrives, so the title does not move when it is filled in. */
+  min-height: 18px;
   font-size: 14px;
   line-height: 18px;
   overflow: hidden;

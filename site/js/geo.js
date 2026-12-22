@@ -23,7 +23,7 @@ function inRing(lon, lat, ring) {
 }
 
 // True when the point is inside the geometry (inside an outer ring and not inside one of its holes).
-export function pointInGeometry(lon, lat, geometry) {
+function pointInGeometry(lon, lat, geometry) {
   return polygonsOf(geometry).some(
     (rings) => rings.length && inRing(lon, lat, rings[0]) && !rings.slice(1).some((hole) => inRing(lon, lat, hole)),
   );

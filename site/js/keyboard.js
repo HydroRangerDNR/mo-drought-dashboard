@@ -17,14 +17,14 @@ function stepView(step) {
   }
 }
 
-// actions: {topics, openSearch, closeOverlays() -> true if something was closed, goStatewide, sourcesOpen()}.
+// actions: {topics, openSearch, closeOverlays() -> true if something was closed, goStatewide, windowOpen()}.
 export function setupKeyboard(actions) {
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) {
       return;
     }
-    if (actions.sourcesOpen()) {
-      // The Sources window handles its own keys (Esc closes it).
+    if (actions.windowOpen()) {
+      // An open window (Sources, hydrographs) handles its own keys (Esc closes it).
       return;
     }
     if (event.key === 'Escape') {

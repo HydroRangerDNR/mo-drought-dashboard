@@ -83,7 +83,8 @@ def gages_geojson():
         feats.append(feature(point_geometry(g["lon"], g["lat"]), {
             "site_no": g["site_no"], "site_name": g["name"], "fips": g["fips"], "county": g["county"],
             "flow_class": percentile_class(g["pctl"]), "pctl": g["pctl"], "trend": g["trend"],
-            "line1": flow, "line2": vs, "line3": way, "link": g["link"]}))
+            "line1": flow, "line2": vs, "line3": way, "link": g["link"],
+            "nws_lid": (NWS_BY_USGS.get(g["site_no"]) or {}).get("lid")}))
     return {"type": "FeatureCollection", "features": feats}
 
 
@@ -235,6 +236,8 @@ WRITTEN_FILES["gages.geojson"] = write_json("gages.geojson", gages_geojson())
 WRITTEN_FILES["wells.geojson"] = write_json("wells.geojson", wells_geojson())
 for _key, _fc in view_geojson_by_key().items():
     WRITTEN_FILES[f"views/{_key}.geojson"] = write_json(f"views/{_key}.geojson", _fc)
+for _name, _obj in HYDRO_FILES.items():                     # section 9c: one file per streamgage and well
+    WRITTEN_FILES[_name] = write_json(_name, _obj)
 shutil.copy(os.path.join(REPO_ROOT, "pipeline", "DATA_README.md"), os.path.join(SITE_DATA_DIR, "README.md"))
 shutil.rmtree(FINAL_DATA_DIR + ".old", ignore_errors=True)
 if os.path.isdir(FINAL_DATA_DIR):

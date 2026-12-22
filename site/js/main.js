@@ -2,18 +2,21 @@
 // the map and its controls. Each part lives in its own file; this one only connects them. A missing data file or a
 // browser that cannot draw the map never stops the other parts: each shows what it has, or its "no data" sentence.
 import { loadStartupData, loadJSON, loadOptional } from './data.js';
-import { initState, state, setState, onStateChange } from './state.js';
-import { setupHeader } from './header.js';
-import { setupSidebar } from './sidebar.js';
+import { initState, state, setState, onStateChange, requestedView } from './state.js';
+import { setupHeader, drawHeader } from './header.js';
+import { setupSidebar, drawSidebar } from './sidebar.js';
+import { FALLBACK_META } from './fallback-meta.js';
 import { setupPanels } from './panels.js';
 import { setupChart } from './chart-panel.js';
 import { setupSources, openSources } from './sources.js';
 import { createMap } from './map-setup.js';
 import { setupMapControls } from './map-controls.js';
 import { setupScaleBar } from './scale-bar.js';
-import { setupViews, showView } from './map-views.js';
+import { setupViews, showView, preloadViews, isSiteView } from './map-views.js';
+import { setupHover } from './map-hover.js';
+import { setupHydroWindow } from './hydrographs.js';
 import {
-  setupSelection, selectCounty, zoomToSelection, zoomToItem, panToItem, highlightSite,
+  setupSelection, selectCounty, selectSite, zoomToSelection, zoomToItem, panToItem, ringSite,
 } from './map-select.js';
 import { setupPopup, closePopup } from './popup.js';
 import { setupSearch, openSearch, closeSearch } from './search.js';
@@ -52,16 +55,31 @@ async function setupMap(data) {
   setupScaleBar(map, wrap);
 
   setupPopup(controls.topLeft, {
-    onShow: highlightSite,
-    onClose: () => highlightSite(null),
+    onClose: () => ringSite(null),
     onZoomTo: zoomToItem,
     onPanTo: panToItem,
     fallbackFocus: () => map.getCanvas(),
   });
-  setupSearch(controls.topRight, counties.features, (fips, from) => selectCounty(fips, { returnFocus: from }));
+  const sites = Promise.all([loadOptional('gages.geojson'), loadOptional('wells.geojson')])
+    .then(([gages, wells]) => ({ gages, wells }));
+  setupSearch(controls.topRight, counties.features, sites, {
+    pickCounty: (fips, from) => selectCounty(fips, { returnFocus: from }),
+    // A site found by search opens in its own map view (streamflow, or well level unless a well view is showing).
+    pickSite: (feature, kind, from) => {
+      let patch = {};
+      if (kind === 'gage' && state.view !== 'flow') {
+        patch = { topic: 'Streams', view: 'flow' };
+      } else if (kind === 'well' && !['wlvl', 'wtr'].includes(state.view)) {
+        patch = { topic: 'Groundwater', view: 'wlvl' };
+      }
+      selectSite(feature, kind, { patch, returnFocus: from });
+    },
+  });
   setupLocate(controls.topRight, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
   setupViews(map, reducedMotion);
-  setupSelection(map, data.meta, counties, controls.tooltip, { reducedMotion });
+  setupHover(map, controls.tooltip, { reducedMotion });
+  setupSelection(map, data.meta, counties, { reducedMotion });
+  setupHydroWindow();
   await setupPlayback(map, controls.bottom);
 
   const followView = () => {
@@ -71,6 +89,12 @@ async function setupMap(data) {
   const followPlace = () => controls.showSelectionTools(state.fips !== data.meta.statewide_fips);
   followView();
   followPlace();
+  // Once the first map is drawn, get the other views ready in idle moments: this topic's views first.
+  map.once('idle', () => {
+    const views = data.meta.view_buttons.map((b) => b.key).filter((key) => !isSiteView(key));
+    const mine = views.filter((key) => data.meta.view_buttons.find((b) => b.key === key).topic === state.topic);
+    preloadViews([...mine, ...views.filter((key) => !mine.includes(key))]);
+  });
   onStateChange((s, changed) => {
     if (changed.view) {
       followView();
@@ -83,7 +107,16 @@ async function setupMap(data) {
 }
 
 async function start() {
-  const data = await loadStartupData();
+  // Draw the buttons and the sidebar note at once from the built-in copy, and show them once the fonts are in (or after
+  // a second at most), so nothing on the page moves when the fonts or the data arrive.
+  const asked = requestedView(FALLBACK_META.view_buttons);
+  drawHeader(FALLBACK_META.topics, asked.topic);
+  drawSidebar(FALLBACK_META, asked.topic, asked.view);
+  document.getElementById('map-title').textContent = FALLBACK_META.map_title;
+  const dataLoading = loadStartupData();
+  await Promise.race([document.fonts.ready, new Promise((resolve) => { setTimeout(resolve, 1000); })]);
+  document.documentElement.dataset.shell = 'ready';
+  const data = await dataLoading;
   initState(data.meta, placeCodes(data));
   setupHeader(data.meta, openSources);
   setupSidebar(data.meta);
@@ -94,7 +127,7 @@ async function start() {
   setupKeyboard({
     topics: data.meta.topics,
     openSearch,
-    sourcesOpen: () => document.getElementById('sources').open,
+    windowOpen: () => Boolean(document.querySelector('dialog[open]')),
     closeOverlays: () => closeSearch() || closePopup() || stopPlayback(),
     goStatewide: () => setState({ fips: data.meta.statewide_fips }),
   });

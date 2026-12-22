@@ -4,11 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Only this site's own files run here. Inline style attributes are allowed because the panel HTML written by the
-       data pipeline carries its own styles. Map tiles come from Esri's public tile servers. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://services.arcgisonline.com https://tiles.arcgis.com; connect-src 'self' https://services.arcgisonline.com https://tiles.arcgis.com; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+       data pipeline carries its own styles. Map tiles come from Esri's public tile servers; live river readings from
+       the U.S. Geological Survey and river forecasts from the National Weather Service. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://services.arcgisonline.com https://tiles.arcgis.com; connect-src 'self' https://services.arcgisonline.com https://tiles.arcgis.com https://api.waterdata.usgs.gov https://api.water.noaa.gov; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>Missouri Drought Dashboard</title>
   <link rel="icon" href="data:,">
   <link rel="preload" href="fonts/nunito-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/nunito-sans-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/nunito-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/nunito-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css">
   <link rel="stylesheet" href="css/fonts.css">
@@ -84,7 +87,7 @@
     </div>
   </div>
 
-  <dialog class="sources" id="sources" aria-labelledby="sources-title">
+  <dialog class="window sources" id="sources" aria-labelledby="sources-title">
     <div class="sources-head">
       <h2 class="sources-title" id="sources-title">Sources and data status</h2>
     </div>
@@ -93,6 +96,16 @@
       <p class="sources-csv"><a href="#" id="csv-link">Download CSV</a> <span id="csv-what"></span></p>
       <p class="sources-ai">This site was built with the help of AI (Justinian, a State-approved tool) and is reviewed by MoDNR staff.</p>
       <button type="button" class="btn-primary" id="sources-close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog class="window hydro-window" id="hydro-window" aria-labelledby="hydro-window-title">
+    <div class="sources-head">
+      <h2 class="sources-title" id="hydro-window-title"></h2>
+    </div>
+    <div class="sources-body" id="hydro-window-body" tabindex="0" role="region" aria-label="Hydrographs"></div>
+    <div class="sources-foot">
+      <button type="button" class="btn-primary" id="hydro-window-close">Close</button>
     </div>
   </dialog>
 </body>

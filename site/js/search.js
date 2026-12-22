@@ -1,11 +1,19 @@
-// County search: the magnifier button at the top right of the map opens a type-ahead box ("Find a county by name", the
-// web map's search hint). Typing matches any part of a county name; Enter or a click selects the county and zooms to it.
-// Periods, spaces and capitals do not matter, and "Saint"/"Sainte" match "St."/"Ste." ("st louis", "saint louis" and
-// "de kalb" all work). Keyboard: Down/Up move through the list, Enter picks, Esc closes.
+// Search on the map: the magnifier button at the top right opens a type-ahead box ("Find a county, streamgage or well").
+// It finds counties, streamgages and wells by name, listed in that order under the headings "Counties",
+// "Streamgages" and "Wells". A match starts at the beginning of a word ("hink" finds Hinkson Creek, "saint" finds the
+// St. and Ste. counties but not Stoddard). Periods, spaces and capitals do not matter, and "St."/"Saint" and
+// "Ste."/"Sainte" are the same ("st louis", "saint louis" and "de kalb" all work). Enter or a click picks the
+// highlighted result. Keyboard: Down/Up move through the list, Enter picks, Esc closes.
 import { iconButton } from './icons.js';
 
-let counties = [];
-let onPick = null;
+const GROUPS = [
+  { kind: 'county', heading: 'Counties', most: 8 },
+  { kind: 'gage', heading: 'Streamgages', most: 6 },
+  { kind: 'well', heading: 'Wells', most: 6 },
+];
+
+let entries = []; // {kind, name, key, starts, fips | feature}
+let handlers = null;
 let wrap = null;
 let box = null;
 let input = null;
@@ -14,24 +22,63 @@ let toggle = null;
 let matches = [];
 let active = -1;
 
-// "Ste. Genevieve County" -> "stegenevievecounty"; "Saint Louis" -> "stlouis".
-function searchKey(text) {
-  return text
+// "Ste. Genevieve County" -> "sainte genevieve county"; "St Louis" -> "saint louis".
+function normalize(text) {
+  return String(text)
     .toLowerCase()
-    .replace(/\bsainte\b/g, 'ste')
-    .replace(/\bsaint\b/g, 'st')
-    .replace(/[.\s]+/g, '');
+    .replace(/\./g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b(ste|sainte)\b/g, 'sainte')
+    .replace(/\b(st|saint)\b/g, 'saint');
 }
 
-// Counties whose name contains what was typed; names that start with it come first.
+// The name with its spaces removed, and the positions there where its words start ("de kalb" and "dekalb" match).
+function prepare(name) {
+  const words = normalize(name).split(' ');
+  const starts = [];
+  let at = 0;
+  words.forEach((word) => {
+    starts.push(at);
+    at += word.length;
+  });
+  return { key: words.join(''), starts };
+}
+
+function entry(kind, name, extra) {
+  return { kind, name, ...prepare(name), ...extra };
+}
+
+// The entries whose name has a word starting with what was typed, by group: names that start with it first.
 function findMatches(text) {
-  const wanted = searchKey(text);
+  const wanted = normalize(text).replace(/ /g, '');
   if (!wanted) {
     return [];
   }
-  const found = counties.filter((c) => c.key.includes(wanted));
-  const starts = found.filter((c) => c.key.startsWith(wanted));
-  return [...starts, ...found.filter((c) => !c.key.startsWith(wanted))].slice(0, 12);
+  return GROUPS.flatMap(({ kind, most }) => {
+    const found = entries.filter((e) => e.kind === kind && e.starts.some((i) => e.key.startsWith(wanted, i)));
+    const first = found.filter((e) => e.key.startsWith(wanted));
+    return [...first, ...found.filter((e) => !e.key.startsWith(wanted))].slice(0, most);
+  });
+}
+
+function option(match, i) {
+  const item = document.createElement('li');
+  item.id = `search-option-${i}`;
+  item.setAttribute('role', 'option');
+  item.setAttribute('aria-selected', String(i === active));
+  item.textContent = match.name;
+  item.addEventListener('mousedown', (event) => event.preventDefault());
+  item.addEventListener('click', () => pick(match));
+  return item;
+}
+
+function heading(text) {
+  const item = document.createElement('li');
+  item.className = 'search-group';
+  item.setAttribute('role', 'presentation');
+  item.textContent = text;
+  return item;
 }
 
 function renderList() {
@@ -45,33 +92,41 @@ function renderList() {
   if (!matches.length) {
     const none = document.createElement('li');
     none.className = 'search-none';
-    none.textContent = 'No county found';
+    none.textContent = 'Nothing found';
     list.append(none);
   }
-  matches.forEach((county, i) => {
-    const option = document.createElement('li');
-    option.id = `search-option-${i}`;
-    option.setAttribute('role', 'option');
-    option.setAttribute('aria-selected', String(i === active));
-    option.textContent = county.name;
-    option.addEventListener('mousedown', (event) => event.preventDefault());
-    option.addEventListener('click', () => pick(county));
-    list.append(option);
+  let lastKind = null;
+  matches.forEach((match, i) => {
+    if (match.kind !== lastKind) {
+      list.append(heading(GROUPS.find((g) => g.kind === match.kind).heading));
+      lastKind = match.kind;
+    }
+    list.append(option(match, i));
   });
   list.hidden = false;
   input.setAttribute('aria-expanded', 'true');
   if (active >= 0) {
     input.setAttribute('aria-activedescendant', `search-option-${active}`);
-    list.children[active].scrollIntoView({ block: 'nearest' });
+    document.getElementById(`search-option-${active}`).scrollIntoView({ block: 'nearest' });
   } else {
     input.removeAttribute('aria-activedescendant');
   }
 }
 
-// The pop-up of the chosen county takes the keyboard focus; closing it brings the focus back to the search button.
-function pick(county) {
+// The pop-up of the chosen place takes the keyboard focus; closing it brings the focus back to the search button.
+function pick(match) {
   closeSearch();
-  onPick(county.fips, toggle);
+  if (match.kind === 'county') {
+    handlers.pickCounty(match.fips, toggle);
+  } else {
+    handlers.pickSite(match.feature, match.kind, toggle);
+  }
+}
+
+function refresh() {
+  matches = findMatches(input.value);
+  active = matches.length ? 0 : -1;
+  renderList();
 }
 
 function onKey(event) {
@@ -119,14 +174,24 @@ export function closeSearch() {
   return true;
 }
 
-// container: where the control goes. countyFeatures: counties.geojson features. pickCounty(fips, fromButton) selects a
-// county.
-export function setupSearch(container, countyFeatures, pickCounty) {
-  counties = countyFeatures
-    .map((f) => ({ fips: f.properties.fips, name: f.properties.county_name || '' }))
-    .map((c) => ({ ...c, key: searchKey(c.name) }))
+// container: where the control goes. countyFeatures: counties.geojson features. sites: a promise of
+// {gages, wells} (GeoJSON), added to the search when it arrives. callbacks: pickCounty(fips, fromButton) and
+// pickSite(feature, kind, fromButton).
+export function setupSearch(container, countyFeatures, sites, callbacks) {
+  handlers = callbacks;
+  entries = countyFeatures
+    .map((f) => entry('county', f.properties.county_name || '', { fips: f.properties.fips }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  onPick = pickCounty;
+  sites.then(({ gages, wells }) => {
+    const add = (collection, kind) => (collection ? collection.features : [])
+      .filter((f) => f.properties.site_name)
+      .map((f) => entry(kind, f.properties.site_name, { feature: f }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    entries = [...entries, ...add(gages, 'gage'), ...add(wells, 'well')];
+    if (!box.hidden && input.value.trim()) {
+      refresh();
+    }
+  });
 
   wrap = document.createElement('div');
   wrap.className = 'search shadow';
@@ -136,11 +201,11 @@ export function setupSearch(container, countyFeatures, pickCounty) {
   input = document.createElement('input');
   input.type = 'text';
   input.className = 'search-input';
-  input.placeholder = 'Find a county by name';
+  input.placeholder = 'Find a county, streamgage or well';
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.setAttribute('role', 'combobox');
-  input.setAttribute('aria-label', 'Find a county by name');
+  input.setAttribute('aria-label', 'Find a county, streamgage or well');
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-expanded', 'false');
   input.setAttribute('aria-controls', 'search-list');
@@ -148,7 +213,7 @@ export function setupSearch(container, countyFeatures, pickCounty) {
   list.className = 'search-list';
   list.id = 'search-list';
   list.setAttribute('role', 'listbox');
-  list.setAttribute('aria-label', 'Counties');
+  list.setAttribute('aria-label', 'Places found');
   list.hidden = true;
   box.append(input, list);
 
@@ -164,11 +229,7 @@ export function setupSearch(container, countyFeatures, pickCounty) {
       closeSearch();
     }
   });
-  input.addEventListener('input', () => {
-    matches = findMatches(input.value);
-    active = matches.length ? 0 : -1;
-    renderList();
-  });
+  input.addEventListener('input', refresh);
   input.addEventListener('keydown', onKey);
   // Close when focus leaves the control (a click elsewhere, or Tab).
   wrap.addEventListener('focusout', (event) => {

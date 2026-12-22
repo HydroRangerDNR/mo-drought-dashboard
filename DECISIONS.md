@@ -43,3 +43,17 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
   the site must "work on the first try".
 * Dec 21 2026: the USGS key is the repository secret `USGS_API_KEY`, never a file; `checks.yml` fails if the key's
   value appears in any file, and the reference notebook copy has the key removed.
+* Dec 22 2026: the site was made public (repository public, GitHub Pages on, `PUBLISH_PAGES` = `true`), because Zack
+  asked to "make it public again" to check it out.
+* Dec 22 2026: clicking a county no longer moves the map (no fly or zoom); the map stays where the user left it and the
+  selection is shown by the cyan highlight and a light fade outside the county, because Zack did not like "how it snaps
+  the frame to center the county". The pop-up's own "Zoom to" button still zooms.
+* Dec 22 2026: the streamgage and well pop-ups show every hydrograph ("I want to see all hydrographs in the pop up box"):
+  the last 7 days of 15-minute flow and gage height and the NWS river forecast with flood stages, loaded live in the
+  browser (USGS Water Data API and NWS National Water Prediction Service, both open to browsers with no key), and a year
+  of daily values against the normal range for each date, built daily by section 9c (`s09c_hydrographs.py`). The
+  year-long charts are built in the daily job, not live, because the USGS API limits keyless requests per network
+  address and a whole office can share one address.
+* Dec 22 2026: section 9c reuses the notebook's own downloads and caches (USGS day-of-year flow percentiles; the 10 years
+  of well levels) and the notebook's normal-range rules (10 or more years for a gage; 5 or more years within 7 days of
+  the date for a well), so the hydrographs agree with the percentiles and "feet above or below normal" in the panels.

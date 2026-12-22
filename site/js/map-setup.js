@@ -1,8 +1,9 @@
 // Creates the map (MapLibre GL JS) with the layers of the dashboard's web map, bottom to top:
 //   Light Gray Canvas base, the map-view shapes (added per view in map-views.js), the Drought Monitor playback,
 //   Esri Hydro Reference Overlay (90%), World Transportation (55%), the Missouri outline, the counties, the county
-//   selection fill, streamgages and wells, the county labels (drawn over the site symbols, as on the Esri map), the
-//   Light Gray Reference labels, the fade mask outside the selected county and the selection outline.
+//   outline of the county under the pointer, the selection fill, streamgages and wells, the county labels (drawn over
+//   the site symbols, as on the Esri map), the enlarged copy of the site under the pointer, the Light Gray Reference
+//   labels, the fade mask outside the selected county and the selection outline.
 // The opening view is meta.bbox, fitted the way the Esri map fits an extent on a tiled basemap: centered on the box,
 // at the closest whole zoom level that shows all of it.
 import { Map as MapLibreMap, LngLatBounds } from '../vendor/maplibre-gl/maplibre-gl.mjs';
@@ -57,8 +58,26 @@ function siteLayer(id, source, imagePrefix, classField, fallbackClass) {
   };
 }
 
+// A slightly larger copy of a site layer, drawn on top and invisible except for the site under the pointer: its
+// "grow" feature state (0 to 1, animated in map-hover.js) fades the larger symbol in, so the marker seems to grow.
+function siteHoverLayer(baseLayer) {
+  return {
+    ...baseLayer,
+    id: `${baseLayer.id}-hover`,
+    layout: { ...baseLayer.layout, 'icon-size': 1.3 },
+    paint: { 'icon-opacity': ['coalesce', ['feature-state', 'grow'], 0] },
+  };
+}
+
+export const SITE_LAYERS = ['gages', 'wells-level', 'wells-trend'];
+
 function mapStyle(counties, outline) {
   const noSelection = ['==', ['get', 'fips'], ''];
+  const siteLayers = [
+    siteLayer('gages', 'gages', 'gage:', 'flow_class', 'Not ranked'),
+    siteLayer('wells-level', 'wells', 'wlvl:', 'level_class', 'Not ranked'),
+    siteLayer('wells-trend', 'wells', 'wtr:', 'trend_class', 'Not enough data'),
+  ];
   return {
     version: 8,
     sources: {
@@ -69,8 +88,8 @@ function mapStyle(counties, outline) {
       outline: { type: 'geojson', data: outline },
       counties: { type: 'geojson', data: counties, promoteId: 'fips' },
       labels: { type: 'geojson', data: labelPoints(counties) },
-      gages: { type: 'geojson', data: EMPTY },
-      wells: { type: 'geojson', data: EMPTY },
+      gages: { type: 'geojson', data: EMPTY, promoteId: 'site_no' },
+      wells: { type: 'geojson', data: EMPTY, promoteId: 'site_no' },
       'site-highlight': { type: 'geojson', data: EMPTY },
       mask: { type: 'geojson', data: EMPTY },
     },
@@ -99,6 +118,17 @@ function mapStyle(counties, outline) {
         source: 'counties',
         paint: { 'line-color': 'rgb(58, 88, 128)', 'line-width': 0.6 * PT },
       },
+      // The outline of the county under the pointer (its "hover" feature state, set in map-hover.js).
+      {
+        id: 'county-hover',
+        type: 'line',
+        source: 'counties',
+        paint: {
+          'line-color': NAVY,
+          'line-width': 2,
+          'line-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.8, 0],
+        },
+      },
       {
         id: 'selection-fill',
         type: 'fill',
@@ -106,9 +136,7 @@ function mapStyle(counties, outline) {
         filter: noSelection,
         paint: { 'fill-color': '#00FFFF', 'fill-opacity': 0.25 },
       },
-      siteLayer('gages', 'gages', 'gage:', 'flow_class', 'Not ranked'),
-      siteLayer('wells-level', 'wells', 'wlvl:', 'level_class', 'Not ranked'),
-      siteLayer('wells-trend', 'wells', 'wtr:', 'trend_class', 'Not enough data'),
+      ...siteLayers,
       {
         id: 'county-labels',
         type: 'symbol',
@@ -123,6 +151,7 @@ function mapStyle(counties, outline) {
           'symbol-sort-key': ['get', 'order'],
         },
       },
+      ...siteLayers.map(siteHoverLayer),
       {
         id: 'site-highlight',
         type: 'circle',
@@ -139,7 +168,7 @@ function mapStyle(counties, outline) {
         id: 'mask',
         type: 'fill',
         source: 'mask',
-        paint: { 'fill-color': '#FFFFFF', 'fill-opacity': 0, 'fill-opacity-transition': { duration: 400 } },
+        paint: { 'fill-color': '#FFFFFF', 'fill-opacity': 0, 'fill-opacity-transition': { duration: 200 } },
       },
       {
         id: 'selection-line',
@@ -157,7 +186,7 @@ function mapStyle(counties, outline) {
 // x 487), and the same rule keeps Missouri whole with a little room around it on any screen size.
 const OPENING_FILL = 0.8;
 
-export function homeCamera(map, bbox) {
+function homeCamera(map, bbox) {
   const bounds = new LngLatBounds([bbox[0], bbox[1]], [bbox[2], bbox[3]]);
   const fit = map.cameraForBounds(bounds, { padding: 0 });
   if (!fit) {
@@ -178,7 +207,8 @@ export function createMap(container, meta, counties, outline) {
     pitchWithRotate: false,
     touchPitch: false,
     attributionControl: false,
-    fadeDuration: 0,
+    // County labels fade in and out over 150 ms as the map moves, instead of popping.
+    fadeDuration: 150,
     renderWorldCopies: false,
   });
   map.touchZoomRotate.disableRotation();

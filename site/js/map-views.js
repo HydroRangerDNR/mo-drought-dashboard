@@ -1,7 +1,8 @@
-// Shows the shapes of the current map view. Each polygon view's file (views/<key>.geojson) is downloaded the first
-// time the view is picked and kept; its layer stays on the map, hidden, so going back to it is instant. A new view fades
-// in while the old one fades out. Streamgages show only in view "flow", well-level squares only in "wlvl" and
-// well-trend symbols only in "wtr", as in the dashboard.
+// Shows the shapes of the current map view. A new view fades in while the old one fades out (200 ms). Streamgages
+// show only in view "flow", well-level squares only in "wlvl" and well-trend symbols only in "wtr", as in the dashboard.
+// Speed: after the page has drawn, the other views' files (views/<key>.geojson) and the site files are loaded in idle
+// moments, and each view's layer is added and drawn once out of sight, so switching views later shows the shapes at
+// once. A layer, once added, stays on the map (hidden), so going back to a view is instant too.
 import { loadView, loadJSON } from './data.js';
 
 // Layer opacity 0.85 times fill alpha 210/255, as in the web map.
@@ -10,7 +11,7 @@ const SITE_VIEWS = { flow: 'gages', wlvl: 'wells-level', wtr: 'wells-trend' };
 
 let map = null;
 let shownView = null;
-let fadeMs = 300;
+let fadeMs = 200;
 let hideTimers = {};
 const loadedSiteSources = new Set();
 
@@ -78,9 +79,15 @@ async function ensureSites(sourceId) {
   }
 }
 
+export function isSiteView(key) {
+  return Boolean(SITE_VIEWS[key]);
+}
+
 function showSites(view) {
   Object.entries(SITE_VIEWS).forEach(([key, layer]) => {
-    map.setLayoutProperty(layer, 'visibility', key === view ? 'visible' : 'none');
+    const visibility = key === view ? 'visible' : 'none';
+    map.setLayoutProperty(layer, 'visibility', visibility);
+    map.setLayoutProperty(`${layer}-hover`, 'visibility', visibility);
   });
   const layer = SITE_VIEWS[view];
   if (layer) {
@@ -89,7 +96,7 @@ function showSites(view) {
 }
 
 // Shows one view. Resolves when its shapes are on the map (or failed to load: the legend then still explains the
-// view and the panels still work).
+// view and the panels still work). Never moves the map.
 export async function showView(key) {
   const previous = shownView;
   shownView = key;
@@ -114,12 +121,55 @@ export async function showView(key) {
     }
   }
   if (shownView === key) {
-    // Wait one frame so the layer is drawn at opacity 0 first and the change animates.
-    requestAnimationFrame(() => {
-      if (shownView === key) {
-        fadeIn(key);
+    fadeIn(key);
+  }
+}
+
+// ------------------------------------------------------------------ loading the other views in idle moments
+function idle() {
+  return new Promise((resolve) => {
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(() => resolve(), { timeout: 2000 });
+    } else {
+      setTimeout(resolve, 200);
+    }
+  });
+}
+
+// Draws a hidden view once at opacity 0, so its map tiles are made now and not when the reader picks the view.
+function warmUp(key) {
+  return new Promise((resolve) => {
+    map.setLayoutProperty(layerId(key), 'visibility', 'visible');
+    map.once('idle', () => {
+      if (shownView !== key) {
+        map.setLayoutProperty(layerId(key), 'visibility', 'none');
       }
+      resolve();
     });
+  });
+}
+
+// keys: the polygon views to get ready, most likely next first.
+export async function preloadViews(keys) {
+  await idle();
+  await Promise.all(Object.keys(siteFiles).map((file) => loadJSON(siteFiles[file]).catch(() => null)));
+  for (const key of keys) {
+    await idle();
+    if (!map.getLayer(layerId(key))) {
+      let geojson;
+      try {
+        geojson = await loadView(key);
+      } catch (error) {
+        continue; // tried again, with a message, if the reader picks the view
+      }
+      if (map.getLayer(layerId(key))) {
+        continue;
+      }
+      addViewLayer(key, geojson);
+    }
+    if (shownView !== key && map.getLayoutProperty(layerId(key), 'visibility') === 'none') {
+      await warmUp(key);
+    }
   }
 }
 
@@ -132,6 +182,6 @@ export function setViewShapesHidden(hidden) {
 
 export function setupViews(theMap, reducedMotion) {
   map = theMap;
-  fadeMs = reducedMotion ? 0 : 300;
+  fadeMs = reducedMotion ? 0 : 200;
   hideTimers = {};
 }

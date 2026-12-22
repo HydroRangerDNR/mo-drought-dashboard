@@ -107,6 +107,15 @@ def open_site(page, base, hash_=''):
     wait_map_idle(page)
 
 
+def open_sources(page):
+    """Opens the Sources window from the header menu (the menu button opened it directly before the v2 menu)."""
+    page.click('#menu-btn')
+    item = page.locator('#header-menu [role="menuitem"]', has_text='Sources and data status')
+    if page.locator('#header-menu').count():
+        item.click()
+    page.wait_for_selector('#sources[open]')
+
+
 def current_hash(page):
     return js(page, 'return location.hash;')
 
@@ -422,7 +431,7 @@ def test_playback(c, page, base, out):
 
 def test_sources_and_csv(c, page, base, out):
     open_site(page, base, f'#topic=Streams&view=flow&county={BOONE}')
-    page.click('#menu-btn')
+    open_sources(page)
     dialog = page.locator('#sources')
     c.check('menu opens the Sources window', dialog.is_visible() and text_of(page, '#sources-title') == 'Sources and data status')
     c.check('Sources window lists the sources', page.locator('#sources-body table tr').count() > 5)
@@ -661,7 +670,7 @@ def test_focus(c, page, base):
     page.keyboard.press('Escape')
     c.check('fix 9: closing the pop-up gives the focus back to the search button',
             js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
-    page.click('#menu-btn')
+    open_sources(page)
     body = page.locator('#sources-body')
     c.check('fix 10: the Sources table can be reached and scrolled with the keyboard',
             body.get_attribute('tabindex') == '0' and bool(body.get_attribute('aria-label')))
@@ -720,9 +729,11 @@ def test_small_fixes(c, page, base):
     icon = page.locator('#topic-reset path').get_attribute('d')
     c.check('fix 15: reset icon is the Esri glyph (circular arrow over a base line)', icon.endswith('h10.5'), icon)
     code = ''
-    for name in os.listdir(os.path.join(SITE, 'js')):
-        with open(os.path.join(SITE, 'js', name), encoding='utf-8') as f:
-            code += f.read()
+    for folder, _, names in os.walk(os.path.join(SITE, 'js')):
+        for name in names:
+            if name.endswith('.js'):
+                with open(os.path.join(folder, name), encoding='utf-8') as f:
+                    code += f.read()
     unused = [w for w in ('currentView', 'isPopupOpen', 'isSearchOpen', 'fromAddress', 'options.force') if w in code]
     c.check('fix 19: unused exports and options removed', not unused, unused)
     with_maps = []
@@ -811,7 +822,22 @@ CARDS = '''return [...document.querySelectorAll("{} .hydro-card")].map((card) =>
            yReverse: chart ? Boolean(chart.options.scales.y.reverse) : null }}; }});'''
 
 
+def draw_all_cards(page, where='.popup'):
+    """A card draws its chart once it is scrolled into view (site/js/cards.js): scroll each card into view in turn
+    until its chart is drawn, then put every scroll position back as it was."""
+    js(page, f'''window.__scrolls = [];
+      const first = document.querySelector("{where} .hydro-card");
+      for (let el = first && first.parentElement; el; el = el.parentElement) window.__scrolls.push([el, el.scrollTop]);''')
+    count = js(page, f'return document.querySelectorAll("{where} .hydro-card").length;')
+    for i in range(count):
+        js(page, f'document.querySelectorAll("{where} .hydro-card")[{i}].scrollIntoView({{ block: "nearest" }});')
+        wait_until(page, f'''const card = document.querySelectorAll("{where} .hydro-card")[{i}];
+                             return !card || !card.querySelector(".hydro-plot.is-pending");''', 10, 'a card to draw')
+    js(page, 'window.__scrolls.forEach(([el, top]) => { el.scrollTop = top; });')
+
+
 def cards(page, where='.popup'):
+    draw_all_cards(page, where)
     return js(page, CARDS.format(where))
 
 
@@ -1196,6 +1222,7 @@ def test_smoothness_fixes(c, browser, base, out, errors):
     c.check('round 4 item 3: the map views cross-fade over 200 ms', fade and fade.get('duration') == 200, fade)
     open_site(page, base, '#topic=Streams&view=flow')
     open_site_popup(page, 'gages', HERMANN)
+    draw_all_cards(page)
     floods = js(page, '''const card = [...document.querySelectorAll(".popup .hydro-card")]
         .find((c) => c.querySelector(".hydro-title").textContent === "NWS river forecast (stage)");
       const chart = window.Chart.getChart(card.querySelector("canvas"));

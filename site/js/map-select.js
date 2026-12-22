@@ -16,6 +16,7 @@ import { pointFeature } from './map-views.js';
 import { mountHydrographs } from './hydrographs.js';
 import { maskAround, boundsOf, EMPTY } from './geo.js';
 import { isMissing } from './text.js';
+import { CardGroup, addSpecCards } from './cards.js';
 
 const MASK_OPACITY = 0.2;
 
@@ -24,6 +25,8 @@ let meta = null;
 let countyByFips = new Map();
 let reducedMotion = false;
 let maskTimer = null;
+// Cards that feature modules add under a site's or point's pop-up text (features.js); none until setupSelection.
+let extraCards = { mount: () => () => {}, wide: () => false };
 
 function countyItem(feature) {
   const props = feature.properties;
@@ -44,9 +47,18 @@ function siteItem(feature, kind) {
     title: props.site_name || '',
     props,
     content: () => siteContent(props, kind),
-    // The hydrographs go under the text; the pop-up is wider for them.
+    // The hydrographs go under the text (and any cards of feature modules under them); the pop-up is wider for them.
     wide: true,
-    mount: (body) => mountHydrographs(body, props, kind),
+    mount: (body) => {
+      const undoCharts = mountHydrographs(body, props, kind);
+      const undoCards = extraCards.mount(body, {
+        kind, view: state.view, properties: props, lngLat: feature.geometry.coordinates,
+      });
+      return () => {
+        undoCharts();
+        undoCards();
+      };
+    },
     lngLat: feature.geometry.coordinates,
   };
 }
@@ -63,6 +75,11 @@ function pointItem(picked) {
     title: isMissing(props.name) ? '' : String(props.name),
     props,
     content: () => pointContent(props),
+    // Wide when the view's feature module adds cards to its points' pop-ups.
+    wide: extraCards.wide(key),
+    mount: (body) => extraCards.mount(body, {
+      kind: 'point', view: key, properties: props, lngLat: feature.geometry.coordinates,
+    }),
     lngLat: feature.geometry.coordinates,
     // The cyan ring sits just outside the symbol, as it does around a streamgage (9 px around a 6.7 px symbol).
     ringRadius: (props.symbol_radius || 6.7) + 2.3,
@@ -221,6 +238,32 @@ export function selectSite(feature, kind, options = {}) {
   setState({ ...(options.patch || {}), ...(county ? { fips: feature.properties.fips } : {}) });
 }
 
+// A pop-up page that a feature module asks for (features.js, ctx.popup.open): { title, content (an element or text),
+// cards (card descriptions, see features/README.md), lngLat (optional: the place it is about, ringed on the map and
+// kept clear of the pop-up) }. Like every other pop-up it never moves the map.
+export function openModulePopup(page) {
+  const cards = Array.isArray(page.cards) ? page.cards : [];
+  const item = {
+    kind: 'module',
+    title: page.title || '',
+    props: {},
+    content: () => (page.content instanceof Node ? page.content : document.createTextNode(page.content || '')),
+    wide: cards.length > 0,
+    mount: (body) => {
+      const group = new CardGroup();
+      const box = document.createElement('div');
+      box.className = 'hydro feature-cards';
+      body.append(box);
+      addSpecCards(box, cards, group);
+      return () => group.destroy();
+    },
+    lngLat: page.lngLat || null,
+  };
+  const point = item.lngLat ? map.project(item.lngLat) : { x: map.getContainer().clientWidth, y: 0 };
+  openPopup([item], { focus: Boolean(page.focus), returnFocus: page.returnFocus, dock: dockFor(point, item.wide) });
+  ringSite(item.lngLat);
+}
+
 // The selection toolbar's "Zoom to selection" button.
 export function zoomToSelection() {
   const feature = countyFeature(state.fips);
@@ -260,6 +303,9 @@ export function setupSelection(theMap, metaData, counties, options) {
   map = theMap;
   meta = metaData;
   reducedMotion = options.reducedMotion;
+  if (options.extraCards) {
+    extraCards = options.extraCards;
+  }
   countyByFips = new Map(counties.features.map((f) => [f.properties.fips, f]));
   map.on('click', onMapClick);
   onStateChange(followSelection);

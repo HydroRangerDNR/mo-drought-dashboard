@@ -5,9 +5,12 @@ place of (or on top of) the real files by Playwright's request routing, so these
 writes the real files and keep running after.
 """
 import json
+import os
 import time
 
 import v2_fixture as fx
+
+PROBE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'v2', 'probe.js')
 
 FILL_OPACITY = 0.85 * (210 / 255)
 COLUMBIA = [-92.33, 38.95]       # the fixture's Columbia point (Boone County, a 12 pt circle)
@@ -34,11 +37,29 @@ def route_fixture(page):
     page.route(f'**/data/views/{fx.COUNTIES_KEY}.json', fixed(fx.counties()))
 
 
-def fixture_page(u, browser, errors, viewport=None):
+def fixture_page(u, browser, errors, viewport=None, **options):
     # Service workers are blocked here: a page's request routing does not see the requests a service worker makes.
-    page = u.new_page(browser, viewport or u.DESKTOP, errors, service_workers='block')
+    page = u.new_page(browser, viewport or u.DESKTOP, errors, service_workers='block', **options)
     route_fixture(page)
     return page
+
+
+def route_probe(page):
+    """Serves the test feature modules in place of js/features/index.js: "probe" (every hook) and "broken" (throws as
+    it loads, which must not stop the page or the probe)."""
+    script = lambda body: (lambda route: route.fulfill(status=200, content_type='text/javascript', body=body))
+    page.route('**/js/features/index.js', script("export const FEATURE_MODULES = ['broken', 'probe'];\n"))
+    page.route('**/js/features/broken.js', script("throw new Error('deliberate: a broken feature module');\n"))
+    with open(PROBE, encoding='utf-8') as f:
+        page.route('**/js/features/probe.js', script(f.read()))
+
+
+def probe(u, page):
+    return u.js(page, 'return window.__probe ? JSON.parse(JSON.stringify(window.__probe)) : null;')
+
+
+def wait_features(u, page):
+    u.wait_until(page, 'return document.documentElement.dataset.features !== undefined;', 20, 'the feature modules')
 
 
 def layer_state(u, page, layer):
@@ -60,15 +81,6 @@ def pick_view(u, page, key):
     page.click(f'#view-pills .pill[data-key="{key}"]')
     u.wait_map_idle(page)
     time.sleep(0.4)
-
-
-def open_sources(page):
-    """Opens the Sources window from the header menu."""
-    page.click('#menu-btn')
-    item = page.locator('#header-menu [role="menuitem"]', has_text='Sources and data status')
-    if item.count():
-        item.click()
-    page.wait_for_selector('#sources[open]')
 
 
 # ---------------------------------------------------------------------------------------------- view kinds
@@ -191,7 +203,7 @@ def test_counties_view(c, u, browser, base, out, errors):
             back and chart and back['label'] == chart['label'] and back['type'] == 'bar', json.dumps(back)[:160])
     # The CSV follows the chart on screen.
     pick_view(u, page, fx.POINTS_KEY)
-    open_sources(page)
+    u.open_sources(page)
     with page.expect_download() as info:
         page.click('#csv-link')
     path = f'{out}/{info.value.suggested_filename}'
@@ -204,8 +216,98 @@ def test_counties_view(c, u, browser, base, out, errors):
     page.context.close()
 
 
+# ---------------------------------------------------------------------------------------------- pop-up cards
+def test_lazy_cards(c, u, browser, base, out, errors):
+    """A card draws its chart only once it is scrolled into view."""
+    page = u.new_page(browser, u.DESKTOP, errors, service_workers='block')
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    u.open_site_popup(page, 'gages', u.HERMANN)
+    # The observer reports what is in view on the next frames: give the first card a moment to draw.
+    u.wait_until(page, "return !!document.querySelector('.popup .hydro-card canvas');", 5, 'the first chart')
+    state = u.js(page, '''const cards = [...document.querySelectorAll('.popup .hydro-card')];
+      return cards.map((card) => [card.querySelector('.hydro-title').textContent, !!card.querySelector('canvas'),
+                                  !!card.querySelector('.hydro-plot.is-pending')]);''')
+    c.check('v2: pop-up cards in view draw at once, cards below the fold wait (lazy)',
+            state and state[0][1] and state[-1][0] == 'NWS river forecast (stage)' and not state[-1][1] and state[-1][2],
+            json.dumps(state))
+    u.scroll_to_card(page, 'NWS river forecast')
+    drawn = False
+    end = time.time() + 5
+    while time.time() < end and not drawn:
+        drawn = u.js(page, '''const card = [...document.querySelectorAll('.popup .hydro-card')].pop();
+          return !!card.querySelector('canvas') && !!Chart.getChart(card.querySelector('canvas'));''')
+        time.sleep(0.1)
+    c.check('v2: a waiting card draws its chart once scrolled into view', drawn)
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+# ---------------------------------------------------------------------------------------------- feature modules
+def test_feature_modules(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors)
+    route_probe(page)
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    wait_features(u, page)
+    seen = probe(u, page)
+    c.check('v2 modules: a module that throws while loading is skipped; the others start',
+            u.js(page, 'return document.documentElement.dataset.features;') == 'probe' and seen and seen['setup'] == 1)
+    c.check('v2 modules: setup(ctx) gets the map, state, data, popup, charts and addMapControl',
+            seen['hasMap'] and all(k in seen['ctxKeys'] for k in
+                                   ('map', 'meta', 'state', 'data', 'popup', 'charts', 'addMapControl', 'active', 'name'))
+            and seen['startState'] == {'topic': 'Streams', 'view': 'flow', 'county': '29000'}, json.dumps(seen)[:300])
+    control = page.locator('.ui-top-right button[aria-label="Probe control"]')
+    c.check('v2 modules: mapControls(ctx) adds a button to the map\'s top-right tool group', control.count() == 1)
+    control.click()
+    c.check('v2 modules: the control button calls its onClick', probe(u, page)['clicked'] == 1)
+
+    # popupCards on a streamgage: the probe's cards go under the hydrographs.
+    u.open_site_popup(page, 'gages', u.HINKSON)
+    u.wait_until(page, "return [...document.querySelectorAll('.popup .hydro-title')]"
+                       ".some((t) => t.textContent === 'Probe chart');", 10, 'the probe cards')
+    titles = [card['title'] for card in u.cards(page)]
+    c.check('v2 modules: popupCards(feature) cards follow the hydrographs in a streamgage pop-up',
+            titles[-3:] == ['Probe chart', 'Probe message', 'Probe failure'] and titles[0] == 'Streamflow, last 7 days',
+            titles)
+    found = {card['title']: card for card in u.cards(page)}
+    seen = probe(u, page)
+    c.check('v2 modules: a card chart is a Chart.js chart from ctx.charts.timeSeriesChart, made only when in view',
+            found['Probe chart']['datasets'] == ['Probe'] and seen['chartCalls'] == 1, json.dumps(found['Probe chart']))
+    c.check('v2 modules: a message card shows its sentence, a failing card says it could not be drawn',
+            'Probe sentence.' in found['Probe message']['text']
+            and 'This chart could not be drawn right now. Try again later.' in found['Probe failure']['text'])
+    c.check('v2 modules: popupCards gets { kind, view, properties, lngLat }', seen['cards'][0] == ['gage', 'flow', True],
+            json.dumps(seen['cards']))
+    page.keyboard.press('Escape')
+    u.popup_closed(page)
+
+    # A point of the module's own view: wide pop-up with the cards; onView calls with ctx.active.
+    page.click('#topic-pills .pill[data-key="Drought"]')
+    u.wait_map_idle(page)
+    pick_view(u, page, fx.POINTS_KEY)
+    p = u.screen_point(page, COLUMBIA)
+    page.mouse.click(p['x'] + 2, p['y'] + 1)
+    u.wait_until(page, "return [...document.querySelectorAll('.popup .hydro-title')]"
+                       ".some((t) => t.textContent === 'Probe chart');", 10, 'the probe cards on a point')
+    width = u.js(page, 'return document.querySelector(".popup").getBoundingClientRect().width;')
+    c.check('v2 modules: a point of the module\'s view gets the cards in a wide pop-up', width >= 300, width)
+    page.screenshot(path=f'{out}/v2-module-point-popup.png')
+    page.keyboard.press('Escape')
+    pick_view(u, page, 'dm')
+    seen = probe(u, page)
+    c.check('v2 modules: onView(viewKey, ctx) runs when the module\'s view is shown (active) and hidden (not active)',
+            seen['views'] == [[fx.POINTS_KEY, True], [fx.POINTS_KEY, False]], json.dumps(seen['views']))
+    c.check('v2 modules: ctx.state.subscribe hears every change, with the county as "county"',
+            seen['lastState']['view'] == 'dm' and seen['lastChanged']['view'] is True and 'county' in seen['lastState'],
+            json.dumps(seen.get('lastState')))
+    page.context.close()
+
+
 def steps(u, c, browser, base, out, errors):
     return [
         lambda: test_point_view(c, u, browser, base, out, errors),
         lambda: test_counties_view(c, u, browser, base, out, errors),
+        lambda: test_lazy_cards(c, u, browser, base, out, errors),
+        lambda: test_feature_modules(c, u, browser, base, out, errors),
     ]

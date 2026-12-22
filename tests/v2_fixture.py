@@ -133,7 +133,8 @@ def patch_meta(meta):
         {'topic': 'Drought', 'key': COUNTIES_KEY, 'label': 'Test counties'},
     ]
     meta.setdefault('view_info', {}).update({
-        POINTS_KEY: {'kind': 'points', 'file': f'views/{POINTS_KEY}.geojson'},
+        # "probe": the test feature module (tests/fixtures/v2/probe.js), when the test serves it.
+        POINTS_KEY: {'kind': 'points', 'file': f'views/{POINTS_KEY}.geojson', 'module': 'probe'},
         COUNTIES_KEY: {'kind': 'counties', 'file': f'views/{COUNTIES_KEY}.json'},
     })
     meta.setdefault('chart_view_data', {}).update({POINTS_KEY: 'fx_long', COUNTIES_KEY: 'fx_years'})

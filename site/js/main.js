@@ -1,6 +1,7 @@
-// Starts the page: reads the data, draws the header, sidebar and panels, sets up the keyboard shortcuts, then builds
-// the map and its controls. Each part lives in its own file; this one only connects them. A missing data file or a
-// browser that cannot draw the map never stops the other parts: each shows what it has, or its "no data" sentence.
+// Starts the page: reads the data, draws the header, sidebar and panels, sets up the keyboard shortcuts,
+// builds the map and its controls, then starts the feature modules (features.js). Each part lives in its own file;
+// this one only connects them. A missing data file or a browser that cannot draw the map never stops the other parts:
+// each shows what it has, or its "no data" sentence.
 import { loadStartupData, loadJSON, loadOptional } from './data.js';
 import { initState, state, setState, onStateChange, requestedView } from './state.js';
 import { setupHeader, drawHeader } from './header.js';
@@ -16,8 +17,9 @@ import { setupViews, showView, preloadViews, isSiteView } from './map-views.js';
 import { setupHover } from './map-hover.js';
 import { setupHydroWindow } from './hydrographs.js';
 import {
-  setupSelection, selectCounty, selectSite, zoomToSelection, zoomToItem, panToItem, ringSite,
+  setupSelection, selectCounty, selectSite, zoomToSelection, zoomToItem, panToItem, ringSite, openModulePopup,
 } from './map-select.js';
+import { startFeatures, mountFeatureCards, viewHasCards } from './features.js';
 import { setupPopup, closePopup } from './popup.js';
 import { setupSearch, openSearch, closeSearch } from './search.js';
 import { setupLocate } from './locate.js';
@@ -78,7 +80,10 @@ async function setupMap(data) {
   setupLocate(controls.topRight, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
   setupViews(map, data.meta, reducedMotion);
   setupHover(map, controls.tooltip, { reducedMotion });
-  setupSelection(map, data.meta, counties, { reducedMotion });
+  setupSelection(map, data.meta, counties, {
+    reducedMotion,
+    extraCards: { mount: mountFeatureCards, wide: viewHasCards },
+  });
   setupHydroWindow();
   await setupPlayback(map, controls.bottom);
 
@@ -103,7 +108,7 @@ async function setupMap(data) {
       followPlace();
     }
   });
-  return map;
+  return { map, controls };
 }
 
 async function start() {
@@ -131,14 +136,27 @@ async function start() {
     closeOverlays: () => closeSearch() || closePopup() || stopPlayback(),
     goStatewide: () => setState({ fips: data.meta.statewide_fips }),
   });
+  let built = { map: null, controls: null };
   try {
+    built = await setupMap(data);
     // For the automated tests: lets them wait until the map has finished drawing.
-    window.droughtMap = await setupMap(data);
+    window.droughtMap = built.map;
   } catch (error) {
     console.warn('The map could not be set up.', error);
     showMapError();
   }
   document.documentElement.dataset.ready = 'true';
+  // The feature modules start last, so none of them can hold up the page. (A module gets ctx.map === null when the
+  // map could not be drawn.)
+  const started = await startFeatures({
+    map: built.map,
+    meta: data.meta,
+    reducedMotion,
+    controls: built.controls ? built.controls.topRight : null,
+    openPopup: openModulePopup,
+  });
+  // For the automated tests: the names of the feature modules that loaded.
+  document.documentElement.dataset.features = started.join(' ');
 }
 
 start();

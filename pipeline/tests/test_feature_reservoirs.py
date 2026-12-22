@@ -90,7 +90,7 @@ class ReservoirFiles(unittest.TestCase):
             start = dt.date.fromisoformat(daily["start"])
             self.assertTrue(390 <= len(daily["pool"]) <= 400, f"{lake_id}: {len(daily['pool'])} days")
             self.assertLessEqual(abs((start + dt.timedelta(days=len(daily["pool"]) - 1) - today).days), 1, lake_id)
-            for key in ("normal_pool", "storage", "conservation_top"):
+            for key in ("normal_pool", "storage", "conservation_top", "conservation_percent", "flood_percent"):
                 if daily[key] is not None:
                     self.assertEqual(len(daily[key]), len(daily["pool"]), f"{lake_id} {key}")
             for values in daily.values():
@@ -98,6 +98,9 @@ class ReservoirFiles(unittest.TestCase):
                     self.assertTrue(all(v is None or (isinstance(v, (int, float)) and math.isfinite(v)) for v in values))
             self.assertGreater(sum(v is not None for v in daily["pool"]), 300, f"{lake_id} has too few daily pools")
             self.assertEqual(r["compared"], lake_id != "lake_of_the_ozarks")
+            if daily["conservation_percent"] is not None:
+                shares = [v for v in daily["conservation_percent"] + daily["flood_percent"] if v is not None]
+                self.assertTrue(shares and all(0 <= v <= 100 for v in shares), lake_id)
             if lake_id == "lake_of_the_ozarks":
                 self.assertTrue(all(v is None for v in daily["normal_pool"]))
                 self.assertIsNone(r["flood_pool"])
@@ -124,7 +127,7 @@ class ReservoirFiles(unittest.TestCase):
         legend = text_of(load("legend.json")[VIEW])
         for label in CLASSES.values():
             self.assertIn(label, legend.replace("&#x27;", "'"))
-        self.assertIn("◆", load("legend.json")[VIEW])
+        self.assertEqual(load("legend.json")[VIEW].count("<path d=\"M7 1.2L12.8 7L7 12.8L1.2 7Z\""), len(CLASSES))
         rows = [s for s in self.meta["sources"] if s["data"] == "Reservoir levels"]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["source"], "U.S. Army Corps of Engineers")

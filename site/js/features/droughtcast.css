@@ -1,0 +1,77 @@
+/* River DroughtCast (js/features/droughtcast.js): the week slider on the map and the forecast card in the pop-ups. */
+
+/* The week slider: bottom center of the map, like the Drought Monitor playback control. It stays under an open
+   pop-up (z-index 2 against the pop-up's 3), so on a small screen the pop-up is never partly hidden by it. */
+.dcast-week {
+  z-index: 2;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #FFFFFF;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.dcast-week[hidden] {
+  display: none;
+}
+
+.dcast-week-range {
+  width: 180px;
+  margin: 0;
+  accent-color: var(--esri-blue);
+}
+
+/* Wide enough for "Week 13 · Mar 23", so the slider does not shift as the label changes. */
+.dcast-week-label {
+  min-width: 100px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* The card: a chart that fills the card's width, and the picked week's lines under it. */
+.dcast-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+
+.dcast-chart:focus-visible {
+  outline: 2px solid var(--esri-blue);
+  outline-offset: 2px;
+}
+
+.dcast-hit {
+  cursor: pointer;
+}
+
+.dcast-detail {
+  min-height: 4.2em;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+/* Tablets and phones: at the left above the scale bar, as wide as the map allows next to the zoom buttons, with a
+   taller slider that is easy to drag with a finger. */
+@media (max-width: 1000px) {
+  .dcast-week {
+    left: 15px;
+    right: 64px;
+    bottom: 54px;
+    transform: none;
+  }
+
+  .dcast-week-range {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 80px;
+    height: 28px;
+  }
+}

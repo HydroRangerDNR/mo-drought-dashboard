@@ -240,8 +240,9 @@ def dcast_sites_here():
 
 
 def dcast_point(site):
-    """One point of the map view, shown for week 1. For the week the slider picks, the page module sets `color` from
-    cls_wN and `hover_line` and the second pop-up line from that week's line in dcast/sites.json."""
+    """One point of the map view, shown for week 1. For the week the slider picks, the page module sets the color from
+    cls_wN and the hover line from that week's line in dcast/sites.json. The pop-up lines name no week: the card under
+    them (page module) shows the slider's week."""
     props = {"id": site["site_no"], "site_no": site["site_no"], "name": site["name"], "shape": "circle", "size": 10,
              "kind_label": "Streamgage", "fips": site["fips"], "link": DCAST_APP,
              "link_text": "USGS River DroughtCast for Missouri"}
@@ -250,7 +251,7 @@ def dcast_point(site):
         props[f"cls_w{week}"] = dcast_class(site["pd"][week - 1])
     props["color"] = dcast_color(props["cls_w1"])
     props["hover_line"] = dcast_forecast_line(site, 1)
-    props["lines"] = [DCAST_ISSUED_LINE, props["hover_line"], dcast_observed_line(site)]
+    props["lines"] = [DCAST_ISSUED_LINE, dcast_observed_line(site)]
     return point_feature(site["lon"], site["lat"], props)
 
 
@@ -266,10 +267,14 @@ def dcast_sites_json():
     """dcast/sites.json: what the week slider and the pop-up card need, every word already written."""
     return {"issued": DCAST_ISSUED, "issued_line": DCAST_ISSUED_LINE, "link": DCAST_APP,
             "card_title": "Streamflow drought forecast, next 13 weeks",
-            "weeks": [{"week": w, "date": DCAST_DATES[w], "label": dcast_week_text(w),
+            "weeks": [{"week": w, "date": DCAST_DATES[w], "day": day_text(DCAST_DATES[w]), "label": dcast_week_text(w),
+                       "slider_label": f"Week {w} · {day_text(DCAST_DATES[w])}",
                        "slider_text": f"Forecast for {day_text(DCAST_DATES[w])}, week {w} of 13"} for w in DCAST_WEEKS],
             "classes": {key: {"color": c["color"], "label": c["label"], "words": c["words"]}
                         for key, c in DCAST_CLASSES.items()},
+            # the key of the pop-up card: the category bands, then the line of the 90% range
+            "card_key": [{"mark": "band", "color": c["color"], "text": c["short"]} for c in DCAST_CLASSES.values()]
+                        + [{"mark": "line", "color": INK, "text": "90% likely range"}],
             "missing_color": DCAST_MISSING_COLOR,
             "sites": {s["site_no"]: dcast_site_entry(s) for s in DCAST_SITES}}
 

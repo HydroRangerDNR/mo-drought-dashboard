@@ -111,7 +111,9 @@ export function addLabelImages(map, counties) {
 
 // ------------------------------------------------------------------ symbols of the "points" map views
 // A point feature's shape, color and size (with the defaults of the data contract: a 10 pt circle).
-const POINT_SHAPES = { circle: 'circle', square: 'square', diamond: 'diamond', 'triangle-up': 'up', 'triangle-down': 'down' };
+const POINT_SHAPES = {
+  circle: 'circle', square: 'square', diamond: 'diamond', 'triangle-up': 'up', 'triangle-down': 'down',
+};
 
 export function pointStyle(properties) {
   const shape = POINT_SHAPES[properties.shape] ? properties.shape : 'circle';

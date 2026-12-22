@@ -27,6 +27,33 @@ const pickable = new Map([
   ['wells-trend', { kind: 'well', radius: () => 7.3, shown: always }],
 ]);
 
+// Tooltip text that feature modules supply in place of the usual one: owner -> fn({ kind, properties }) returning
+// { title, line } (or nothing, to keep the usual text). kind: 'county', 'gage', 'well' or 'point'.
+const hoverText = new Map();
+
+// fn null removes the owner's text.
+export function setHoverText(owner, fn) {
+  if (fn) {
+    hoverText.set(owner, fn);
+  } else {
+    hoverText.delete(owner);
+  }
+}
+
+function customText(kind, properties) {
+  for (const [owner, fn] of hoverText) {
+    try {
+      const text = fn({ kind, properties });
+      if (text) {
+        return text;
+      }
+    } catch (error) {
+      console.warn(`The tooltip text of "${owner}" failed.`, error);
+    }
+  }
+  return null;
+}
+
 export function addPickableLayer(layerId, kind, radius, shown = always) {
   pickable.set(layerId, { kind, radius, shown });
 }
@@ -146,7 +173,13 @@ function onMove(event) {
   map.getCanvas().style.cursor = site || county ? 'pointer' : '';
   setSiteHover(site || null);
   setCountyHover(county ? county.properties.fips : null);
-  if (site) {
+  const custom = site || county ? customText(site ? pickedKind(site) : 'county', (site || county).properties) : null;
+  if (custom) {
+    const line = document.createElement('div');
+    line.textContent = custom.line || '';
+    line.hidden = !custom.line;
+    showTip(custom.title || '', line, event.point);
+  } else if (site) {
     const line = document.createElement('div');
     line.textContent = pointLine(site);
     showTip(site.properties.site_name || site.properties.name || '', line, event.point);

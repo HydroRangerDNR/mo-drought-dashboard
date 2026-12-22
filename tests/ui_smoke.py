@@ -737,7 +737,9 @@ def test_small_fixes(c, page, base):
             if name.endswith('.js'):
                 with open(os.path.join(folder, name), encoding='utf-8') as f:
                     code += f.read()
-    unused = [w for w in ('currentView', 'isPopupOpen', 'isSearchOpen', 'fromAddress', 'options.force') if w in code]
+    # (ctx.currentView() of the feature modules is a different, used name: only the old export would be unused.)
+    unused = [w for w in ('export function currentView', 'isPopupOpen', 'isSearchOpen', 'fromAddress', 'options.force')
+              if w in code]
     c.check('fix 19: unused exports and options removed', not unused, unused)
     with_maps = []
     for name in ('maplibre-gl/maplibre-gl.mjs', 'maplibre-gl/maplibre-gl-worker.mjs', 'chart.js/chart.umd.min.js'):

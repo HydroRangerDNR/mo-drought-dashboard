@@ -2,11 +2,12 @@
 // series, no legend, about five value ticks, month labels on the date axis ("2026" at January, then "Mar", "May",
 // ...), a tooltip with the series, week and value, and a vertical cursor line.
 // Which data: the current map view's chart when meta.chart_view_data names one, otherwise the topic's
-// (meta.chart_topic_data; the Outlook topic charts the Drought data). A chart.json entry may also ask for lines
-// ("type": "line"), months or years in place of weeks ("x"), and shaded periods with a small label ("marks", such as
-// the 1954 and 2012 droughts). A long record (back to 1895) gets year or decade labels spaced to fit the chart, and
-// is drawn without animation and with Chart.js's line thinning, so it stays quick. A place with no values at all shows
-// the "no history" sentence instead of empty axes.
+// (meta.chart_topic_data; the Outlook topic charts the Drought data). A chart is read from chart.json, or, when
+// meta.chart_files names a file of its own for it, from that file, loaded when first shown. A chart may also ask for
+// lines ("type": "line"), months or years in place of weeks ("x"), and shaded periods with a small label ("marks",
+// such as the 1954 and 2012 droughts). A long record (back to 1895) gets year or decade labels spaced to fit the
+// chart, and is drawn without animation and with Chart.js's line thinning, so it stays quick. A place with no values
+// at all shows the "no history" sentence instead of empty axes.
 import { state, onStateChange } from './state.js';
 import { dayText, parseDay, monthName, numberText } from './text.js';
 import { loadJSON } from './data.js';
@@ -15,6 +16,9 @@ let meta = null;
 let chartData = null;
 let chart = null;
 let drawnKey = null;
+// Charts in files of their own (meta.chart_files): chart key -> the file's chart, once loaded.
+const fileCharts = new Map();
+const failedFiles = new Set();
 
 const AXIS_FONT = { family: getComputedStyle(document.body).fontFamily, size: 11 };
 const PERIODS = ['week', 'month', 'year'];
@@ -28,13 +32,37 @@ function chartKey() {
   return byView || (meta.chart_topic_data || {})[state.topic] || state.topic;
 }
 
+function chartFile(key) {
+  return (meta.chart_files || {})[key] || null;
+}
+
+// The chart.json entry (or chart file) of a chart key; null while its own file is still loading.
+function chartEntry(key) {
+  return chartFile(key) ? fileCharts.get(key) || null : (chartData || {})[key] || null;
+}
+
+// Loads a chart's own file once, then draws again if that chart is still the one to show. A file that fails is tried
+// again the next time its chart is shown.
+function loadChartFile(key) {
+  failedFiles.delete(key);
+  loadJSON(chartFile(key))
+    .then((entry) => fileCharts.set(key, entry))
+    .catch((error) => {
+      console.warn(`The chart file ${chartFile(key)} could not be loaded.`, error);
+      failedFiles.add(key);
+    })
+    .then(() => {
+      if (chartKey() === key) draw();
+    });
+}
+
 // The chart data of the current place and view: {weeks, series: [{name, color, values}], type, x, marks}, or null when
 // there is nothing to draw. `weeks` holds the first day of each period (a week, month or year, as `x` says).
 export function currentChartSeries() {
   if (!chartData) {
     return null;
   }
-  const entry = chartData[chartKey()];
+  const entry = chartEntry(chartKey());
   if (!entry || !Array.isArray(entry.weeks)) {
     return null;
   }
@@ -248,8 +276,11 @@ const cursorLine = {
   },
 };
 
-// Shaded periods behind the bars or lines, each with a small label just above the plot. A label that would run into
-// the one before it goes one row higher (the chart keeps 21 px above the plot for this).
+// Shaded periods behind the bars or lines (at least 2 px wide, so a short spell still shows on a long record), each
+// with a small label just above the plot. A label that would run into the one before it is left out; a mark with no
+// label continues the labeled spell before it (it is shaded, not labeled).
+const MARK_MIN_PX = 2;
+
 function periodMarks(marks) {
   return {
     id: 'periodMarks',
@@ -261,24 +292,31 @@ function periodMarks(marks) {
       ctx.font = `10px ${AXIS_FONT.family}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      let rowEnds = [-Infinity, -Infinity];
+      let lastLabelEnd = -Infinity;
       marks.forEach((mark) => {
-        const a = Math.max(left, scale.getPixelForValue(mark.from));
-        const b = Math.min(right, scale.getPixelForValue(mark.to));
-        if (!(b > a)) {
+        let a = Math.max(left, scale.getPixelForValue(mark.from));
+        let b = Math.min(right, scale.getPixelForValue(mark.to));
+        if (!(b > a - MARK_MIN_PX) || a > right || b < left) {
           return;
         }
+        if (b - a < MARK_MIN_PX) {
+          const middle = (a + b) / 2;
+          a = Math.max(left, middle - MARK_MIN_PX / 2);
+          b = Math.min(right, a + MARK_MIN_PX);
+        }
         ctx.fillStyle = 'rgba(76, 88, 104, 0.13)';
-        ctx.fillRect(a, top, Math.max(1.5, b - a), bottom - top);
+        ctx.fillRect(a, top, b - a, bottom - top);
         if (!mark.label) {
           return;
         }
         const width = ctx.measureText(mark.label).width;
         const center = Math.min(Math.max((a + b) / 2, width / 2 + 1), c.width - width / 2 - 1);
-        const row = center - width / 2 > rowEnds[0] + 4 ? 0 : 1;
-        rowEnds = row === 0 ? [center + width / 2, rowEnds[1]] : [rowEnds[0], center + width / 2];
+        if (center - width / 2 < lastLabelEnd + 4) {
+          return;
+        }
+        lastLabelEnd = center + width / 2;
         ctx.fillStyle = '#4C5868';
-        ctx.fillText(mark.label, center, top - 2 - row * 10);
+        ctx.fillText(mark.label, center, top - 2);
       });
       ctx.restore();
     },
@@ -410,8 +448,14 @@ function spanText(isoDay, x) {
 function draw() {
   const canvas = document.getElementById('chart');
   const empty = document.getElementById('chart-empty');
-  const data = currentChartSeries();
-  drawnKey = chartKey();
+  const key = chartKey();
+  // A chart in a file of its own: blank until the file is in (then this runs again).
+  const loading = Boolean(chartFile(key)) && !fileCharts.has(key) && !failedFiles.has(key);
+  if (loading && drawnKey !== key) {
+    loadChartFile(key);
+  }
+  const data = loading ? null : currentChartSeries();
+  drawnKey = key;
   if (chart) {
     chart.destroy();
     chart = null;
@@ -419,7 +463,7 @@ function draw() {
   if (!data) {
     canvas.hidden = true;
     empty.hidden = false;
-    empty.textContent = chartData ? (meta.no_data || {}).chart || '' : '';
+    empty.textContent = chartData && !loading ? (meta.no_data || {}).chart || '' : '';
     return;
   }
   canvas.hidden = false;

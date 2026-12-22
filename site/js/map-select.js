@@ -1,7 +1,8 @@
 // County selection on the map, as in the dashboard: a click on a county selects it (cyan outline and light cyan fill)
 // and shows its pop-up; the right rail follows. A click on a streamgage or well shows the site's pop-up first (with its
 // hydrographs) and the county's second, and selects the county. A click on a point of a "points" map view does the
-// same when the point names its county (fips), and otherwise shows the point alone. A click outside Missouri, the
+// same when the point names its county (fips), and otherwise shows the point alone; points stacked on one spot are
+// all in the pop-up, newest first, before the county. A click outside Missouri, the
 // Clear selection button, or a second click on the selected county returns to statewide.
 // The map never moves on these clicks: it stays where the user left it. The pop-up docks in the top corner away from
 // the click, a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything
@@ -118,14 +119,16 @@ function onMapClick(event) {
   const hit = map.queryRenderedFeatures(event.point, { layers: ['counties-fill'] })[0];
   if (picked) {
     const kind = pickedKind(picked);
-    const item = kind === 'point' ? pointItem(picked) : siteItem(picked, kind);
-    // A site always belongs to a county (its own, or the one under it); a point only when its data names one.
-    const fips = kind === 'point' ? item.props.fips : (picked.properties.fips || (hit && hit.properties.fips));
+    if (kind === 'point') {
+      openPoints(event, picked);
+      return;
+    }
+    // A streamgage or well belongs to a county: its own, or the one under it.
+    const item = siteItem(picked, kind);
+    const fips = picked.properties.fips || (hit && hit.properties.fips);
     const county = isMissing(fips) ? null : countyFeature(String(fips));
-    openPopup([item, county && countyItem(county)], {
-      returnFocus: map.getCanvas(), dock: dockFor(event.point, Boolean(item.wide)),
-    });
-    ringSite(item.lngLat, item.ringRadius);
+    openPopup([item, county && countyItem(county)], { returnFocus: map.getCanvas(), dock: dockFor(event.point, true) });
+    ringSite(item.lngLat);
     if (county) {
       setState({ fips: county.properties.fips });
     }
@@ -146,6 +149,39 @@ function onMapClick(event) {
   }
   openPopup([countyItem(countyFeature(fips) || hit)], { returnFocus: map.getCanvas(), dock: dockFor(event.point) });
   setState({ fips });
+}
+
+// Points of a points view can sit on one spot (a station that reports every week from the same place): the pop-up
+// pages through every point under the click, newest first (by their `date`, when the data gives one), and then the
+// county of the first one. A click on a single point is the same with one point.
+function newestFirst(a, b) {
+  const time = (item) => Date.parse(item.props.date);
+  const ta = time(a);
+  const tb = time(b);
+  if (Number.isNaN(ta) || Number.isNaN(tb)) {
+    return Number.isNaN(ta) - Number.isNaN(tb); // dated points first; otherwise as in the file
+  }
+  return tb - ta;
+}
+
+function openPoints(event, picked) {
+  const seen = new Set();
+  const items = pointsAt(event.point)
+    .filter((f) => f.layer.id === picked.layer.id)
+    .map(pointItem)
+    .filter((item) => !seen.has(String(item.props.id)) && seen.add(String(item.props.id)))
+    .sort(newestFirst);
+  const top = items[0];
+  // A point is in a county only when its data names one (a point outside Missouri has none).
+  const fips = top.props.fips;
+  const county = isMissing(fips) ? null : countyFeature(String(fips));
+  openPopup([...items, county && countyItem(county)], {
+    returnFocus: map.getCanvas(), dock: dockFor(event.point, Boolean(top.wide)),
+  });
+  ringSite(top.lngLat, top.ringRadius);
+  if (county) {
+    setState({ fips: county.properties.fips });
+  }
 }
 
 // ------------------------------------------------------------------ highlight and veil

@@ -87,6 +87,12 @@ Each module gets its own `ctx`, the same object in every hook:
 | `ctx.charts.time` | `calendarText(ms)` "Mar 5, 2026", `monthYearText(ms)` "Mar 2026", `momentText(ms)` "Dec 18, 3:15 PM", `dayText(ms)` "Dec 18" |
 | `ctx.charts.Card`, `ctx.charts.CardGroup`, `ctx.charts.addCards(parent, cards, group)` | the card classes, for a module that builds cards in its own window |
 | `ctx.addMapControl({ icon, label, onClick })` | adds a button to the map's top-right tool group and returns it |
+| `ctx.loadJSON(path)`, `ctx.currentView()` | short forms of `ctx.data.load(path)` and `ctx.state.view` |
+| `ctx.setPointColors(viewKey, { id: color })` | recolors points of a "points" view in place (no reload of its file); points not named keep their color. Works before the view is loaded too. |
+| `ctx.setHoverText(fn)` | supplies the map tooltip: `fn({ kind, properties })` returns `{ title, line }`, or nothing to keep the usual text; `kind` is `'county'`, `'gage'`, `'well'` or `'point'`. `ctx.setHoverText(null)` gives the tooltip back. |
+| `ctx.buildMapStyle()` | the page map's style (basemap, overlays, counties, labels, site layers) as a new object |
+| `ctx.createMap(container, options)` | a second MapLibre map in `container` with that style and the page's symbol images, at the page map's camera; resolves when ready. `options` are MapLibre map options. |
+| `ctx.exclusive.claim(stop)`, `.release()`, `.holder()` | taking over the map: `claim` first ends whoever holds it (the Drought Monitor playback, another module) and later calls the module's `stop()` when something else claims the map; `release` gives it back; `holder` names who holds it |
 
 `icon` is the name of an icon in `js/icons.js` (such as `'expand'`) or the path data of a 16 x 16 outline icon
 (`'M2 8h12M8 2v12'`). `label` is the button's accessible name and tooltip.
@@ -131,6 +137,13 @@ export const FEATURE_MODULES = [
   'hello',
 ];
 ```
+
+## The installable app
+
+The site works offline as an installed app: `site/sw.js` stores every file of the site (outside `data/`) under a
+version made from their contents. After adding or changing any site file, run `python3 tools/stamp_sw.py` and commit
+the updated `site/sw.js` with the change; `tests/ui_smoke.py` fails while it is out of date. A module's data files
+under `data/` need nothing: they are stored as the page loads them.
 
 ## Testing
 

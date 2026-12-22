@@ -1,7 +1,7 @@
 // The header menu (the button with three lines at the top right): "Sources and data status", "Copy link to this view",
 // "Install app" (only when the browser offers to install the site as an app) and the items of feature modules.
-// Keyboard: Enter, Space or Down Arrow opens it on the first item (Up Arrow on the last); Up and Down Arrow, Home and End
-// move between items; Esc closes it and puts the focus back on the button; Tab closes it and moves on.
+// Keyboard: Enter, Space or Down Arrow opens it on the first item (Up Arrow on the last); Up and Down Arrow, Home and
+// End move between items; Esc closes it and puts the focus back on the button; Tab closes it and moves on.
 
 let button = null;
 let menu = null;

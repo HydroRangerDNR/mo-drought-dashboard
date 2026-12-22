@@ -1,7 +1,10 @@
 // Drought Monitor playback (Drought Monitor view only): a play button on the map animates each county's worst category
 // (the 10% rule of the dashboard) week by week over the last 12 months (dm_weekly.json), with the week's date and the
 // statewide share in drought, and a slider to drag through the weeks. Stopping returns to the current map.
+// The playback takes over the map's colors, so it claims the map (exclusive.js): a feature module that takes over the
+// map ends the playback, and starting the playback ends that module's takeover.
 import { loadJSON } from './data.js';
+import { claimMap, releaseMap } from './exclusive.js';
 import { iconButton, icon } from './icons.js';
 import { setViewShapesHidden } from './map-views.js';
 import { dayText } from './text.js';
@@ -51,6 +54,7 @@ function pause() {
 }
 
 function start() {
+  claimMap('playback', stopPlayback);
   active = true;
   control.classList.add('playing');
   setViewShapesHidden(true);
@@ -85,6 +89,7 @@ export function stopPlayback() {
   map.setLayoutProperty('playback', 'visibility', 'none');
   map.removeFeatureState({ source: 'counties' });
   setViewShapesHidden(false);
+  releaseMap('playback');
   return true;
 }
 
@@ -126,6 +131,9 @@ export async function setupPlayback(theMap, container) {
   range.setAttribute('aria-label', 'Week');
   range.addEventListener('input', () => {
     pause();
+    if (!active) {
+      start();
+    }
     drawWeek(Number(range.value));
   });
   label = document.createElement('div');

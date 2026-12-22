@@ -42,6 +42,7 @@ def route_fixture(page):
     page.route('**/data/rail_lines.json', fixed(fx.rail_lines()))
     page.route(f'**/data/views/{fx.POINTS_KEY}.geojson', fixed(fx.points()))
     page.route(f'**/data/views/{fx.COUNTIES_KEY}.json', fixed(fx.counties()))
+    page.route(f'**/data/{fx.LONG_CHART_FILE}', fixed(fx.long_chart()))
 
 
 def fixture_page(u, browser, errors, viewport=None, **options):
@@ -98,7 +99,7 @@ def test_point_view(c, u, browser, base, out, errors):
     c.check('v2: a points view has its button in the sidebar',
             page.locator(f'#view-pills .pill[data-key="{fx.POINTS_KEY}"]').count() == 1)
     drawn = u.rendered_count(page, [f'view-{fx.POINTS_KEY}'])
-    c.check('v2: every fixture point is drawn (12)', drawn == 12, f'{drawn} drawn')
+    c.check('v2: every fixture point is drawn (15)', drawn == 15, f'{drawn} drawn')
     c.check('v2: the points view legend comes from legend.json', 'Test points (fixture)' in u.text_of(page, '#legend'))
     page.screenshot(path=f'{out}/v2-points-view.png')
 
@@ -159,6 +160,8 @@ def test_point_view(c, u, browser, base, out, errors):
 
 def test_counties_view(c, u, browser, base, out, errors):
     page = fixture_page(u, browser, errors)
+    asked = []
+    page.on('request', lambda request: asked.append(request.url))
     u.open_site(page, base, '#topic=Drought&view=dm')
     # The fixture views load in idle moments after the first map is drawn.
     ready = False
@@ -208,8 +211,13 @@ def test_counties_view(c, u, browser, base, out, errors):
     back = chart_facts(u, page)
     c.check('v2: back on a view without its own chart, the topic chart returns',
             back and chart and back['label'] == chart['label'] and back['type'] == 'bar', json.dumps(back)[:160])
+    file_asked = any(url.endswith(fx.LONG_CHART_FILE) for url in asked)
     # The CSV follows the chart on screen.
     pick_view(u, page, fx.POINTS_KEY)
+    u.wait_until(page, 'const c = Chart.getChart(document.getElementById("chart"));'
+                       ' return !!c && c.config.type === "line";', 10, 'the chart from its own file')
+    c.check('v2: a chart in a file of its own (meta.chart_files) is loaded only when its view is shown',
+            not file_asked and any(url.endswith(fx.LONG_CHART_FILE) for url in asked))
     u.open_sources(page)
     with page.expect_download() as info:
         page.click('#csv-link')
@@ -537,6 +545,107 @@ def test_installable_app(c, u, browser, base, out, errors):
         proxy.close()
 
 
+# ---------------------------------------------------------------------------------------------- framework additions
+def test_stacked_points(c, u, browser, base, out, errors):
+    """Points stacked on one spot all page in the pop-up, newest first, then the county."""
+    page = fixture_page(u, browser, errors)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    start = u.camera(page)
+    p = u.screen_point(page, fx.HARTSBURG)
+    page.mouse.click(p['x'], p['y'])
+    time.sleep(0.5)
+    count = u.text_of(page, '.popup-count')
+    titles = []
+    for _ in range(4):
+        titles.append(u.text_of(page, '.popup-title'))
+        page.click('.popup [aria-label="Next feature"]')
+        time.sleep(0.15)
+    c.check('v2: stacked points: a click pages through every point at the spot, newest first, then the county',
+            count == '1 of 4' and titles == ['Test station Hartsburg, week 3', 'Test station Hartsburg, week 2',
+                                             'Test station Hartsburg, week 1', 'Boone County'], [count, titles])
+    c.check('v2: stacked points: the map does not move', u.camera(page) == start)
+    page.screenshot(path=f'{out}/v2-stacked-points.png')
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+def test_module_context(c, u, browser, base, out, errors):
+    """The parts of ctx that the feature agents asked for."""
+    page = fixture_page(u, browser, errors)
+    route_probe(page)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    wait_features(u, page)
+    c.check('v2 ctx: loadJSON(path) and currentView()',
+            u.js(page, '''const ctx = window.__probeCtx;
+              return ctx.loadJSON('meta.json').then((m) => !!m.view_buttons && ctx.currentView() === 'fx_points');'''))
+    u.js(page, "window.__probeCtx.setPointColors('fx_points', { 'fx-1': '#00AA00' }); return 1;")
+    time.sleep(0.5)
+    recolored = u.js(page, '''const f = window.droughtMap.queryRenderedFeatures({ layers: ['view-fx_points'] })
+      .find((x) => x.properties.id === 'fx-1'); return f ? [f.properties.color, f.properties.symbol_image] : null;''')
+    c.check('v2 ctx: setPointColors recolors a point in place',
+            recolored == ['#00AA00', 'pt:circle:#00AA00:12'], recolored)
+    u.js(page, '''window.__probeCtx.setHoverText(({ kind, properties }) =>
+      (kind === 'county' ? { title: `Only ${properties.county_name}`, line: '' } : null)); return 1;''')
+    boone = u.screen_point(page, u.county_center(page, u.BOONE))
+    page.mouse.move(boone['x'] - 25, boone['y'] + 25)
+    time.sleep(0.3)
+    tip = u.js(page, 'const t = document.querySelector(".hover-tip"); return t.hidden ? "" : t.innerText.trim();')
+    u.js(page, 'window.__probeCtx.setHoverText(null); return 1;')
+    page.mouse.move(boone['x'] - 26, boone['y'] + 26)
+    time.sleep(0.3)
+    back = u.js(page, 'const t = document.querySelector(".hover-tip"); return t.hidden ? "" : t.innerText.trim();')
+    name = back.split('\n')[0]
+    c.check('v2 ctx: setHoverText owns the tooltip text, and null gives it back',
+            name.endswith('County') and tip == f'Only {name}' and back != tip, [tip, back])
+    second = u.js(page, '''const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:200px;';
+      document.body.append(box);
+      return window.__probeCtx.createMap(box).then((m) => {
+        const same = JSON.stringify(m.getStyle().layers.map((l) => l.id))
+          === JSON.stringify(window.__probeCtx.buildMapStyle().layers.map((l) => l.id));
+        const images = m.hasImage('label:29019');
+        m.remove(); box.remove();
+        return same && images;
+      });''')
+    c.check('v2 ctx: buildMapStyle() and createMap() make a second map with the page map\'s layers and labels', second)
+    # Taking over the map: the playback and a module end each other.
+    pick_view(u, page, 'dm')
+    page.click('.playback button[aria-label^="Play"]')
+    time.sleep(0.3)
+    held = u.js(page, 'return window.__probeCtx.exclusive.holder();')
+    u.js(page, 'window.__probeCtx.exclusive.claim(() => { window.__probeStopped = (window.__probeStopped || 0) + 1; });'
+               ' return 1;')
+    stopped = u.js(page, 'return !document.querySelector(".playback").classList.contains("playing");')
+    now = u.js(page, 'return window.__probeCtx.exclusive.holder();')
+    page.click('.playback button[aria-label^="Play"]')
+    time.sleep(0.3)
+    c.check('v2 ctx: exclusive map mode: a module\'s claim stops the playback, and playing again stops the module',
+            held == 'playback' and stopped and now == 'probe'
+            and u.js(page, 'return window.__probeStopped === 1'
+                           ' && window.__probeCtx.exclusive.holder() === "playback";'),
+            [held, stopped, now])
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+def test_diamond(c, u, browser, base, out, errors):
+    """Point shape "diamond" draws as a diamond with the navy outline (as reservoir points will): read from the symbol
+    image the map draws (the fixture's Springfield point, a 12 pt diamond in #FCD37F)."""
+    page = fixture_page(u, browser, errors)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    found = u.js(page, '''const image = window.droughtMap.getImage('pt:diamond:#FCD37F:12');
+      if (!image) return null;
+      const d = image.data; const w = d.width; const h = d.height;
+      const px = (x, y) => Array.from(d.data.slice((y * w + x) * 4, (y * w + x) * 4 + 4));
+      const top = [...Array(Math.floor(h / 2)).keys()].map((y) => px(Math.floor(w / 2), y)).find((p) => p[3] > 200);
+      return { w, h, corner: px(1, 1), center: px(Math.floor(w / 2), Math.floor(h / 2)), top };''')
+    navy = lambda p: p and p[2] > p[0] + 20 and p[0] < 90  # noqa: E731
+    c.check('v2: a "diamond" point is a diamond: empty corners, filled center, navy outline at the tip',
+            found and found['corner'][3] == 0 and found['center'][:3] == [252, 211, 127] and found['center'][3] == 255
+            and navy(found['top']), json.dumps(found))
+    page.context.close()
+
+
 def steps(u, c, browser, base, out, errors):
     return [
         lambda: test_point_view(c, u, browser, base, out, errors),
@@ -544,5 +653,8 @@ def steps(u, c, browser, base, out, errors):
         lambda: test_lazy_cards(c, u, browser, base, out, errors),
         lambda: test_feature_modules(c, u, browser, base, out, errors),
         lambda: test_header_menu(c, u, browser, base, out, errors),
+        lambda: test_stacked_points(c, u, browser, base, out, errors),
+        lambda: test_module_context(c, u, browser, base, out, errors),
+        lambda: test_diamond(c, u, browser, base, out, errors),
         lambda: test_installable_app(c, u, browser, base, out, errors),
     ]

@@ -10,6 +10,10 @@ import { closePopup } from './popup.js';
 import { Card, CardGroup, addSpecCards, element } from './cards.js';
 import { timeSeriesChart, COLORS, valueText } from './hydro-charts.js';
 import { calendarText, monthYearText, momentText, dayText } from './time.js';
+import { setPointColors } from './map-views.js';
+import { setHoverText } from './map-hover.js';
+import { buildMapStyle, createSecondMap } from './map-setup.js';
+import { claimMap, releaseMap, mapHolder } from './exclusive.js';
 
 const modules = []; // { name, hooks, ctx }, in the order of FEATURE_MODULES
 let base = null;
@@ -67,6 +71,26 @@ function contextFor(name) {
       load: (path) => loadJSON(path),
       // The same, but resolves to null when the file cannot be loaded.
       optional: (path) => loadJSON(path).catch(() => null),
+    },
+    // Short forms: ctx.loadJSON(path) is ctx.data.load(path); ctx.currentView() is ctx.state.view.
+    loadJSON: (path) => loadJSON(path),
+    currentView: () => state.view,
+    // Recolors points of a "points" view in place ({point id: color}), without loading its file again.
+    setPointColors: (viewKey, colors) => (base.map ? setPointColors(viewKey, colors) : undefined),
+    // Supplies the map tooltip's text: fn({ kind, properties }) returns { title, line } or nothing (the usual text).
+    // kind: 'county', 'gage', 'well' or 'point'. setHoverText(null) gives the tooltip back.
+    setHoverText: (fn) => setHoverText(name, fn),
+    // For a second map (a side-by-side comparison): the page map's style, or a ready map with its symbol images.
+    // (Without the page map, buildMapStyle() is null and createMap() rejects.)
+    buildMapStyle: () => (base.map ? buildMapStyle() : null),
+    createMap: (container, options) => (base.map ? createSecondMap(container, base.map, options)
+      : Promise.reject(new Error('The page map could not be drawn.'))),
+    // Taking over the map (exclusive.js): claim(stop) ends whoever holds it (the Drought Monitor playback, another
+    // module) and calls this module's stop() when something else claims it later; release() gives it back.
+    exclusive: {
+      claim: (stop) => claimMap(name, stop),
+      release: () => releaseMap(name),
+      holder: () => mapHolder(),
     },
     popup: {
       // Opens the map pop-up with a page of the module's own (it never moves the map).

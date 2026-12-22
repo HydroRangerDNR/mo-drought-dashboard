@@ -7,6 +7,8 @@ window.__probe = seen;
 
 export function setup(ctx) {
   seen.setup += 1;
+  // The checks call the context's functions directly too.
+  window.__probeCtx = ctx;
   seen.ctxKeys = Object.keys(ctx).sort();
   seen.hasMap = Boolean(ctx.map && ctx.map.getStyle());
   seen.startState = { topic: ctx.state.topic, view: ctx.state.view, county: ctx.state.county };

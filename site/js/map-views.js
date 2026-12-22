@@ -25,6 +25,7 @@ let fadeMs = 200;
 let hideTimers = {};
 const loadedSiteSources = new Set();
 const pointsByView = new Map(); // view key -> Map(point id -> original GeoJSON feature)
+const pendingColors = new Map(); // view key -> {point id: color}, for a points view not loaded yet
 
 function layerId(key) {
   return `view-${key}`;
@@ -52,6 +53,26 @@ function viewFile(key) {
 export function pointFeature(key, id) {
   const points = pointsByView.get(key);
   return (points && points.get(String(id))) || null;
+}
+
+// Recolors points of a points view without loading its file again (a feature module's week slider, for example).
+// colors: {point id: CSS color}; points not named keep their color. A view not loaded yet gets the colors when it is.
+export function setPointColors(key, colors) {
+  const points = pointsByView.get(key);
+  if (!points) {
+    pendingColors.set(key, { ...(pendingColors.get(key) || {}), ...colors });
+    return;
+  }
+  Object.entries(colors).forEach(([id, color]) => {
+    const feature = points.get(String(id));
+    if (feature) {
+      feature.properties.color = color;
+      styleOf(feature);
+    }
+  });
+  const features = [...points.values()];
+  addPointImages(map, features);
+  map.getSource(layerId(key)).setData({ type: 'FeatureCollection', features });
 }
 
 // ------------------------------------------------------------------ adding a view's layer
@@ -106,6 +127,13 @@ function addCounties(key, file) {
   }, 'playback');
 }
 
+// The symbol image and click radius of each point, from its shape, color and size.
+function styleOf(feature) {
+  const style = pointStyle(feature.properties);
+  feature.properties.symbol_image = style.image;
+  feature.properties.symbol_radius = style.radius;
+}
+
 // A points view: symbols like the streamgages, a slightly larger copy for the hovered one, and a click target.
 function addPoints(key, geojson) {
   const features = (geojson.features || []).filter((f) => f.geometry && f.geometry.type === 'Point');
@@ -114,10 +142,13 @@ function addPoints(key, geojson) {
     if (f.properties.id === undefined || f.properties.id === null) {
       f.properties.id = `${key}-${i}`;
     }
-    const style = pointStyle(f.properties);
-    f.properties.symbol_image = style.image;
-    f.properties.symbol_radius = style.radius;
+    const recolor = (pendingColors.get(key) || {})[f.properties.id];
+    if (recolor) {
+      f.properties.color = recolor;
+    }
+    styleOf(f);
   });
+  pendingColors.delete(key);
   pointsByView.set(key, new Map(features.map((f) => [String(f.properties.id), f])));
   addPointImages(map, features);
   map.addSource(layerId(key), { type: 'geojson', data: { type: 'FeatureCollection', features }, promoteId: 'id' });
@@ -141,7 +172,8 @@ function addPoints(key, geojson) {
     layout: { ...layout, 'icon-size': 1.3 },
     paint: { 'icon-opacity': ['coalesce', ['feature-state', 'grow'], 0] },
   }, 'site-highlight');
-  addPickableLayer(layerId(key), 'point', (feature) => feature.properties.symbol_radius || 6.7, () => shownView === key);
+  const radius = (feature) => feature.properties.symbol_radius || 6.7;
+  addPickableLayer(layerId(key), 'point', radius, () => shownView === key);
 }
 
 function addViewLayer(key, file) {

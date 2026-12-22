@@ -1,9 +1,10 @@
 """A small made-up data set for the v2 page framework, used until the pipeline writes the real files.
 
 It adds two map views to the Drought topic of the real data: "fx_points" (a points view: twelve test points of every
-shape, one of them outside Missouri with no county) and "fx_counties" (a counties view: three classes and some counties
-with no class), each with a legend and a chart of its own: a monthly line since 1895 with three shaded drought periods
-(1,583 values) and yearly stacked bars since 1950. It also adds rail_lines.json lines for statewide and Boone County.
+shape, one of them outside Missouri with no county, and three reports stacked at one spot) and "fx_counties" (a
+counties view: three classes and some counties with no class), each with a legend and a chart of its own: a monthly
+line since 1895 with fifteen shaded drought spells (1,583 values, in a chart file of its own, meta.chart_files) and
+yearly stacked bars since 1950. It also adds rail_lines.json lines for statewide and Boone County.
 Every name says "Test" so a screenshot can never be taken for real data.
 
 ui_smoke.py serves these in place of (or on top of) the real files with Playwright's request routing. To look at them
@@ -36,11 +37,33 @@ _POINTS = [
 
 CLASSES = [['#F2E6C2', 'Test low'], ['#E0A960', 'Test moderate'], ['#A9561E', 'Test high']]
 
+# Fifteen shaded spells, as the "How rare is this" chart will have: some too close for both labels (one is left out),
+# one month long (drawn 2 px wide), and spells with no label that continue the labeled spell before them.
 MARKS = [
+    {'from': '1901-06', 'to': '1901-09', 'label': '1901'},
+    {'from': '1910-01', 'to': '1911-01', 'label': '1910'},
+    {'from': '1913-07', 'to': '1913-07', 'label': '1913'},
+    {'from': '1930-05', 'to': '1931-12', 'label': '1930s'},
+    {'from': '1933-06', 'to': '1934-10', 'label': ''},
+    {'from': '1936-04', 'to': '1936-12', 'label': ''},
+    {'from': '1939-07', 'to': '1940-03', 'label': '1939'},
     {'from': '1953-06', 'to': '1957-03', 'label': '1954'},
+    {'from': '1963-06', 'to': '1964-02', 'label': '1963'},
+    {'from': '1976-06', 'to': '1977-03', 'label': '1976'},
     {'from': '1980-06', 'to': '1981-02', 'label': '1980'},
+    {'from': '1988-05', 'to': '1989-04', 'label': '1988'},
+    {'from': '2002-06', 'to': '2003-03', 'label': '2002'},
     {'from': '2012-05', 'to': '2013-01', 'label': '2012'},
+    {'from': '2022-07', 'to': '2023-03', 'label': '2022'},
 ]
+
+# Three reports from one station, at one spot (they page newest first in the pop-up).
+STACKED = [('Test station Hartsburg, week 1', '2026-12-01'), ('Test station Hartsburg, week 3', '2026-12-15'),
+           ('Test station Hartsburg, week 2', '2026-12-08')]
+HARTSBURG = [-92.31, 38.70]
+
+# The monthly chart comes from a file of its own (meta.chart_files), as long charts will.
+LONG_CHART_FILE = 'charts/fx_long.json'
 
 
 def points():
@@ -62,6 +85,12 @@ def points():
             props['fips'] = fips
         features.append({'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [lon, lat]},
                          'properties': props})
+    for i, (name, date) in enumerate(STACKED):
+        features.append({'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': HARTSBURG}, 'properties': {
+            'id': f'fx-station-{i + 1}', 'name': name, 'date': date, 'color': '#2F73B3', 'size': 10,
+            'hover_line': f'Test report · {date}', 'kind_label': 'Test station report', 'lines': [f'Reported {date}'],
+            'fips': '29019',
+        }})
     return {'type': 'FeatureCollection', 'features': features}
 
 
@@ -138,6 +167,7 @@ def patch_meta(meta):
         COUNTIES_KEY: {'kind': 'counties', 'file': f'views/{COUNTIES_KEY}.json'},
     })
     meta.setdefault('chart_view_data', {}).update({POINTS_KEY: 'fx_long', COUNTIES_KEY: 'fx_years'})
+    meta.setdefault('chart_files', {}).update({'fx_long': LONG_CHART_FILE})
     return meta
 
 
@@ -149,9 +179,14 @@ def patch_legend(legend):
 
 
 def patch_chart(chart):
+    """chart.json with the yearly fixture chart (the monthly one is in its own file, long_chart())."""
     chart = dict(chart)
-    chart.update(charts())
+    chart['fx_years'] = charts()['fx_years']
     return chart
+
+
+def long_chart():
+    return charts()['fx_long']
 
 
 def rail_lines():
@@ -170,6 +205,7 @@ def files(real_data):
         'rail_lines.json': rail_lines(),
         f'views/{POINTS_KEY}.geojson': points(),
         f'views/{COUNTIES_KEY}.json': counties(),
+        LONG_CHART_FILE: long_chart(),
     }
 
 

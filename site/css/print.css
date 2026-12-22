@@ -1,0 +1,215 @@
+/* The printed page (js/features/print.js): one US Letter sheet, portrait, with 0.4 in margins, so the page box is
+   7.7 x 10.2 in (739 x 979 px at 96 px per inch). The page is 960 px tall to leave a little room, and every box has a
+   fixed size; print.js shrinks the text of a box that is too full, so nothing runs onto a second sheet.
+   On screen the page is not shown; print.js lays it out off screen for a moment to measure it. */
+
+#print-report {
+  display: none;
+}
+
+#print-report.pr-measuring {
+  display: block;
+  position: fixed;
+  left: -20000px;
+  top: 0;
+  visibility: hidden;
+}
+
+.print-report {
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.25;
+  /* Print the panel colors (headline box, legend swatches, strip) as on screen, also when the print dialog's
+     "Background graphics" box is not checked. */
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-report a {
+  color: #00619B;
+}
+
+.pr-page {
+  box-sizing: border-box;
+  width: 739px;
+  height: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.pr-box {
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* Header: navy band as on the dashboard. */
+.pr-head {
+  flex: 0 0 64px;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 14px;
+  background: var(--navy);
+  color: #FFFFFF;
+}
+
+.pr-title {
+  font-size: 22px;
+  line-height: 26px;
+}
+
+.pr-date,
+.pr-view {
+  margin-top: 3px;
+  font-size: 12.5px;
+}
+
+.pr-head-right {
+  text-align: right;
+}
+
+.pr-place {
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+/* Map and legend on the left, the headline, takeaway and numbers on the right. */
+.pr-main {
+  flex: 0 0 552px;
+  display: flex;
+  gap: 14px;
+}
+
+.pr-left {
+  flex: 0 0 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pr-map {
+  position: relative;
+  flex: 0 0 370px;
+  box-sizing: border-box;
+  border: 1px solid #CACACA;
+}
+
+.pr-map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pr-map-missing {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-size: 11.5px;
+  color: var(--ink2);
+}
+
+.pr-legend-box {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The legend's classes sit in one row and wrap when they do not fit, as on screen. */
+.pr-legend {
+  letter-spacing: -0.2px;
+}
+
+.pr-legend table,
+.pr-legend tbody {
+  display: block;
+}
+
+.pr-legend tr {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.pr-right {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 552px;
+}
+
+.pr-hero .hero-box {
+  height: auto;
+  overflow: visible;
+}
+
+.pr-take,
+.pr-nums {
+  padding-top: 9px;
+}
+
+/* The chart across the page, with its title above and its note below. */
+.pr-chart {
+  flex: 0 0 250px;
+}
+
+.pr-chart-img {
+  display: block;
+  width: 739px;
+  height: 180px;
+  margin: 4px 0;
+}
+
+.pr-chart-empty {
+  padding: 10px 0;
+}
+
+.pr-chart-stage {
+  position: fixed;
+  left: -20000px;
+  top: 0;
+}
+
+.pr-footer {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-top: 6px;
+  border-top: 1px solid #DFDFDF;
+  font-size: 11px;
+  color: var(--ink2);
+}
+
+.pr-link {
+  word-break: break-all;
+}
+
+.pr-line {
+  margin-top: 3px;
+}
+
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 0.4in;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+  }
+
+  /* Only the printed page: the dashboard itself, its windows and pop-ups are not printed. */
+  body > :not(#print-report) {
+    display: none !important;
+  }
+
+  #print-report {
+    display: block !important;
+  }
+}

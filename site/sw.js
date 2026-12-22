@@ -9,13 +9,14 @@
 //    stored: they go to the network as without a service worker. Offline, the map draws without its background.
 
 // SHELL START: written by tools/stamp_sw.py from the files of the site; do not edit by hand.
-const VERSION = '105b6948841c';
+const VERSION = '369af2fead49';
 const SHELL = [
   'css/controls.css',
   'css/fonts.css',
   'css/layout.css',
   'css/map.css',
   'css/mobile.css',
+  'css/print.css',
   'fonts/nunito-sans-latin-400-normal.woff2',
   'fonts/nunito-sans-latin-500-normal.woff2',
   'fonts/nunito-sans-latin-600-normal.woff2',
@@ -36,6 +37,8 @@ const SHELL = [
   'js/fallback-meta.js',
   'js/features.js',
   'js/features/index.js',
+  'js/features/print-map.js',
+  'js/features/print.js',
   'js/geo.js',
   'js/header.js',
   'js/hydro-charts.js',

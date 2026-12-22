@@ -440,6 +440,13 @@ function chartConfig(data) {
   };
 }
 
+// The rail chart as it is drawn now, as a new Chart.js config, for the printed page (features/print.js draws it again
+// at print resolution); null when the chart shows no data.
+export function chartConfigNow() {
+  const data = currentChartSeries();
+  return data ? chartConfig(data) : null;
+}
+
 // "Dec 1, 2026", "Dec 2026" or "2026": the first and last period in the chart's description.
 function spanText(isoDay, x) {
   return x === 'week' ? dayText(isoDay) : periodText(isoDay, x);

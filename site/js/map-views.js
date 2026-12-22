@@ -43,7 +43,8 @@ export function isSiteView(key) {
   return viewKind(key) === 'sites';
 }
 
-function viewFile(key) {
+// The data file of a view. (Exported for the printed page, features/print.js, which draws the view from it.)
+export function viewFile(key) {
   const info = viewInfo[key] || {};
   return info.file || `views/${key}.${info.kind === 'counties' ? 'json' : 'geojson'}`;
 }

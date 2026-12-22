@@ -19,6 +19,7 @@ sandbox), map tiles are fetched through that proxy.
 import argparse
 import datetime
 import json
+import urllib.request
 import os
 import re
 import sys
@@ -618,6 +619,8 @@ def test_missing_files(c, browser, base):
     no_data = {'places.json': ('#hero', 'No Drought Monitor statistics for this week yet. See Sources.'),
                'panels.json': ('#nums', 'No numbers for this place and view yet. See Sources.'),
                'legend.json': ('#legend', 'No legend for this view.')}
+    with urllib.request.urlopen(base + 'data/meta.json') as answer:
+        streams_buttons = sum(1 for b in json.load(answer)['view_buttons'] if b['topic'] == 'Streams')
     for name in ('meta.json', 'places.json', 'panels.json', 'legend.json', 'counties.geojson'):
         errors = []
         page = new_page(browser, DESKTOP, errors)
@@ -626,7 +629,11 @@ def test_missing_files(c, browser, base):
         wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'the page to start')
         blank = [p for p in panels if not text_of(page, f'#{p}')]
         pills = page.locator('#view-pills .pill').count()
-        c.check(f'fix 2: missing {name}: no blank panel, buttons shown', not blank and pills == 1, (blank, pills))
+        # Without meta.json the page falls back to its built-in design K buttons (one Streams button); otherwise it
+        # shows every Streams button the data lists (features add more, e.g. Drought forecast and Reservoirs).
+        expected = 1 if name == 'meta.json' else streams_buttons
+        c.check(f'fix 2: missing {name}: no blank panel, buttons shown', not blank and pills == expected,
+                (blank, pills, expected))
         if name in no_data:
             selector, sentence = no_data[name]
             c.check(f'fix 2: missing {name}: {selector} shows its no-data sentence', text_of(page, selector) == sentence)

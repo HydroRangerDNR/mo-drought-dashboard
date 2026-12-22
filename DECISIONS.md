@@ -66,3 +66,17 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
   (`s09d_extensions.py`): new map views (polygons, points or county colors), rail panels, legends, Sources rows, files,
   charts (large ones in their own files, loaded only when their view opens), agency names for outage messages, and
   lines under the takeaway. The notebook-derived sections stay word for word.
+* Dec 22 2026: the Drought Monitor view gets a Compare swipe (a past week on the left of a divider, this week on the
+  right), because Zack said "swipe map yes". The past weeks are the Drought Monitor's weekly GeoJSON archive, clipped
+  with the notebook's own clip_ring and simplify (the result for this week matches views/dm.geojson exactly), and
+  only the weeks the picker offers are kept (1 and 2 years ago, the worst week of each year with 25% or more of
+  Missouri in severe drought or worse, the first map of each month; 337 weeks, 2.8 MB). The archive does not
+  change, so each week is cached for good. A run starts no new download after 8 minutes and the next runs fill in
+  the rest, because the first run needs about 3.3 GB from one university server. The current year's worst week
+  joins once the year has ended.
+* Dec 22 2026: NWS drought statements show as one line under the takeaway ("NWS St. Louis drought statement,
+  Dec 4 ›") for the counties of an office with a current statement, because Zack asked where they could go
+  "without being clunky". The list comes from Drought.gov, not the NWS text notices, because Springfield and
+  Paducah post statement PDFs without a text notice (checked Dec 22, 2026). A statement is current for 35 days
+  (NWS Instruction 10-1201: updates at least monthly, expiration at most 35 days after issue) and covers its
+  office's whole Missouri area, as every statement since Apr 2024 listed.

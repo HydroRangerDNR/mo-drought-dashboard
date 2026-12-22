@@ -16,6 +16,8 @@ place; every other key is a county FIPS code. All shapes are GeoJSON in longitud
 | `gages.geojson`, `wells.geojson` | Streamgages and wells with their pop-up lines and classes | "Streamgages" and "Wells" layers |
 | `views/<key>.geojson` | The shapes of each polygon map view, with class, label and color | "Map views" layer |
 | `hydro/<site_no>.json` | Per streamgage: a year of daily mean flow (`daily.values`, one per day from `daily.start`) with the 10th, 25th, 50th, 75th and 90th percentiles for each date (`p10`..`p90`, null when the gage has under 10 years), and `nws` (forecast point id, name and flood stages) when the gage is an NWS forecast point. Per well: a year of daily depth below land surface with the 25th-75th percentile and median of the same dates in the past 10 years, and `longterm`, the weekly mean depth for every year on file | GitHub version only (section 9c) |
+| `compare/index.json` | The past Drought Monitor weeks the Compare picker offers: `now` (this week's map date) and `groups` ("Recent", "Worst week of each drought year", "Pick a month"), each with `weeks` [{`date`, `label`, `note`, `file`}] | GitHub version only (`pipeline/features/f_compare.py`) |
+| `compare/<date>.geojson` | One past week's Drought Monitor areas near Missouri, with the same fields and colors as `views/dm.geojson` (`cls`, `label`, `color`) | GitHub version only (`pipeline/features/f_compare.py`) |
 
 The streamgages in `gages.geojson` also carry `nws_lid`, the NWS forecast point id (or null). The pop-up loads the last
 7 days of 15-minute flow and gage height from the USGS Water Data API, and the NWS forecast from the National Water

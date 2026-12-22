@@ -76,8 +76,10 @@ def office_name(office):
     return OFFICE_NAMES.get(office, office)
 
 
-def link_html(url, text):
-    return f'<a href="{esc(url)}" target="_blank" rel="noopener" style="color:{INK2}">{esc(text)}</a>'
+def link_html(url, text, keep_together=False):
+    """A link that opens in a new tab; keep_together stops a narrow rail from breaking it across two lines."""
+    nowrap = ";white-space:nowrap" if keep_together else ""
+    return f'<a href="{esc(url)}" target="_blank" rel="noopener" style="color:{INK2}{nowrap}">{esc(text)}</a>'
 
 
 def county_statement_line(office, statement):
@@ -88,7 +90,7 @@ def county_statement_line(office, statement):
 
 def statewide_statement_line(current):
     """'NWS drought statements: Memphis, Dec 11 · Paducah, Nov 20 · ...', each office linked to its statement."""
-    links = [link_html(s["link"], f"{office_name(o)}, {day_text(s['date'])}")
+    links = [link_html(s["link"], f"{office_name(o)}, {day_text(s['date'])}", keep_together=True)
              for o, s in sorted(current.items(), key=lambda item: office_name(item[0]))]
     return (f'<div style="font-size:11.5px;color:{INK2};margin-top:6px">NWS drought statements: '
             f'{" · ".join(links)}</div>')

@@ -77,6 +77,7 @@ Each module gets its own `ctx`, the same object in every hook:
 | `ctx.state.topic`, `.view`, `.county` | the page state now; `county` is a FIPS code, or `ctx.state.statewideCode` (`'29000'`) for statewide |
 | `ctx.state.statewide` | `true` when no county is selected |
 | `ctx.state.set({ topic, view, county })` | changes the page state (any of the three), as a click on a button would |
+| `ctx.state.param(name)`, `ctx.state.setParam(name, value)` | the module's own part of the page link, such as `compare=2012-08-21`: `param` reads it (on the first look, from the link the page was opened with; `null` when absent), `setParam` sets it (`null` removes it) without a history entry; it is kept through every change of topic, view and county |
 | `ctx.state.subscribe(fn)` | calls `fn(state, changed)` after every change; `changed` is `{ topic, view, county }` (true or false each) |
 | `ctx.data.load(path)` | fetches `data/<path>` as JSON, once per page visit (shared with the page); rejects when missing |
 | `ctx.data.optional(path)` | the same, but resolves to `null` when the file cannot be loaded |
@@ -92,7 +93,7 @@ Each module gets its own `ctx`, the same object in every hook:
 | `ctx.setHoverText(fn)` | supplies the map tooltip: `fn({ kind, properties })` returns `{ title, line }`, or nothing to keep the usual text; `kind` is `'county'`, `'gage'`, `'well'` or `'point'`. `ctx.setHoverText(null)` gives the tooltip back. |
 | `ctx.buildMapStyle()` | the page map's style (basemap, overlays, counties, labels, site layers) as a new object |
 | `ctx.createMap(container, options)` | a second MapLibre map in `container` with that style and the page's symbol images, at the page map's camera; resolves when ready. `options` are MapLibre map options. |
-| `ctx.exclusive.claim(stop)`, `.release()`, `.holder()` | taking over the map: `claim` first ends whoever holds it (the Drought Monitor playback, another module) and later calls the module's `stop()` when something else claims the map; `release` gives it back; `holder` names who holds it |
+| `ctx.exclusive.claim(stop)`, `.release()`, `.holder()` | taking over the map: `claim` first ends whoever holds it (the Drought Monitor playback, another module) and later calls the module's `stop()` when something else claims the map; `release` gives it back; `holder` names who holds it. Esc, once no pop-up, menu or search box is left to close, ends the takeover (calls `stop()`) |
 
 `icon` is the name of an icon in `js/icons.js` (such as `'expand'`) or the path data of a 16 x 16 outline icon
 (`'M2 8h12M8 2v12'`). `label` is the button's accessible name and tooltip.

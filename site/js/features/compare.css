@@ -1,0 +1,167 @@
+/* Compare swipe (js/features/compare.js): the past map over the left part of the page map, the divider, the date
+   labels beside it at the bottom (the county pop-up docks at the top) and the picker bar above the scale bar. */
+
+/* Over the page map, under the map buttons (3) and the tooltip (4). It takes no clicks, touches or hovers: they all
+   reach the page map underneath. */
+.compare-map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* A 2 px line down the middle of a 24 px strip, with a handle halfway down. Only the handle takes the pointer: the line
+   lets clicks through to the map and its buttons. */
+.compare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 24px;
+  margin-left: -12px;
+  pointer-events: none;
+}
+
+.compare-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 11px;
+  width: 2px;
+  background: var(--navy);
+}
+
+/* 24 x 48 px, large enough for a finger. */
+.compare-handle {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 24px;
+  height: 48px;
+  margin-top: -24px;
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+  box-sizing: border-box;
+  border: 1px solid var(--navy);
+  border-radius: 3px;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* Two short grip lines on the handle. */
+.compare-handle::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  left: 8px;
+  width: 4px;
+  border-left: 1px solid var(--navy);
+  border-right: 1px solid var(--navy);
+}
+
+/* The keyboard focus ring goes on the handle, not around the whole strip. */
+.compare-divider:focus-visible {
+  outline: none;
+}
+
+.compare-divider:focus-visible .compare-handle {
+  outline: 2px solid var(--esri-blue);
+  outline-offset: 2px;
+}
+
+.compare-divider.dragging .compare-handle {
+  background: #F3F3F3;
+}
+
+/* The date of each side, beside the divider, above the picker bar. */
+.compare-label {
+  position: absolute;
+  bottom: 116px;
+  z-index: 3;
+  padding: 2px 8px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The picker and the Close button, at the left above the row of the scale bar and the playback button; over the
+   divider when they meet. */
+.compare-bar {
+  position: absolute;
+  left: 15px;
+  bottom: 72px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 30px);
+  padding: 3px;
+  background: #FFFFFF;
+}
+
+.compare-picker {
+  min-width: 0;
+  max-width: 300px;
+  height: 28px;
+  border: 1px solid #C9C9C9;
+  background: #FFFFFF;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.compare-close {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #C9C9C9;
+  background: #FFFFFF;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.compare-close:hover {
+  background: #F3F3F3;
+}
+
+/* The Compare map button while the comparison is open. */
+.compare-button[aria-pressed="true"] {
+  background: #E3EEF7;
+  color: var(--esri-blue);
+}
+
+.compare-map[hidden],
+.compare-divider[hidden],
+.compare-label[hidden],
+.compare-bar[hidden] {
+  display: none;
+}
+
+/* Phones and narrow windows: the playback button sits at the left above the scale bar, so the bar starts right of it
+   and stops short of the zoom buttons. */
+@media (max-width: 1000px) {
+  .compare-bar {
+    left: 55px;
+    bottom: 54px;
+    max-width: calc(100% - 112px);
+  }
+
+  .compare-picker {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .compare-label {
+    bottom: 98px;
+  }
+}

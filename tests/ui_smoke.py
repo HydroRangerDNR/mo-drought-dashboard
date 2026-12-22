@@ -1270,8 +1270,20 @@ def main():
             except Exception as error:  # a step that crashes counts as a failure; the others still run
                 c.check(f'step ran without crashing ({getattr(error, "__class__").__name__})', False, str(error)[:300])
         browser.close()
-    c.check('no console errors or page errors', not errors,
-            '\n'.join(errors[:10] + ['Failed answers during the test (deliberate ones included):'] + FAILED_ANSWERS[-20:]))
+    # The browser logs "Failed to load resource" for any failed answer. Answers from the live federal services (USGS,
+    # NWS) can fail during a run (an outage upstream, seen with NWS on 2026-12-22); the page shows a sentence for that,
+    # checked above, so those are reported as a warning. Any failure from the site's own files, other than the ones
+    # the tests remove on purpose, and every other console error or page error still fails the test.
+    deliberate = ('/data/meta.json', '/data/places.json', '/data/panels.json', '/data/legend.json',
+                  '/data/counties.geojson', '/data/hydro/06910230.json')
+    own_failures = [a for a in FAILED_ANSWERS if '://127.0.0.1' in a and not a.endswith(deliberate)]
+    other_errors = [e for e in errors if 'Failed to load resource' not in e]
+    c.check('no console errors or page errors', not other_errors and not own_failures,
+            '\n'.join((other_errors + own_failures)[:10] + ['Failed answers during the test (deliberate ones included):']
+                      + FAILED_ANSWERS[-20:]))
+    if errors and not other_errors and not own_failures:
+        print('SOFT WARN  a live federal service answered with an error during the test: '
+              + '; '.join(a for a in FAILED_ANSWERS if '://127.0.0.1' not in a))
     print(f'\n{c.passed} passed, {len(c.failed)} failed')
     for name in c.failed:
         print(f'  failed: {name}')

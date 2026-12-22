@@ -59,10 +59,18 @@ def rgb(hex_color):
     return f'rgb({int(hex_color[1:3], 16)}, {int(hex_color[3:5], 16)}, {int(hex_color[5:7], 16)})'
 
 
-def shot(target, path, **options):
-    """A screenshot of the page or an element. Drawing the map with software WebGL is slow on a busy test machine, so
-    allow two minutes, with animations stopped."""
-    target.screenshot(path=path, timeout=120000, animations='disabled', **options)
+def shot(page, path, full_page=False):
+    """A screenshot of the page. Drawing the map with software WebGL is slow on a busy test machine, so allow two
+    minutes, with animations stopped."""
+    page.screenshot(path=path, timeout=120000, animations='disabled', full_page=full_page)
+
+
+def shot_rail(page, path):
+    """A screenshot of the rail's numbers panel, cut from the page. (An element screenshot waits for the element to
+    hold still over two drawn frames, which never came within 30 s on a busy machine drawing the map in software.)"""
+    js(page, 'document.getElementById("nums").scrollIntoView({ block: "nearest" }); return true;')
+    box = page.locator('#nums').bounding_box()
+    page.screenshot(path=path, timeout=120000, animations='disabled', clip=box)
 
 
 def open_at(page, hash_):
@@ -153,7 +161,7 @@ def check_county_click(c, page, size, out):
     smoke.wait_until(page, 'return document.getElementById("nums").innerText.includes("Boone County");', 10,
                      'the Boone County scorecard')
     check_rail(c, page, 'Boone County', 'Drought plan indices, Boone County', size)
-    shot(page.locator('#nums'), f'{out}/plan-{size}-boone-rail.png')
+    shot_rail(page, f'{out}/plan-{size}-boone-rail.png')
     shot(page, f'{out}/plan-{size}-boone.png', full_page=size == 'phone')
 
 
@@ -206,7 +214,7 @@ def check_deep_link(c, page, size, out):
     c.check(f'{size}: a shared link opens the view on Howell County', selected_fips(page) == HOWELL
             and 'Drought plan indices, Howell County' in text_of(page, '#nums'))
     c.check(f'{size}: the shared link opens at the statewide extent', camera(page) == home, (camera(page), home))
-    shot(page.locator('#nums'), f'{out}/plan-{size}-howell-rail.png')
+    shot_rail(page, f'{out}/plan-{size}-howell-rail.png')
 
 
 smoke_base = ''
@@ -231,7 +239,7 @@ def main():
                 lambda: open_at(page, PLAN),
                 lambda: check_map_and_legend(c, page, size, plan_file(page)),
                 lambda: check_rail(c, page, 'statewide', 'Drought plan indices across Missouri', size),
-                lambda: shot(page.locator('#nums'), f'{args.out}/plan-{size}-statewide-rail.png'),
+                lambda: shot_rail(page, f'{args.out}/plan-{size}-statewide-rail.png'),
                 lambda: shot(page, f'{args.out}/plan-{size}-statewide.png', full_page=size == 'phone'),
                 lambda: check_county_click(c, page, size, args.out),
                 lambda: check_keyboard(c, page, size),

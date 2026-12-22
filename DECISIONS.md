@@ -66,3 +66,10 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
   (`s09d_extensions.py`): new map views (polygons, points or county colors), rail panels, legends, Sources rows, files,
   charts (large ones in their own files, loaded only when their view opens), agency names for outage messages, and
   lines under the takeaway. The notebook-derived sections stay word for word.
+* Dec 22 2026: River DroughtCast (Zack: "Droughtcast yes"): the Streams view "Drought forecast" (week slider 1 to 13) and
+  a forecast card in the streamgage pop-ups use the files USGS's own River DroughtCast page reads (its map values and
+  each gage's 90% range), built by the daily job, which shows the forecast USGS issued the day before (USGS publishes
+  about noon Central). Categories are USGS's (flow below the 20th, 10th or 5th percentile for the date: moderate,
+  severe, extreme streamflow drought) in the design K browns of the soil moisture view. All 58 Missouri forecast
+  gages are shown, including highly regulated and non-perennial ones, as USGS's own map does. A forecast is shown as a
+  category, never as a percentile number, because USGS trained its model on low flows only. No accuracy note was added.

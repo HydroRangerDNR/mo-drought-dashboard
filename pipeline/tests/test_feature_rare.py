@@ -43,9 +43,10 @@ class HowRareIsThis(unittest.TestCase):
         chart_file = cls.meta.get("chart_files", {}).get(cls.meta.get("chart_view_data", {}).get(VIEW))
         cls.chart = load(chart_file) if chart_file and os.path.exists(os.path.join(DATA, chart_file)) else None
 
-    def test_button_is_last_in_the_drought_tab(self):
+    def test_button_follows_evaporative_demand(self):
+        # other features may add Drought buttons after this one (Plan indices, Condition reports)
         drought = [b["key"] for b in self.meta["view_buttons"] if b["topic"] == "Drought"]
-        self.assertEqual(drought, ["dm", "soil", "pdsi", "eddi", VIEW])
+        self.assertEqual(drought[:5], ["dm", "soil", "pdsi", "eddi", VIEW])
         self.assertEqual(self.meta["view_info"][VIEW]["kind"], "counties")
 
     def test_map_classes(self):

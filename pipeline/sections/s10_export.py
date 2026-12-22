@@ -241,8 +241,7 @@ for _key, _fc in view_geojson_by_key().items():
     WRITTEN_FILES[f"views/{_key}.geojson"] = write_json(f"views/{_key}.geojson", _fc)
 for _name, _obj in {**HYDRO_FILES, **EXTRA_FILES}.items():  # sections 9c and 9d (hydrographs, feature files)
     WRITTEN_FILES[_name] = write_json(_name, _obj)
-if RAIL_LINES:
-    WRITTEN_FILES["rail_lines.json"] = write_json("rail_lines.json", RAIL_LINES)
+WRITTEN_FILES["rail_lines.json"] = write_json("rail_lines.json", RAIL_LINES)   # always written, {} when empty
 shutil.copy(os.path.join(REPO_ROOT, "pipeline", "DATA_README.md"), os.path.join(SITE_DATA_DIR, "README.md"))
 shutil.rmtree(FINAL_DATA_DIR + ".old", ignore_errors=True)
 if os.path.isdir(FINAL_DATA_DIR):

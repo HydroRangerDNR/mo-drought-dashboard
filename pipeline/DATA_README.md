@@ -20,6 +20,8 @@ place; every other key is a county FIPS code. All shapes are GeoJSON in longitud
 | `views/res.geojson` | Reservoirs view (Streams tab): one diamond per lake, colored by its pool level compared with its normal pool, with its hover line, pop-up lines and link | GitHub version only (feature `f_reservoirs.py`) |
 | `reservoirs/<id>.json` | Per lake: 13 months of daily pool elevation (`daily.pool`, the last reading of each Central day from `daily.start`), the normal pool for each day (`daily.normal_pool`, seasonal at some lakes; empty where the lake is not `compared`), the top of the flood control pool (`flood_pool`), daily storage and the storage of the full conservation pool when the Corps reports storage, and today's numbers (`latest`) | GitHub version only (feature `f_reservoirs.py`) |
 | `reservoirs/mo_river_system.json` | The six Missouri River mainstem dams together: 13 months of daily storage (million acre-feet) and the Corps' storage zones | GitHub version only (feature `f_reservoirs.py`) |
+| `compare/index.json` | The past Drought Monitor weeks the Compare picker offers: `now` (this week's map date) and `groups` ("Recent", "Worst week of each drought year", "Pick a month"), each with `weeks` [{`date`, `label`, `note`, `file`}] | GitHub version only (`pipeline/features/f_compare.py`) |
+| `compare/<date>.geojson` | One past week's Drought Monitor areas near Missouri, with the same fields and colors as `views/dm.geojson` (`cls`, `label`, `color`) | GitHub version only (`pipeline/features/f_compare.py`) |
 
 The streamgages in `gages.geojson` also carry `nws_lid`, the NWS forecast point id (or null). The pop-up loads the last
 7 days of 15-minute flow and gage height from the USGS Water Data API, and the NWS forecast from the National Water

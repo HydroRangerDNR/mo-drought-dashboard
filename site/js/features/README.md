@@ -77,6 +77,7 @@ Each module gets its own `ctx`, the same object in every hook:
 | `ctx.state.topic`, `.view`, `.county` | the page state now; `county` is a FIPS code, or `ctx.state.statewideCode` (`'29000'`) for statewide |
 | `ctx.state.statewide` | `true` when no county is selected |
 | `ctx.state.set({ topic, view, county })` | changes the page state (any of the three), as a click on a button would |
+| `ctx.state.param(name)`, `ctx.state.setParam(name, value)` | a parameter of the module's own in the page address (`#topic=Streams&view=dcast&week=4`), kept in shared links and Back/Forward; `setParam(name, null)` removes it (do that when the module's view is hidden). No history entry is added |
 | `ctx.state.subscribe(fn)` | calls `fn(state, changed)` after every change; `changed` is `{ topic, view, county }` (true or false each) |
 | `ctx.data.load(path)` | fetches `data/<path>` as JSON, once per page visit (shared with the page); rejects when missing |
 | `ctx.data.optional(path)` | the same, but resolves to `null` when the file cannot be loaded |

@@ -62,12 +62,18 @@ def launch(playwright):
     return playwright.chromium.launch(**options)
 
 
+FAILED_ANSWERS = []   # every answer with HTTP status 400 or more, for the console-error report
+
+
 def new_page(browser, viewport, errors, **context_options):
     context = browser.new_context(ignore_https_errors=True, viewport=viewport, accept_downloads=True,
                                   **context_options)
     page = context.new_page()
     page.on('console', lambda m: errors.append(f'console {m.type}: {m.text}') if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append(f'page error: {e}'))
+    # The browser's own "Failed to load resource" line has no address, so keep the address of every failed answer
+    # (the tests' own deliberate errors included) to print beside a console error.
+    page.on('response', lambda r: FAILED_ANSWERS.append(f'HTTP {r.status} for {r.url}') if r.status >= 400 else None)
     return page
 
 
@@ -1264,7 +1270,8 @@ def main():
             except Exception as error:  # a step that crashes counts as a failure; the others still run
                 c.check(f'step ran without crashing ({getattr(error, "__class__").__name__})', False, str(error)[:300])
         browser.close()
-    c.check('no console errors or page errors', not errors, '\n'.join(errors[:10]))
+    c.check('no console errors or page errors', not errors,
+            '\n'.join(errors[:10] + ['Failed answers during the test (deliberate ones included):'] + FAILED_ANSWERS[-20:]))
     print(f'\n{c.passed} passed, {len(c.failed)} failed')
     for name in c.failed:
         print(f'  failed: {name}')

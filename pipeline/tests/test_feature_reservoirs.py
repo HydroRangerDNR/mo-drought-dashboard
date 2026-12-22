@@ -53,7 +53,7 @@ class ReservoirFiles(unittest.TestCase):
             self.assertLessEqual(POINT_KEYS, set(p), p["id"])
             self.assertEqual((p["shape"], p["size"]), ("diamond", 12))
             self.assertIn(p["color"], CLASSES, p["id"])
-            self.assertTrue(p["hover_line"].startswith(p["name"] + " · "), p["hover_line"])
+            self.assertTrue(p["hover_line"].startswith("Reservoir · "), p["hover_line"])
             self.assertTrue(p["link"].startswith("https://"), p["id"])
             self.assertTrue(p["fips"] is None or (p["fips"].startswith("29") and len(p["fips"]) == 5), p["id"])
             for line in p["lines"] + [p["hover_line"], p["kind_label"], p["link_text"]]:

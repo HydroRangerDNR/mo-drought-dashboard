@@ -477,11 +477,11 @@ def normal_line(n):
 
 
 def hover_line(n):
-    """'Table Rock Lake · 6.0 ft below normal pool', or the pool elevation for a lake that is not compared."""
-    name = n["lake"]["name"]
+    """The tooltip's line under the lake's name, as the streamgages' "Streamgage · Below normal for the date":
+    'Reservoir · 6.0 ft below normal pool', or the pool elevation for a lake that is not compared."""
     if n["compared"] or n["pool"] is None:
-        return f"{name} · {vs_normal_text(n['feet'])}"
-    return f"{name} · Pool elevation {n['pool']:.2f} ft"
+        return f"Reservoir · {vs_normal_text(n['feet'])}"
+    return f"Reservoir · Pool elevation {n['pool']:.2f} ft"
 
 
 def popup_lines(n):

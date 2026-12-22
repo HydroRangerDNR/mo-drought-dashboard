@@ -27,6 +27,8 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
+import ui_v2
+
 DESKTOP = {'width': 1400, 'height': 875}
 SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'site')
 PHONE = {'width': 390, 'height': 844}
@@ -66,6 +68,9 @@ FAILED_ANSWERS = []   # every answer with HTTP status 400 or more, for the conso
 
 
 def new_page(browser, viewport, errors, **context_options):
+    # The site's service worker (the offline app) is blocked unless a test asks for it: request routing (the fixtures)
+    # does not see requests that a service worker answers. tests/ui_v2.py checks the service worker on its own.
+    context_options.setdefault('service_workers', 'block')
     context = browser.new_context(ignore_https_errors=True, viewport=viewport, accept_downloads=True,
                                   **context_options)
     page = context.new_page()
@@ -103,6 +108,15 @@ def open_site(page, base, hash_=''):
     page.goto(base + hash_)
     wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'the page to start')
     wait_map_idle(page)
+
+
+def open_sources(page):
+    """Opens the Sources window from the header menu (the menu button opened it directly before the v2 menu)."""
+    page.click('#menu-btn')
+    item = page.locator('#header-menu [role="menuitem"]', has_text='Sources and data status')
+    if page.locator('#header-menu').count():
+        item.click()
+    page.wait_for_selector('#sources[open]')
 
 
 def current_hash(page):
@@ -420,7 +434,7 @@ def test_playback(c, page, base, out):
 
 def test_sources_and_csv(c, page, base, out):
     open_site(page, base, f'#topic=Streams&view=flow&county={BOONE}')
-    page.click('#menu-btn')
+    open_sources(page)
     dialog = page.locator('#sources')
     c.check('menu opens the Sources window', dialog.is_visible() and text_of(page, '#sources-title') == 'Sources and data status')
     c.check('Sources window lists the sources', page.locator('#sources-body table tr').count() > 5)
@@ -659,7 +673,7 @@ def test_focus(c, page, base):
     page.keyboard.press('Escape')
     c.check('fix 9: closing the pop-up gives the focus back to the search button',
             js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
-    page.click('#menu-btn')
+    open_sources(page)
     body = page.locator('#sources-body')
     c.check('fix 10: the Sources table can be reached and scrolled with the keyboard',
             body.get_attribute('tabindex') == '0' and bool(body.get_attribute('aria-label')))
@@ -718,10 +732,14 @@ def test_small_fixes(c, page, base):
     icon = page.locator('#topic-reset path').get_attribute('d')
     c.check('fix 15: reset icon is the Esri glyph (circular arrow over a base line)', icon.endswith('h10.5'), icon)
     code = ''
-    for name in os.listdir(os.path.join(SITE, 'js')):
-        with open(os.path.join(SITE, 'js', name), encoding='utf-8') as f:
-            code += f.read()
-    unused = [w for w in ('currentView', 'isPopupOpen', 'isSearchOpen', 'fromAddress', 'options.force') if w in code]
+    for folder, _, names in os.walk(os.path.join(SITE, 'js')):
+        for name in names:
+            if name.endswith('.js'):
+                with open(os.path.join(folder, name), encoding='utf-8') as f:
+                    code += f.read()
+    # (ctx.currentView() of the feature modules is a different, used name: only the old export would be unused.)
+    unused = [w for w in ('export function currentView', 'isPopupOpen', 'isSearchOpen', 'fromAddress', 'options.force')
+              if w in code]
     c.check('fix 19: unused exports and options removed', not unused, unused)
     with_maps = []
     for name in ('maplibre-gl/maplibre-gl.mjs', 'maplibre-gl/maplibre-gl-worker.mjs', 'chart.js/chart.umd.min.js'):
@@ -809,7 +827,22 @@ CARDS = '''return [...document.querySelectorAll("{} .hydro-card")].map((card) =>
            yReverse: chart ? Boolean(chart.options.scales.y.reverse) : null }}; }});'''
 
 
+def draw_all_cards(page, where='.popup'):
+    """A card draws its chart once it is scrolled into view (site/js/cards.js): scroll each card into view in turn
+    until its chart is drawn, then put every scroll position back as it was."""
+    js(page, f'''window.__scrolls = [];
+      const first = document.querySelector("{where} .hydro-card");
+      for (let el = first && first.parentElement; el; el = el.parentElement) window.__scrolls.push([el, el.scrollTop]);''')
+    count = js(page, f'return document.querySelectorAll("{where} .hydro-card").length;')
+    for i in range(count):
+        js(page, f'document.querySelectorAll("{where} .hydro-card")[{i}].scrollIntoView({{ block: "nearest" }});')
+        wait_until(page, f'''const card = document.querySelectorAll("{where} .hydro-card")[{i}];
+                             return !card || !card.querySelector(".hydro-plot.is-pending");''', 10, 'a card to draw')
+    js(page, 'window.__scrolls.forEach(([el, top]) => { el.scrollTop = top; });')
+
+
 def cards(page, where='.popup'):
+    draw_all_cards(page, where)
     return js(page, CARDS.format(where))
 
 
@@ -1194,6 +1227,7 @@ def test_smoothness_fixes(c, browser, base, out, errors):
     c.check('round 4 item 3: the map views cross-fade over 200 ms', fade and fade.get('duration') == 200, fade)
     open_site(page, base, '#topic=Streams&view=flow')
     open_site_popup(page, 'gages', HERMANN)
+    draw_all_cards(page)
     floods = js(page, '''const card = [...document.querySelectorAll(".popup .hydro-card")]
         .find((c) => c.querySelector(".hydro-title").textContent === "NWS river forecast (stage)");
       const chart = window.Chart.getChart(card.querySelector("canvas"));
@@ -1263,6 +1297,8 @@ def main():
             lambda: test_popup_docking(c, page, base, args.out),
             lambda: test_site_search(c, page, base, args.out),
             lambda: test_smoothness_fixes(c, browser, base, args.out, errors),
+            # v2 page framework (tests/ui_v2.py, with the made-up data of tests/v2_fixture.py)
+            *ui_v2.steps(sys.modules[__name__], c, browser, base, args.out, errors),
         ]
         for step in steps:
             try:
@@ -1274,8 +1310,9 @@ def main():
     # NWS) can fail during a run (an outage upstream, seen with NWS on 2026-12-22); the page shows a sentence for that,
     # checked above, so those are reported as a warning. Any failure from the site's own files, other than the ones
     # the tests remove on purpose, and every other console error or page error still fails the test.
+    # rail_lines.json is optional (the page asks for it and does without it), so its absence is not a failure either.
     deliberate = ('/data/meta.json', '/data/places.json', '/data/panels.json', '/data/legend.json',
-                  '/data/counties.geojson', '/data/hydro/06910230.json')
+                  '/data/counties.geojson', '/data/hydro/06910230.json', '/data/rail_lines.json')
     own_failures = [a for a in FAILED_ANSWERS if '://127.0.0.1' in a and not a.endswith(deliberate)]
     other_errors = [e for e in errors if 'Failed to load resource' not in e]
     c.check('no console errors or page errors', not other_errors and not own_failures,

@@ -1,5 +1,5 @@
-// The header: title, "Data refreshed" line, the Topic buttons with the current topic under the "Topic" label, the
-// reset icon (shown once the topic is not the first one, as Dashboards does) and the menu button for the Sources window.
+// The header: title, "Data refreshed" line, the Topic buttons with the current topic under the "Topic" label and the
+// reset icon (shown once the topic is not the first one, as Dashboards does). The menu button is menu.js.
 import { state, setState, defaultTopic, onStateChange } from './state.js';
 import { setupPills, renderPills } from './pills.js';
 
@@ -11,7 +11,7 @@ export function drawHeader(topics, topic) {
   document.getElementById('topic-reset').hidden = topic === topics[0];
 }
 
-export function setupHeader(meta, openSources) {
+export function setupHeader(meta) {
   document.getElementById('page-title').textContent = meta.title || 'Missouri Drought Dashboard';
   document.getElementById('subtitle').textContent = meta.subtitle || '';
   if (meta.title) {
@@ -21,7 +21,6 @@ export function setupHeader(meta, openSources) {
   const pills = document.getElementById('topic-pills');
   setupPills(pills, (topic) => setState({ topic }));
   document.getElementById('topic-reset').addEventListener('click', () => setState({ topic: defaultTopic() }));
-  document.getElementById('menu-btn').addEventListener('click', openSources);
 
   const draw = () => drawHeader(meta.topics, state.topic);
   draw();

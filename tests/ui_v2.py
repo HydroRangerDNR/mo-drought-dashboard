@@ -1,0 +1,660 @@
+"""Browser checks of the v2 page framework, run by ui_smoke.py (which passes itself in as `u` for its helpers).
+
+The new map view kinds, view charts and rail lines are checked with the made-up data of v2_fixture.py, served in
+place of (or on top of) the real files by Playwright's request routing, so these checks run before the pipeline
+writes the real files and keep running after.
+"""
+import http.server
+import json
+import os
+import sys
+import threading
+import time
+import urllib.request
+
+import v2_fixture as fx
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+import stamp_sw  # noqa: E402  (tools/ is not a package)
+
+PROBE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'v2', 'probe.js')
+
+FILL_OPACITY = 0.85 * (210 / 255)
+COLUMBIA = [-92.33, 38.95]       # the fixture's Columbia point (Boone County, a 12 pt circle)
+BULL_SHOALS = [-92.57, 36.36]    # the fixture's point in Arkansas (no county)
+
+
+def route_fixture(page):
+    """Serves the fixture: meta.json, legend.json and chart.json are the real files with the fixture added; the views
+    and rail_lines.json are the fixture's own."""
+    def patched(patch):
+        def handler(route):
+            response = route.fetch()
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(patch(response.json())))
+        return handler
+
+    def fixed(content):
+        return lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps(content))
+
+    page.route('**/data/meta.json', patched(fx.patch_meta))
+    page.route('**/data/legend.json', patched(fx.patch_legend))
+    page.route('**/data/chart.json', patched(fx.patch_chart))
+    page.route('**/data/rail_lines.json', fixed(fx.rail_lines()))
+    page.route(f'**/data/views/{fx.POINTS_KEY}.geojson', fixed(fx.points()))
+    page.route(f'**/data/views/{fx.COUNTIES_KEY}.json', fixed(fx.counties()))
+    page.route(f'**/data/{fx.LONG_CHART_FILE}', fixed(fx.long_chart()))
+
+
+def fixture_page(u, browser, errors, viewport=None, **options):
+    # Service workers are blocked here: a page's request routing does not see the requests a service worker makes.
+    page = u.new_page(browser, viewport or u.DESKTOP, errors, service_workers='block', **options)
+    route_fixture(page)
+    return page
+
+
+def route_probe(page):
+    """Serves the test feature modules in place of js/features/index.js: "probe" (every hook) and "broken" (throws as
+    it loads, which must not stop the page or the probe)."""
+    script = lambda body: (lambda route: route.fulfill(status=200, content_type='text/javascript', body=body))
+    page.route('**/js/features/index.js', script("export const FEATURE_MODULES = ['broken', 'probe'];\n"))
+    page.route('**/js/features/broken.js', script("throw new Error('deliberate: a broken feature module');\n"))
+    with open(PROBE, encoding='utf-8') as f:
+        page.route('**/js/features/probe.js', script(f.read()))
+
+
+def probe(u, page):
+    return u.js(page, 'return window.__probe ? JSON.parse(JSON.stringify(window.__probe)) : null;')
+
+
+def wait_features(u, page):
+    u.wait_until(page, 'return document.documentElement.dataset.features !== undefined;', 20, 'the feature modules')
+
+
+def layer_state(u, page, layer):
+    return u.js(page, f'''const m = window.droughtMap; const id = {json.dumps(layer)};
+      if (!m.getLayer(id)) return null;
+      const prop = m.getLayer(id).type === 'symbol' ? 'icon-opacity' : 'fill-opacity';
+      return {{ visibility: m.getLayoutProperty(id, 'visibility'), opacity: m.getPaintProperty(id, prop) }};''')
+
+
+def chart_facts(u, page):
+    return u.js(page, '''const canvas = document.getElementById('chart'); const c = Chart.getChart(canvas);
+      if (!c) return null;
+      return { type: c.config.type, label: canvas.getAttribute('aria-label'),
+               ticks: c.scales.x.ticks.map((t) => t.label), plugins: c.config.plugins.map((p) => p.id),
+               points: c.data.datasets.reduce((n, d) => n + d.data.length, 0) };''')
+
+
+def pick_view(u, page, key):
+    page.click(f'#view-pills .pill[data-key="{key}"]')
+    u.wait_map_idle(page)
+    time.sleep(0.4)
+
+
+# ---------------------------------------------------------------------------------------------- view kinds
+def test_point_view(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    time.sleep(0.5)
+    c.check('v2: a points view has its button in the sidebar',
+            page.locator(f'#view-pills .pill[data-key="{fx.POINTS_KEY}"]').count() == 1)
+    drawn = u.rendered_count(page, [f'view-{fx.POINTS_KEY}'])
+    c.check('v2: every fixture point is drawn (15)', drawn == 15, f'{drawn} drawn')
+    c.check('v2: the points view legend comes from legend.json', 'Test points (fixture)' in u.text_of(page, '#legend'))
+    page.screenshot(path=f'{out}/v2-points-view.png')
+
+    start = u.camera(page)
+    p = u.screen_point(page, COLUMBIA)
+    page.mouse.move(p['x'] + 2, p['y'] + 1)
+    time.sleep(0.4)
+    tip = u.js(page, 'const t = document.querySelector(".hover-tip"); return t && !t.hidden ? t.innerText : "";')
+    c.check('v2: hover on a point shows its name and hover_line', tip.startswith('Test point Columbia')
+            and 'Test report · circle' in tip, repr(tip))
+    page.mouse.click(p['x'] + 2, p['y'] + 1)
+    time.sleep(0.5)
+    popup = u.text_of(page, '.popup')
+    c.check('v2: a point pop-up pages with its county ("1 of 2")', '1 of 2' in popup, popup[:80])
+    c.check('v2: point pop-up has the name, the bold kind label, the lines and the link',
+            'Test point Columbia' in popup and 'Reported Dec 10, 2026' in popup and 'Second line of test text' in popup
+            and u.js(page, '''const b = document.querySelector('.popup-body b');
+                               const a = document.querySelector('.popup-body a');
+                               return !!b && b.textContent === 'Test report' && !!a
+                                 && a.href === 'https://www.usgs.gov/' && a.textContent === 'Test link to usgs.gov';'''),
+            popup[:200])
+    c.check('v2: a click on a point with a county selects that county', u.selected_fips(page) == '29019')
+    c.check('v2: the clicked point gets the cyan ring, sized to the symbol',
+            u.js(page, '''const f = window.droughtMap.queryRenderedFeatures({ layers: ['site-highlight'] });
+                          return f.length === 1 && f[0].properties.ring_radius > 9;'''))
+    page.click('.popup [aria-label="Next feature"]')
+    time.sleep(0.3)
+    c.check('v2: page 2 of a point pop-up is its county', u.text_of(page, '.popup-title') == 'Boone County')
+    page.screenshot(path=f'{out}/v2-point-popup.png')
+    c.check('v2: clicks on points never move the map', u.camera(page) == start)
+    c.check('v2: rail lines show under the takeaway for the selected place',
+            u.js(page, 'const r = document.querySelector("#take .rail-lines"); return r ? r.innerText : "";')
+            == 'Test rail line for Boone County.')
+
+    q = u.screen_point(page, BULL_SHOALS)
+    page.mouse.click(q['x'], q['y'])
+    time.sleep(0.5)
+    popup = u.text_of(page, '.popup')
+    c.check('v2: a point without a county shows alone and leaves the selection as it was',
+            popup.startswith('Test point Bull Shoals') and 'of 2' not in popup and u.selected_fips(page) == '29019',
+            popup[:80])
+    page.keyboard.press('Escape')
+
+    facts = chart_facts(u, page)
+    c.check('v2: a view with its own chart (chart_view_data) draws it: a monthly line since 1895',
+            facts and facts['type'] == 'line' and facts['label'] == 'Monthly chart: Test index, Jan 1895 to Nov 2026',
+            json.dumps(facts)[:200])
+    c.check('v2: a record since 1895 is labeled by whole decades on the date axis',
+            facts and len(facts['ticks']) >= 4 and all(t.isdigit() and int(t) % 10 == 0 for t in facts['ticks']),
+            json.dumps(facts and facts['ticks']))
+    c.check('v2: the long line is thinned to the chart width and shaded periods are drawn',
+            facts and facts['points'] < 1583 and 'periodMarks' in facts['plugins'], json.dumps(facts)[:200])
+    timing = u.js(page, '''const canvas = document.getElementById('chart'); const old = Chart.getChart(canvas);
+      const t0 = performance.now(); old.update('none'); return performance.now() - t0;''')
+    c.check('v2: the 1,583-value chart redraws in under 100 ms', timing < 100, f'{timing:.1f} ms')
+    page.context.close()
+
+
+def test_counties_view(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors)
+    asked = []
+    page.on('request', lambda request: asked.append(request.url))
+    u.open_site(page, base, '#topic=Drought&view=dm')
+    # The fixture views load in idle moments after the first map is drawn.
+    ready = False
+    end = time.time() + 45
+    while time.time() < end and not ready:
+        ready = u.js(page, f'''const m = window.droughtMap;
+          return !!m.getLayer('view-{fx.POINTS_KEY}') && !!m.getLayer('view-{fx.COUNTIES_KEY}');''')
+        time.sleep(0.3)
+    c.check('v2: points and counties views are preloaded after the first map is drawn', ready)
+    chart = chart_facts(u, page)
+    pick_view(u, page, fx.COUNTIES_KEY)
+    shown = layer_state(u, page, f'view-{fx.COUNTIES_KEY}')
+    old = layer_state(u, page, 'view-dm')
+    c.check('v2: a counties view fades in to the polygon views\' opacity and the old view fades out',
+            shown and shown['visibility'] == 'visible' and abs(shown['opacity'] - FILL_OPACITY) < 1e-6
+            and old and old['visibility'] == 'none' and old['opacity'] == 0, f'{shown} {old}')
+    fills = u.js(page, f'''const m = window.droughtMap;
+      const at = (fips) => {{
+        const f = m.querySourceFeatures('counties').find((x) => x.properties.fips === fips);
+        const p = m.project([f.properties.cx, f.properties.cy]);
+        const hit = m.queryRenderedFeatures(p, {{ layers: ['view-{fx.COUNTIES_KEY}'] }});
+        return hit.length ? hit[0].layer.paint['fill-color'] : null;
+      }};
+      const color = (c) => c ? [c.r, c.g, c.b].map((v) => Math.round(v * 255)).join(',') : null;
+      return {{ boone: color(at('29019')), nullCounty: at('29007') }};''')
+    expected = fx.CLASSES[fx.counties()['fips']['29019']][0]
+    rgb = ','.join(str(int(expected[i:i + 2], 16)) for i in (1, 3, 5))
+    c.check('v2: each county is filled with its class color, and a county with no class is not filled',
+            fills['boone'] == rgb and fills['nullCounty'] is None, f'{fills} expected Boone {rgb}')
+    c.check('v2: the counties view legend comes from legend.json',
+            'Test counties (fixture)' in u.text_of(page, '#legend'))
+    facts = chart_facts(u, page)
+    c.check('v2: the counties view chart: yearly stacked bars',
+            facts and facts['type'] == 'bar' and facts['label'].startswith('Yearly chart: Test moderate, Test high'),
+            json.dumps(facts)[:200])
+    c.check('v2: rail lines for statewide (two lines)',
+            u.js(page, 'return document.querySelectorAll("#take .rail-lines > div").length;') == 2)
+    page.screenshot(path=f'{out}/v2-counties-view.png')
+    start = u.camera(page)
+    boone = u.county_center(page, '29019')
+    u.click_lng_lat(page, boone)
+    time.sleep(0.4)
+    c.check('v2: a county click on a counties view selects it without moving the map',
+            u.selected_fips(page) == '29019' and u.camera(page) == start)
+    page.keyboard.press('Escape')
+    pick_view(u, page, 'dm')
+    back = chart_facts(u, page)
+    c.check('v2: back on a view without its own chart, the topic chart returns',
+            back and chart and back['label'] == chart['label'] and back['type'] == 'bar', json.dumps(back)[:160])
+    file_asked = any(url.endswith(fx.LONG_CHART_FILE) for url in asked)
+    # The CSV follows the chart on screen.
+    pick_view(u, page, fx.POINTS_KEY)
+    u.wait_until(page, 'const c = Chart.getChart(document.getElementById("chart"));'
+                       ' return !!c && c.config.type === "line";', 10, 'the chart from its own file')
+    c.check('v2: a chart in a file of its own (meta.chart_files) is loaded only when its view is shown',
+            not file_asked and any(url.endswith(fx.LONG_CHART_FILE) for url in asked))
+    u.open_sources(page)
+    with page.expect_download() as info:
+        page.click('#csv-link')
+    path = f'{out}/{info.value.suggested_filename}'
+    info.value.save_as(path)
+    with open(path, encoding='utf-8') as f:
+        lines = f.read().strip().splitlines()
+    c.check('v2: the CSV of a monthly view chart has a "month" column and one row per month',
+            lines[0] == 'month,Test index' and len(lines) == 1584 and 'test-points' in path, f'{lines[0]} {len(lines)}')
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+# ---------------------------------------------------------------------------------------------- pop-up cards
+def test_lazy_cards(c, u, browser, base, out, errors):
+    """A card draws its chart only once it is scrolled into view."""
+    page = u.new_page(browser, u.DESKTOP, errors, service_workers='block')
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    u.open_site_popup(page, 'gages', u.HERMANN)
+    # The observer reports what is in view on the next frames: give the first card a moment to draw.
+    u.wait_until(page, "return !!document.querySelector('.popup .hydro-card canvas');", 5, 'the first chart')
+    state = u.js(page, '''const cards = [...document.querySelectorAll('.popup .hydro-card')];
+      return cards.map((card) => [card.querySelector('.hydro-title').textContent, !!card.querySelector('canvas'),
+                                  !!card.querySelector('.hydro-plot.is-pending')]);''')
+    c.check('v2: pop-up cards in view draw at once, cards below the fold wait (lazy)',
+            state and state[0][1] and state[-1][0] == 'NWS river forecast (stage)' and not state[-1][1] and state[-1][2],
+            json.dumps(state))
+    u.scroll_to_card(page, 'NWS river forecast')
+    drawn = False
+    end = time.time() + 5
+    while time.time() < end and not drawn:
+        drawn = u.js(page, '''const card = [...document.querySelectorAll('.popup .hydro-card')].pop();
+          return !!card.querySelector('canvas') && !!Chart.getChart(card.querySelector('canvas'));''')
+        time.sleep(0.1)
+    c.check('v2: a waiting card draws its chart once scrolled into view', drawn)
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+# ---------------------------------------------------------------------------------------------- feature modules
+def test_feature_modules(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors)
+    route_probe(page)
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    wait_features(u, page)
+    seen = probe(u, page)
+    c.check('v2 modules: a module that throws while loading is skipped; the others start',
+            u.js(page, 'return document.documentElement.dataset.features;') == 'probe' and seen and seen['setup'] == 1)
+    c.check('v2 modules: setup(ctx) gets the map, state, data, popup, charts and addMapControl',
+            seen['hasMap'] and all(k in seen['ctxKeys'] for k in
+                                   ('map', 'meta', 'state', 'data', 'popup', 'charts', 'addMapControl', 'active', 'name'))
+            and seen['startState'] == {'topic': 'Streams', 'view': 'flow', 'county': '29000'}, json.dumps(seen)[:300])
+    control = page.locator('.ui-top-right button[aria-label="Probe control"]')
+    c.check('v2 modules: mapControls(ctx) adds a button to the map\'s top-right tool group', control.count() == 1)
+    control.click()
+    c.check('v2 modules: the control button calls its onClick', probe(u, page)['clicked'] == 1)
+
+    # popupCards on a streamgage: the probe's cards go under the hydrographs.
+    u.open_site_popup(page, 'gages', u.HINKSON)
+    u.wait_until(page, "return [...document.querySelectorAll('.popup .hydro-title')]"
+                       ".some((t) => t.textContent === 'Probe chart');", 10, 'the probe cards')
+    titles = [card['title'] for card in u.cards(page)]
+    c.check('v2 modules: popupCards(feature) cards follow the hydrographs in a streamgage pop-up',
+            titles[-3:] == ['Probe chart', 'Probe message', 'Probe failure'] and titles[0] == 'Streamflow, last 7 days',
+            titles)
+    found = {card['title']: card for card in u.cards(page)}
+    seen = probe(u, page)
+    c.check('v2 modules: a card chart is a Chart.js chart from ctx.charts.timeSeriesChart, made only when in view',
+            found['Probe chart']['datasets'] == ['Probe'] and seen['chartCalls'] == 1, json.dumps(found['Probe chart']))
+    c.check('v2 modules: a message card shows its sentence, a failing card says it could not be drawn',
+            'Probe sentence.' in found['Probe message']['text']
+            and 'This chart could not be drawn right now. Try again later.' in found['Probe failure']['text'])
+    c.check('v2 modules: popupCards gets { kind, view, properties, lngLat }', seen['cards'][0] == ['gage', 'flow', True],
+            json.dumps(seen['cards']))
+    page.keyboard.press('Escape')
+    u.popup_closed(page)
+
+    # A point of the module's own view: wide pop-up with the cards; onView calls with ctx.active.
+    page.click('#topic-pills .pill[data-key="Drought"]')
+    u.wait_map_idle(page)
+    pick_view(u, page, fx.POINTS_KEY)
+    p = u.screen_point(page, COLUMBIA)
+    page.mouse.click(p['x'] + 2, p['y'] + 1)
+    u.wait_until(page, "return [...document.querySelectorAll('.popup .hydro-title')]"
+                       ".some((t) => t.textContent === 'Probe chart');", 10, 'the probe cards on a point')
+    width = u.js(page, 'return document.querySelector(".popup").getBoundingClientRect().width;')
+    c.check('v2 modules: a point of the module\'s view gets the cards in a wide pop-up', width >= 300, width)
+    page.screenshot(path=f'{out}/v2-module-point-popup.png')
+    page.keyboard.press('Escape')
+    pick_view(u, page, 'dm')
+    seen = probe(u, page)
+    c.check('v2 modules: onView(viewKey, ctx) runs when the module\'s view is shown (active) and hidden (not active)',
+            seen['views'] == [[fx.POINTS_KEY, True], [fx.POINTS_KEY, False]], json.dumps(seen['views']))
+    c.check('v2 modules: ctx.state.subscribe hears every change, with the county as "county"',
+            seen['lastState']['view'] == 'dm' and seen['lastChanged']['view'] is True and 'county' in seen['lastState'],
+            json.dumps(seen.get('lastState')))
+    page.context.close()
+
+
+# ---------------------------------------------------------------------------------------------- header menu
+MENU_ITEMS = 'return [...document.querySelectorAll("#header-menu [role=menuitem]")].map((i) => i.textContent);'
+FOCUSED = 'const el = document.activeElement; return el ? (el.textContent.trim() || el.id) : "";'
+
+
+def menu_open(u, page):
+    return u.js(page, 'return !document.getElementById("header-menu").hidden;')
+
+
+def test_header_menu(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors, permissions=['clipboard-read', 'clipboard-write'])
+    route_probe(page)
+    u.open_site(page, base, f'#topic=Drought&view=dm&county={u.BOONE}')
+    wait_features(u, page)
+    page.click('#menu-btn')
+    items = u.js(page, MENU_ITEMS)
+    c.check('v2 menu: the menu button opens the menu (aria-expanded) with Sources, Copy link and module items',
+            menu_open(u, page) and page.get_attribute('#menu-btn', 'aria-expanded') == 'true'
+            and items == ['Sources and data status', 'Copy link to this view', 'Probe item'], items)
+    c.check('v2 menu: "Install app" is not listed while the browser offers no install', 'Install app' not in items)
+    page.screenshot(path=f'{out}/v2-menu.png')
+    c.check('v2 menu: the focus goes to the first item', u.js(page, FOCUSED) == 'Sources and data status')
+    keys = []
+    for key in ('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'End', 'Home'):
+        page.keyboard.press(key)
+        keys.append(u.js(page, FOCUSED))
+    c.check('v2 menu: Up and Down Arrow move and wrap, Home and End jump',
+            keys == ['Copy link to this view', 'Probe item', 'Sources and data status', 'Probe item', 'Probe item',
+                     'Sources and data status'], keys)
+    page.keyboard.press('Escape')
+    c.check('v2 menu: Esc closes only the menu, gives the focus back to the button and keeps the county',
+            not menu_open(u, page) and u.js(page, FOCUSED) == 'menu-btn' and u.selected_fips(page) == u.BOONE)
+    page.keyboard.press('Enter')
+    c.check('v2 menu: Enter on the button opens the menu on its first item',
+            menu_open(u, page) and u.js(page, FOCUSED) == 'Sources and data status')
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('Enter')
+    toast = page.locator('#menu-toast')
+    toast.wait_for(state='visible', timeout=3000)
+    copied = u.js(page, 'return navigator.clipboard.readText();')
+    c.check('v2 menu: "Copy link to this view" copies the address of the view and says "Link copied"',
+            toast.inner_text() == 'Link copied' and copied == u.js(page, 'return location.href;')
+            and f'county={u.BOONE}' in copied and 'view=dm' in copied, copied)
+    page.screenshot(path=f'{out}/v2-menu-link-copied.png')
+    c.check('v2 menu: the menu closes after an item is chosen', not menu_open(u, page))
+    page.click('#menu-btn')
+    page.locator('#header-menu [role=menuitem]', has_text='Probe item').click()
+    page.wait_for_selector('.popup.is-open')
+    popup = u.text_of(page, '.popup')
+    c.check('v2 menu: a module\'s menu item runs (it opens a pop-up page through ctx.popup.open)',
+            'Probe page' in popup and 'Probe content' in popup and 'Probe card text.' in popup, popup[:120])
+    page.keyboard.press('Escape')
+    u.popup_closed(page)
+    page.click('#menu-btn')
+    page.mouse.click(700, 500)
+    c.check('v2 menu: a click elsewhere closes the menu', not menu_open(u, page))
+    page.click('#menu-btn')
+    page.keyboard.press('Tab')
+    c.check('v2 menu: Tab closes the menu', not menu_open(u, page))
+    # The browser's install offer (Chrome fires beforeinstallprompt once the site can be installed), imitated here.
+    u.js(page, '''const offer = new Event('beforeinstallprompt', { cancelable: true });
+      offer.prompt = () => { window.__installPrompted = true; return Promise.resolve(); };
+      window.dispatchEvent(offer); return true;''')
+    page.click('#menu-btn')
+    listed = 'Install app' in u.js(page, MENU_ITEMS)
+    page.locator('#header-menu [role=menuitem]', has_text='Install app').click()
+    page.click('#menu-btn')
+    gone = 'Install app' not in u.js(page, MENU_ITEMS)
+    page.keyboard.press('Escape')
+    c.check('v2 menu: "Install app" shows when the browser offers it, opens the browser\'s install prompt, then goes',
+            listed and u.js(page, 'return window.__installPrompted === true;') and gone)
+    page.context.close()
+
+
+# ---------------------------------------------------------------------------------------------- installable app
+class SiteProxy:
+    """A small local server in front of the site under test, so the test can play a new deployment: once `changed`
+    is set, sw.js comes back one comment longer, as a new version of the site would. (A page's request routing cannot
+    reach the browser's own update check of the service worker.) Its address is http://127.0.0.1:<port>/, which
+    browsers treat as secure, so the service worker runs there."""
+
+    def __init__(self, base):
+        self.base = base
+        self.changed = False
+        proxy = self
+        # The site under test may be on this computer; never send those requests through the sandbox proxy.
+        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = local if '127.0.0.1' in base or 'localhost' in base else urllib.request.build_opener()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_HEAD(self):  # noqa: N802 (the page checks the connection with HEAD requests)
+                self.do_GET(head=True)
+
+            def do_GET(self, head=False):  # noqa: N802 (the name http.server calls)
+                path = self.path.split('?')[0].lstrip('/')
+                try:
+                    with opener.open(urllib.request.Request(proxy.base + path, method='HEAD' if head else 'GET'),
+                                     timeout=30) as answer:
+                        status, body = answer.status, answer.read()
+                        kind = answer.headers.get('Content-Type', 'application/octet-stream')
+                except urllib.error.HTTPError as error:
+                    status, body, kind = error.code, b'', 'text/plain'
+                if path == 'sw.js' and proxy.changed:
+                    body += b'\n// a new version of the site (test)\n'
+                self.send_response(status)
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-cache')
+                self.end_headers()
+                if not head:
+                    self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.url = f'http://127.0.0.1:{self.server.server_address[1]}/'
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+
+
+def wait_ready(u, page):
+    u.wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'the page to start')
+
+
+def test_installable_app(c, u, browser, base, out, errors):
+    proxy = SiteProxy(base)
+    site = proxy.url
+    page = u.new_page(browser, u.DESKTOP, errors, service_workers='allow')
+    try:
+        u.open_site(page, site)
+        u.wait_until(page, 'return !!navigator.serviceWorker.controller;', 30, 'the service worker')
+        cdp = page.context.new_cdp_session(page)
+        manifest = cdp.send('Page.getAppManifest')
+        installable = cdp.send('Page.getInstallabilityErrors')
+        data = json.loads(manifest.get('data') or '{}')
+        c.check('v2 app: the browser reads the manifest without errors and finds no reason it cannot be installed',
+                manifest.get('errors') == [] and installable.get('installabilityErrors') == [],
+                json.dumps([manifest.get('errors'), installable])[:300])
+        sizes = {(i.get('sizes'), i.get('purpose')) for i in data.get('icons', [])}
+        c.check('v2 app: manifest: name, short name, start_url and scope "./", standalone, navy theme, 192/512/maskable',
+                data.get('name') == 'Missouri Drought Dashboard' and data.get('short_name') == 'MO Drought'
+                and data.get('start_url') == './' and data.get('scope') == './' and data.get('display') == 'standalone'
+                and data.get('theme_color') == '#1E3A62'
+                and {('192x192', 'any'), ('512x512', 'any'), ('512x512', 'maskable')} <= sizes, json.dumps(data)[:300])
+        icons = u.js(page, '''return Promise.all(['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
+            'icons/apple-touch-icon.png'].map(async (src) => { const img = new Image(); img.src = src; await img.decode();
+            return img.naturalWidth; }));''')
+        c.check('v2 app: the icons load at their sizes (192, 512, 512 maskable, 180 apple-touch-icon)',
+                icons == [192, 512, 512, 180], icons)
+        served = u.js(page, 'return fetch("sw.js").then((r) => r.text());')
+        if os.path.isdir(u.SITE):
+            c.check('v2 app: sw.js lists the current app shell and its version (python3 tools/stamp_sw.py)',
+                    stamp_sw.block(os.path.normpath(u.SITE)) in served)
+        version = served.split("const VERSION = '")[1].split("'")[0]
+        stored = u.js(page, '''return caches.keys().then(async (names) => {
+            const data = names.includes('data') ? (await (await caches.open('data')).keys()).map((r) => r.url) : [];
+            return { names, data: data.map((url) => url.split('/data/')[1]) }; });''')
+        c.check('v2 app: the app shell is stored under its version, and the start data and map views are stored',
+                f'shell-{version}' in stored['names'] and all(f in stored['data'] for f in
+                                                           ('meta.json', 'counties.geojson', 'outline.geojson',
+                                                            'gages.geojson', 'views/dm.geojson')),
+                json.dumps(stored)[:300])
+        # A streamgage record opened while online is kept for offline use.
+        u.js(page, f'return fetch("data/hydro/{u.HINKSON}.json").then((r) => r.ok);')
+
+        # A new version of the site: the open page offers to reload.
+        proxy.changed = True
+        u.js(page, 'window.__oldPage = true; navigator.serviceWorker.getRegistration().then((r) => r.update()); return 1;')
+        u.wait_until(page, 'return !document.getElementById("update-prompt").hidden;', 30, 'the update prompt')
+        c.check('v2 app: after a new deployment the page shows "Updated. Reload"',
+                u.text_of(page, '#update-prompt').replace('\n', ' ') == 'Updated. Reload')
+        page.screenshot(path=f'{out}/v2-update-prompt.png')
+        page.click('#update-reload')
+        end = time.time() + 30
+        reloaded = False
+        while time.time() < end and not reloaded:
+            try:
+                reloaded = u.js(page, 'return !window.__oldPage && document.documentElement.dataset.ready === "true";')
+            except Exception:  # the page is reloading right now
+                pass
+            time.sleep(0.2)
+        c.check('v2 app: "Reload" switches to the new version and reloads the page',
+                reloaded and u.js(page, 'return document.getElementById("update-prompt").hidden;'))
+        u.wait_map_idle(page)
+
+        # Offline: the page opens from storage, with the notice, the map and its colors (no background tiles).
+        page.context.set_offline(True)
+        page.reload()
+        wait_ready(u, page)
+        u.wait_until(page, 'return window.droughtMap && window.droughtMap.loaded();', 30, 'the map')
+        time.sleep(1.5)
+        meta = u.js(page, 'return fetch("data/meta.json").then((r) => r.json());')
+        when = meta['subtitle'].replace('Data refreshed', '').strip()
+        notice = u.js(page, 'const b = document.getElementById("offline-banner"); return b.hidden ? "" : b.textContent;')
+        c.check('v2 app: offline, the page opens with "You\'re offline. Showing data from <date>."',
+                notice == f"You're offline. Showing data from {when}.", notice)
+        drawn = {name: u.rendered_count(page, [name]) for name in ('counties-fill', 'outline', 'view-dm')}
+        c.check('v2 app: offline, the map draws the counties, the state outline and the view colors',
+                drawn['counties-fill'] > 100 and drawn['outline'] > 0 and drawn['view-dm'] > 0, drawn)
+        c.check('v2 app: offline, the panels have their text', 'Missouri' in u.text_of(page, '#hero'))
+        page.screenshot(path=f'{out}/v2-offline.png')
+        page.click('#topic-pills .pill[data-key="Streams"]')
+        u.wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+        u.wait_map_idle(page)
+        u.open_site_popup(page, 'gages', u.HINKSON)
+        found = u.cards(page)
+        live = [card for card in found if card['title'].endswith('last 7 days')]
+        daily = next((card for card in found if card['title'].startswith('Daily streamflow')), None)
+        c.check('v2 app: offline, the streamgages draw and the live cards say "Needs a connection."',
+                live and all('Needs a connection.' in card['text'] for card in live), [x['text'][:80] for x in live])
+        c.check('v2 app: offline, a record opened before draws from storage',
+                daily is not None and daily['datasets'] and daily['datasets'][0] == 'Daily flow', daily)
+        page.screenshot(path=f'{out}/v2-offline-gage-popup.png')
+        page.keyboard.press('Escape')
+        page.context.set_offline(False)
+        # (The page checks the network again every 10 seconds while it is failing.)
+        u.wait_until(page, 'return document.getElementById("offline-banner").hidden;', 25, 'the notice to go')
+        c.check('v2 app: back online, the notice goes away', True)
+    finally:
+        page.context.close()
+        proxy.close()
+
+
+# ---------------------------------------------------------------------------------------------- framework additions
+def test_stacked_points(c, u, browser, base, out, errors):
+    """Points stacked on one spot all page in the pop-up, newest first, then the county."""
+    page = fixture_page(u, browser, errors)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    start = u.camera(page)
+    p = u.screen_point(page, fx.HARTSBURG)
+    page.mouse.click(p['x'], p['y'])
+    time.sleep(0.5)
+    count = u.text_of(page, '.popup-count')
+    titles = []
+    for _ in range(4):
+        titles.append(u.text_of(page, '.popup-title'))
+        page.click('.popup [aria-label="Next feature"]')
+        time.sleep(0.15)
+    c.check('v2: stacked points: a click pages through every point at the spot, newest first, then the county',
+            count == '1 of 4' and titles == ['Test station Hartsburg, week 3', 'Test station Hartsburg, week 2',
+                                             'Test station Hartsburg, week 1', 'Boone County'], [count, titles])
+    c.check('v2: stacked points: the map does not move', u.camera(page) == start)
+    page.screenshot(path=f'{out}/v2-stacked-points.png')
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+def test_module_context(c, u, browser, base, out, errors):
+    """The parts of ctx that the feature agents asked for."""
+    page = fixture_page(u, browser, errors)
+    route_probe(page)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    wait_features(u, page)
+    c.check('v2 ctx: loadJSON(path) and currentView()',
+            u.js(page, '''const ctx = window.__probeCtx;
+              return ctx.loadJSON('meta.json').then((m) => !!m.view_buttons && ctx.currentView() === 'fx_points');'''))
+    u.js(page, "window.__probeCtx.setPointColors('fx_points', { 'fx-1': '#00AA00' }); return 1;")
+    time.sleep(0.5)
+    recolored = u.js(page, '''const f = window.droughtMap.queryRenderedFeatures({ layers: ['view-fx_points'] })
+      .find((x) => x.properties.id === 'fx-1'); return f ? [f.properties.color, f.properties.symbol_image] : null;''')
+    c.check('v2 ctx: setPointColors recolors a point in place',
+            recolored == ['#00AA00', 'pt:circle:#00AA00:12'], recolored)
+    u.js(page, '''window.__probeCtx.setHoverText(({ kind, properties }) =>
+      (kind === 'county' ? { title: `Only ${properties.county_name}`, line: '' } : null)); return 1;''')
+    boone = u.screen_point(page, u.county_center(page, u.BOONE))
+    page.mouse.move(boone['x'] - 25, boone['y'] + 25)
+    time.sleep(0.3)
+    tip = u.js(page, 'const t = document.querySelector(".hover-tip"); return t.hidden ? "" : t.innerText.trim();')
+    u.js(page, 'window.__probeCtx.setHoverText(null); return 1;')
+    page.mouse.move(boone['x'] - 26, boone['y'] + 26)
+    time.sleep(0.3)
+    back = u.js(page, 'const t = document.querySelector(".hover-tip"); return t.hidden ? "" : t.innerText.trim();')
+    name = back.split('\n')[0]
+    c.check('v2 ctx: setHoverText owns the tooltip text, and null gives it back',
+            name.endswith('County') and tip == f'Only {name}' and back != tip, [tip, back])
+    second = u.js(page, '''const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:200px;';
+      document.body.append(box);
+      return window.__probeCtx.createMap(box).then((m) => {
+        const same = JSON.stringify(m.getStyle().layers.map((l) => l.id))
+          === JSON.stringify(window.__probeCtx.buildMapStyle().layers.map((l) => l.id));
+        const images = m.hasImage('label:29019');
+        m.remove(); box.remove();
+        return same && images;
+      });''')
+    c.check('v2 ctx: buildMapStyle() and createMap() make a second map with the page map\'s layers and labels', second)
+    # Taking over the map: the playback and a module end each other.
+    pick_view(u, page, 'dm')
+    page.click('.playback button[aria-label^="Play"]')
+    time.sleep(0.3)
+    held = u.js(page, 'return window.__probeCtx.exclusive.holder();')
+    u.js(page, 'window.__probeCtx.exclusive.claim(() => { window.__probeStopped = (window.__probeStopped || 0) + 1; });'
+               ' return 1;')
+    stopped = u.js(page, 'return !document.querySelector(".playback").classList.contains("playing");')
+    now = u.js(page, 'return window.__probeCtx.exclusive.holder();')
+    page.click('.playback button[aria-label^="Play"]')
+    time.sleep(0.3)
+    c.check('v2 ctx: exclusive map mode: a module\'s claim stops the playback, and playing again stops the module',
+            held == 'playback' and stopped and now == 'probe'
+            and u.js(page, 'return window.__probeStopped === 1'
+                           ' && window.__probeCtx.exclusive.holder() === "playback";'),
+            [held, stopped, now])
+    page.keyboard.press('Escape')
+    page.context.close()
+
+
+def test_diamond(c, u, browser, base, out, errors):
+    """Point shape "diamond" draws as a diamond with the navy outline (as reservoir points will): read from the symbol
+    image the map draws (the fixture's Springfield point, a 12 pt diamond in #FCD37F)."""
+    page = fixture_page(u, browser, errors)
+    u.open_site(page, base, f'#topic=Drought&view={fx.POINTS_KEY}')
+    found = u.js(page, '''const image = window.droughtMap.getImage('pt:diamond:#FCD37F:12');
+      if (!image) return null;
+      const d = image.data; const w = d.width; const h = d.height;
+      const px = (x, y) => Array.from(d.data.slice((y * w + x) * 4, (y * w + x) * 4 + 4));
+      const top = [...Array(Math.floor(h / 2)).keys()].map((y) => px(Math.floor(w / 2), y)).find((p) => p[3] > 200);
+      return { w, h, corner: px(1, 1), center: px(Math.floor(w / 2), Math.floor(h / 2)), top };''')
+    navy = lambda p: p and p[2] > p[0] + 20 and p[0] < 90  # noqa: E731
+    c.check('v2: a "diamond" point is a diamond: empty corners, filled center, navy outline at the tip',
+            found and found['corner'][3] == 0 and found['center'][:3] == [252, 211, 127] and found['center'][3] == 255
+            and navy(found['top']), json.dumps(found))
+    page.context.close()
+
+
+def steps(u, c, browser, base, out, errors):
+    return [
+        lambda: test_point_view(c, u, browser, base, out, errors),
+        lambda: test_counties_view(c, u, browser, base, out, errors),
+        lambda: test_lazy_cards(c, u, browser, base, out, errors),
+        lambda: test_feature_modules(c, u, browser, base, out, errors),
+        lambda: test_header_menu(c, u, browser, base, out, errors),
+        lambda: test_stacked_points(c, u, browser, base, out, errors),
+        lambda: test_module_context(c, u, browser, base, out, errors),
+        lambda: test_diamond(c, u, browser, base, out, errors),
+        lambda: test_installable_app(c, u, browser, base, out, errors),
+    ]

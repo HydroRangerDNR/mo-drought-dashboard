@@ -69,8 +69,6 @@ function siteHoverLayer(baseLayer) {
   };
 }
 
-export const SITE_LAYERS = ['gages', 'wells-level', 'wells-trend'];
-
 function mapStyle(counties, outline) {
   const noSelection = ['==', ['get', 'fips'], ''];
   const siteLayers = [
@@ -157,7 +155,8 @@ function mapStyle(counties, outline) {
         type: 'circle',
         source: 'site-highlight',
         paint: {
-          'circle-radius': 9,
+          // 9 px around a streamgage; map-select.js sets a larger ring for a larger symbol of a points view.
+          'circle-radius': ['coalesce', ['get', 'ring_radius'], 9],
           'circle-color': 'rgba(0, 255, 255, 0.25)',
           'circle-stroke-color': '#00FFFF',
           'circle-stroke-width': 2,
@@ -195,8 +194,59 @@ function homeCamera(map, bbox) {
   return { center: fit.center, zoom: fit.zoom + Math.log2(OPENING_FILL) };
 }
 
+// The page's data the map is built from, kept for a second map (buildMapStyle, createSecondMap).
+let built = null; // { meta, counties, outline }
+
+// The style of the page's map (basemap, overlays, counties, labels, site layers, selection), as a new object each time,
+// for a second map such as a side-by-side comparison (feature modules: ctx.buildMapStyle). Map views are not in it:
+// map-views.js adds them to the page's map as they are shown.
+export function buildMapStyle() {
+  return mapStyle(built.counties, built.outline);
+}
+
+// A second map with the page map's style and symbol images, at the page map's camera unless options say otherwise.
+// options: any MapLibre map options (container is the element to draw in). Resolves when its style is ready.
+export function createSecondMap(container, page, options = {}) {
+  const map = new MapLibreMap({
+    container,
+    style: buildMapStyle(),
+    center: page.getCenter(),
+    zoom: page.getZoom(),
+    minZoom: 3,
+    maxZoom: 14,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    attributionControl: false,
+    fadeDuration: 150,
+    renderWorldCopies: false,
+    ...options,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  quietTileErrors(map);
+  return new Promise((resolve) => {
+    map.once('style.load', () => {
+      addSiteImages(map, built.meta);
+      addLabelImages(map, built.counties);
+      resolve(map);
+    });
+  });
+}
+
+// A missing basemap or overlay tile (for example where the rivers overlay has nothing to draw, or offline) is not a
+// page error; anything else is reported in the browser console.
+function quietTileErrors(map) {
+  map.on('error', (event) => {
+    if (!(event.sourceId && TILES[event.sourceId])) {
+      console.error(event.error || event);
+    }
+  });
+}
+
 // Builds the map and resolves when its style and symbol images are ready.
 export function createMap(container, meta, counties, outline) {
+  built = { meta, counties, outline };
   const map = new MapLibreMap({
     container,
     style: mapStyle(counties, outline),
@@ -213,13 +263,7 @@ export function createMap(container, meta, counties, outline) {
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
-  // A missing basemap or overlay tile (for example where the rivers overlay has nothing to draw) is not a page error;
-  // anything else is reported in the browser console.
-  map.on('error', (event) => {
-    if (!(event.sourceId && TILES[event.sourceId])) {
-      console.error(event.error || event);
-    }
-  });
+  quietTileErrors(map);
   map.jumpTo(homeCamera(map, meta.bbox));
   return new Promise((resolve) => {
     map.once('style.load', () => {

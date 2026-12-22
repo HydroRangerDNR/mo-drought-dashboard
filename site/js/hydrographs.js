@@ -1,103 +1,21 @@
 // The hydrographs under a streamgage's or well's pop-up text, all stacked and visible (the pop-up scrolls when they
-// are taller than the map). Each chart sits in a card with a title, a line with units and dates, a one-line key when
-// there is more than one series, and a gray placeholder while its data loads. A source that fails or has no data puts
-// a plain sentence in its card instead: never an empty box, never "NaN". "Expand" shows the same charts larger in a
-// window.
+// are taller than the map). Each chart sits in a card (cards.js) with a title, a line with units and dates, a one-line
+// key when there is more than one series, and a gray placeholder while its data loads; each chart is drawn when its
+// card is scrolled into view. A source that fails or has no data puts a plain sentence in its card instead: never an
+// empty box, never "NaN". "Expand" shows the same charts larger in a window.
 //   Streamgage: streamflow and gage height of the last 7 days (live from USGS), daily streamflow of the last 12 months
 //   compared with normal (data/hydro/<site_no>.json), and the National Weather Service river forecast when the gage has
 //   one (nws_lid).
 //   Well: daily water level of the last 12 months compared with normal, and the weekly level of the whole long-term
 //   record (about 10 years).
-import { loadLive, loadDaily, loadForecast, HydroError } from './hydro-data.js';
+import { loadLive, loadDaily, loadForecast } from './hydro-data.js';
+import { Card, CardGroup, element, failText } from './cards.js';
 import {
   liveChart, dailyFlowChart, wellDailyChart, wellLongtermChart, forecastChart, COLORS, FLOOD_NAMES, valueText,
 } from './hydro-charts.js';
 import { momentText, dayText, calendarText, monthYearText, dayOf } from './time.js';
 import { iconButton } from './icons.js';
 import { trapTab } from './dialogs.js';
-
-const UNKNOWN_FAILURE = 'This chart could not be drawn right now. Try again later.';
-
-// ------------------------------------------------------------------ one card
-function element(tag, className, text) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
-// A key entry: a short line, dashed line or shaded box in the series' color, then its name.
-function keyItem({ mark, color, text }) {
-  const item = element('span', 'hydro-key-item');
-  const sample = element('span', `hydro-key-${mark}`);
-  sample.style.setProperty('--key-color', color);
-  item.append(sample, text);
-  return item;
-}
-
-class Card {
-  constructor(parent, title, charts) {
-    this.charts = charts;
-    this.el = element('section', 'hydro-card');
-    this.title = element('h3', 'hydro-title', title);
-    this.sub = element('p', 'hydro-sub');
-    this.key = element('p', 'hydro-key');
-    this.plot = element('div', 'hydro-plot is-loading');
-    this.plot.setAttribute('aria-busy', 'true');
-    this.sub.hidden = true;
-    this.key.hidden = true;
-    this.el.append(this.title, this.sub, this.key, this.plot);
-    parent.append(this.el);
-  }
-
-  setTitle(text) {
-    this.title.textContent = text;
-  }
-
-  setSub(text) {
-    this.sub.textContent = text;
-    this.sub.hidden = !text;
-  }
-
-  setKey(items) {
-    this.key.replaceChildren(...items.map(keyItem));
-    this.key.hidden = items.length < 2;
-  }
-
-  note(text) {
-    this.el.append(element('p', 'hydro-note', text));
-  }
-
-  chart(config, label) {
-    const canvas = element('canvas');
-    canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', label);
-    this.plot.classList.remove('is-loading');
-    this.plot.removeAttribute('aria-busy');
-    this.plot.replaceChildren(canvas);
-    this.charts.push(new window.Chart(canvas, config));
-  }
-
-  message(text) {
-    this.plot.classList.remove('is-loading');
-    this.plot.removeAttribute('aria-busy');
-    this.plot.classList.add('is-message');
-    this.plot.replaceChildren(element('p', 'hydro-msg', text));
-  }
-
-  // A card that only says something (for example, that gage height is not measured here): title and sentence.
-  sentence(text) {
-    this.plot.remove();
-    this.sub.remove();
-    this.key.remove();
-    this.el.classList.add('is-sentence');
-    this.el.append(element('p', 'hydro-msg', text));
-  }
-}
-
-function failText(error) {
-  return error instanceof HydroError ? error.message : UNKNOWN_FAILURE;
-}
 
 // ------------------------------------------------------------------ streamgage
 function interval(points) {
@@ -115,9 +33,9 @@ function showLive(card, points, what, unitWords, unitTitle) {
     `${what}, last 7 days. Latest ${valueText(last[1])} ${unitWords} on ${momentText(last[0])}.`);
 }
 
-function gageLive(box, props, charts, alive) {
-  const flowCard = new Card(box, 'Streamflow, last 7 days', charts);
-  const stageCard = new Card(box, 'Gage height, last 7 days', charts);
+function gageLive(box, props, cards, alive) {
+  const flowCard = new Card(box, 'Streamflow, last 7 days', cards);
+  const stageCard = new Card(box, 'Gage height, last 7 days', cards);
   loadLive(props.site_no).then(({ flow, stage }) => {
     if (!alive()) return;
     if (!flow.length && !stage.length) {
@@ -152,8 +70,8 @@ const NORMAL_KEY = [
   { mark: 'dash', color: COLORS.median, text: 'Median for the date' },
 ];
 
-function gageDaily(box, props, charts, alive) {
-  const card = new Card(box, 'Daily streamflow, last 12 months, compared with normal for each date', charts);
+function gageDaily(box, props, cards, alive) {
+  const card = new Card(box, 'Daily streamflow, last 12 months, compared with normal for each date', cards);
   loadDaily(props.site_no).then((record) => {
     if (!alive()) return;
     const made = record.daily ? dailyFlowChart(record.daily) : null;
@@ -185,8 +103,8 @@ function recentStages(stages) {
   return { observed, forecast: current ? stages.forecast : [], current };
 }
 
-function gageForecast(box, props, charts, alive) {
-  const card = new Card(box, 'NWS river forecast (stage)', charts);
+function gageForecast(box, props, cards, alive) {
+  const card = new Card(box, 'NWS river forecast (stage)', cards);
   Promise.allSettled([loadForecast(props.nws_lid), loadDaily(props.site_no)]).then(([answer, record]) => {
     if (!alive()) return;
     if (answer.status === 'rejected') {
@@ -222,10 +140,10 @@ function gageForecast(box, props, charts, alive) {
 }
 
 // ------------------------------------------------------------------ well
-function wellCharts(box, props, charts, alive) {
-  const dailyCard = new Card(box, 'Water level, last 12 months, compared with normal for each date', charts);
+function wellCharts(box, props, cards, alive) {
+  const dailyCard = new Card(box, 'Water level, last 12 months, compared with normal for each date', cards);
   // Titled from the record once it arrives ("Water level since Nov 2015, weekly").
-  const longCard = new Card(box, 'Water level, weekly', charts);
+  const longCard = new Card(box, 'Water level, weekly', cards);
   loadDaily(props.site_no).then((record) => {
     if (!alive()) return;
     const daily = record.daily ? wellDailyChart(record.daily) : null;
@@ -260,9 +178,8 @@ function wellCharts(box, props, charts, alive) {
 // kind: 'gage' or 'well'. options.large: the bigger charts of the Expand window (no Expand button there).
 export function mountHydrographs(parent, props, kind, options = {}) {
   const box = element('div', options.large ? 'hydro hydro-large' : 'hydro');
-  const charts = [];
-  let mounted = true;
-  const alive = () => mounted;
+  const cards = new CardGroup();
+  const alive = () => cards.alive;
   if (!options.large) {
     const expand = iconButton('expand', 'Expand the charts', 'hydro-expand');
     expand.append('Expand');
@@ -271,18 +188,15 @@ export function mountHydrographs(parent, props, kind, options = {}) {
   }
   parent.append(box);
   if (kind === 'gage') {
-    gageLive(box, props, charts, alive);
-    gageDaily(box, props, charts, alive);
+    gageLive(box, props, cards, alive);
+    gageDaily(box, props, cards, alive);
     if (props.nws_lid) {
-      gageForecast(box, props, charts, alive);
+      gageForecast(box, props, cards, alive);
     }
   } else {
-    wellCharts(box, props, charts, alive);
+    wellCharts(box, props, cards, alive);
   }
-  return () => {
-    mounted = false;
-    charts.forEach((chart) => chart.destroy());
-  };
+  return () => cards.destroy();
 }
 
 // ------------------------------------------------------------------ the Expand window

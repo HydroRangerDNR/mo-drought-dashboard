@@ -1,16 +1,23 @@
 // County selection on the map, as in the dashboard: a click on a county selects it (cyan outline and light cyan fill)
 // and shows its pop-up; the right rail follows. A click on a streamgage or well shows the site's pop-up first (with its
-// hydrographs) and the county's second, and selects the county. A click outside Missouri, the Clear selection button,
-// or a second click on the selected county returns to statewide.
+// hydrographs) and the county's second, and selects the county. A click on a point of a "points" map view does the
+// same when the point names its county (fips), and otherwise shows the point alone; points stacked on one spot are
+// all in the pop-up, newest first, before the county. A click outside Missouri, the
+// Clear selection button, or a second click on the selected county returns to statewide.
 // The map never moves on these clicks: it stays where the user left it. The pop-up docks in the top corner away from
 // the click, a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything
 // outside the selected county. Only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons,
 // the Zoom to selection button, and a gentle pan after a search or "Use my location" when the place is not on screen.
 import { state, setState, isStatewide, onStateChange } from './state.js';
-import { openPopup, closePopup, popupFips, siteContent, countyContent } from './popup.js';
-import { sitesAt } from './map-hover.js';
+import {
+  openPopup, closePopup, popupFips, siteContent, countyContent, pointContent,
+} from './popup.js';
+import { pointsAt, pickedKind } from './map-hover.js';
+import { pointFeature } from './map-views.js';
 import { mountHydrographs } from './hydrographs.js';
 import { maskAround, boundsOf, EMPTY } from './geo.js';
+import { isMissing } from './text.js';
+import { CardGroup, addSpecCards } from './cards.js';
 
 const MASK_OPACITY = 0.2;
 
@@ -19,6 +26,8 @@ let meta = null;
 let countyByFips = new Map();
 let reducedMotion = false;
 let maskTimer = null;
+// Cards that feature modules add under a site's or point's pop-up text (features.js); none until setupSelection.
+let extraCards = { mount: () => () => {}, wide: () => false };
 
 function countyItem(feature) {
   const props = feature.properties;
@@ -39,10 +48,42 @@ function siteItem(feature, kind) {
     title: props.site_name || '',
     props,
     content: () => siteContent(props, kind),
-    // The hydrographs go under the text; the pop-up is wider for them.
+    // The hydrographs go under the text (and any cards of feature modules under them); the pop-up is wider for them.
     wide: true,
-    mount: (body) => mountHydrographs(body, props, kind),
+    mount: (body) => {
+      const undoCharts = mountHydrographs(body, props, kind);
+      const undoCards = extraCards.mount(body, {
+        kind, view: state.view, properties: props, lngLat: feature.geometry.coordinates,
+      });
+      return () => {
+        undoCharts();
+        undoCards();
+      };
+    },
     lngLat: feature.geometry.coordinates,
+  };
+}
+
+// A point of a "points" map view (found on the map in the layer "view-<key>"). Its pop-up reads the point as the
+// view's file has it, since a feature found on the map has its list of lines turned into text.
+function pointItem(picked) {
+  const key = picked.layer.id.replace(/^view-/, '');
+  const feature = pointFeature(key, picked.id ?? picked.properties.id) || picked;
+  const props = feature.properties;
+  return {
+    kind: 'point',
+    view: key,
+    title: isMissing(props.name) ? '' : String(props.name),
+    props,
+    content: () => pointContent(props),
+    // Wide when the view's feature module adds cards to its points' pop-ups.
+    wide: extraCards.wide(key),
+    mount: (body) => extraCards.mount(body, {
+      kind: 'point', view: key, properties: props, lngLat: feature.geometry.coordinates,
+    }),
+    lngLat: feature.geometry.coordinates,
+    // The cyan ring sits just outside the symbol, as it does around a streamgage (9 px around a 6.7 px symbol).
+    ringRadius: (props.symbol_radius || 6.7) + 2.3,
   };
 }
 
@@ -74,17 +115,22 @@ function dockFor(point, wide) {
 }
 
 function onMapClick(event) {
-  const sites = sitesAt(event.point);
+  const picked = pointsAt(event.point)[0];
   const hit = map.queryRenderedFeatures(event.point, { layers: ['counties-fill'] })[0];
-  if (sites.length) {
-    const site = sites[0];
-    const fips = site.properties.fips || (hit && hit.properties.fips);
-    const county = countyFeature(fips);
-    const item = siteItem(site, site.layer.id === 'gages' ? 'gage' : 'well');
+  if (picked) {
+    const kind = pickedKind(picked);
+    if (kind === 'point') {
+      openPoints(event, picked);
+      return;
+    }
+    // A streamgage or well belongs to a county: its own, or the one under it.
+    const item = siteItem(picked, kind);
+    const fips = picked.properties.fips || (hit && hit.properties.fips);
+    const county = isMissing(fips) ? null : countyFeature(String(fips));
     openPopup([item, county && countyItem(county)], { returnFocus: map.getCanvas(), dock: dockFor(event.point, true) });
     ringSite(item.lngLat);
     if (county) {
-      setState({ fips });
+      setState({ fips: county.properties.fips });
     }
     return;
   }
@@ -103,6 +149,39 @@ function onMapClick(event) {
   }
   openPopup([countyItem(countyFeature(fips) || hit)], { returnFocus: map.getCanvas(), dock: dockFor(event.point) });
   setState({ fips });
+}
+
+// Points of a points view can sit on one spot (a station that reports every week from the same place): the pop-up
+// pages through every point under the click, newest first (by their `date`, when the data gives one), and then the
+// county of the first one. A click on a single point is the same with one point.
+function newestFirst(a, b) {
+  const time = (item) => Date.parse(item.props.date);
+  const ta = time(a);
+  const tb = time(b);
+  if (Number.isNaN(ta) || Number.isNaN(tb)) {
+    return Number.isNaN(ta) - Number.isNaN(tb); // dated points first; otherwise as in the file
+  }
+  return tb - ta;
+}
+
+function openPoints(event, picked) {
+  const seen = new Set();
+  const items = pointsAt(event.point)
+    .filter((f) => f.layer.id === picked.layer.id)
+    .map(pointItem)
+    .filter((item) => !seen.has(String(item.props.id)) && seen.add(String(item.props.id)))
+    .sort(newestFirst);
+  const top = items[0];
+  // A point is in a county only when its data names one (a point outside Missouri has none).
+  const fips = top.props.fips;
+  const county = isMissing(fips) ? null : countyFeature(String(fips));
+  openPopup([...items, county && countyItem(county)], {
+    returnFocus: map.getCanvas(), dock: dockFor(event.point, Boolean(top.wide)),
+  });
+  ringSite(top.lngLat, top.ringRadius);
+  if (county) {
+    setState({ fips: county.properties.fips });
+  }
 }
 
 // ------------------------------------------------------------------ highlight and veil
@@ -195,6 +274,32 @@ export function selectSite(feature, kind, options = {}) {
   setState({ ...(options.patch || {}), ...(county ? { fips: feature.properties.fips } : {}) });
 }
 
+// A pop-up page that a feature module asks for (features.js, ctx.popup.open): { title, content (an element or text),
+// cards (card descriptions, see features/README.md), lngLat (optional: the place it is about, ringed on the map and
+// kept clear of the pop-up) }. Like every other pop-up it never moves the map.
+export function openModulePopup(page) {
+  const cards = Array.isArray(page.cards) ? page.cards : [];
+  const item = {
+    kind: 'module',
+    title: page.title || '',
+    props: {},
+    content: () => (page.content instanceof Node ? page.content : document.createTextNode(page.content || '')),
+    wide: cards.length > 0,
+    mount: (body) => {
+      const group = new CardGroup();
+      const box = document.createElement('div');
+      box.className = 'hydro feature-cards';
+      body.append(box);
+      addSpecCards(box, cards, group);
+      return () => group.destroy();
+    },
+    lngLat: page.lngLat || null,
+  };
+  const point = item.lngLat ? map.project(item.lngLat) : { x: map.getContainer().clientWidth, y: 0 };
+  openPopup([item], { focus: Boolean(page.focus), returnFocus: page.returnFocus, dock: dockFor(point, item.wide) });
+  ringSite(item.lngLat);
+}
+
 // The selection toolbar's "Zoom to selection" button.
 export function zoomToSelection() {
   const feature = countyFeature(state.fips);
@@ -220,10 +325,12 @@ export function panToItem(item) {
   }
 }
 
-// The cyan ring around the clicked or chosen site, kept while its pop-up is open (null removes it).
-export function ringSite(lngLat) {
+// The cyan ring around the clicked or chosen site, kept while its pop-up is open (null removes it). radius: in pixels,
+// for a symbol larger than a streamgage's (9 px when left out).
+export function ringSite(lngLat, radius) {
+  const properties = Number.isFinite(radius) ? { ring_radius: radius } : {};
   const data = lngLat
-    ? { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: lngLat } }
+    ? { type: 'Feature', properties, geometry: { type: 'Point', coordinates: lngLat } }
     : EMPTY;
   map.getSource('site-highlight').setData(data);
 }
@@ -232,6 +339,9 @@ export function setupSelection(theMap, metaData, counties, options) {
   map = theMap;
   meta = metaData;
   reducedMotion = options.reducedMotion;
+  if (options.extraCards) {
+    extraCards = options.extraCards;
+  }
   countyByFips = new Map(counties.features.map((f) => [f.properties.fips, f]));
   map.on('click', onMapClick);
   onStateChange(followSelection);

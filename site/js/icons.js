@@ -18,14 +18,15 @@ const PATHS = {
   pause: 'M4.5 2.5v11M11.5 2.5v11',
 };
 
-// An <svg> element for one icon, hidden from screen readers (the button around it carries the label).
+// An <svg> element for one icon, hidden from screen readers (the button around it carries the label). `name` is one
+// of the icons above, or the path data of another 16 x 16 outline icon (feature modules draw their own this way).
 export function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', PATHS[name]);
+  path.setAttribute('d', PATHS[name] || name);
   svg.append(path);
   return svg;
 }

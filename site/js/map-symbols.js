@@ -19,7 +19,8 @@ function toImage(canvas) {
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-// One marker: shape 'circle', 'square', 'up' or 'down' (triangles), fill color, size in points, navy 0.75 pt outline.
+// One marker: shape 'circle', 'square', 'diamond', 'up' or 'down' (triangles), fill color, size in points, navy
+// 0.75 pt outline.
 function markerImage(shape, color, sizePt) {
   const size = sizePt * PT;
   const line = 0.75 * PT;
@@ -32,6 +33,12 @@ function markerImage(shape, color, sizePt) {
     ctx.arc(c, c, r, 0, Math.PI * 2);
   } else if (shape === 'square') {
     ctx.rect(c - r, c - r, size, size);
+  } else if (shape === 'diamond') {
+    ctx.moveTo(c, c - r);
+    ctx.lineTo(c + r, c);
+    ctx.lineTo(c, c + r);
+    ctx.lineTo(c - r, c);
+    ctx.closePath();
   } else {
     // An equilateral triangle as wide as the symbol size; 'down' is the same triangle turned 180 degrees.
     const h = size * 0.866;
@@ -99,5 +106,30 @@ export function addLabelImages(map, counties) {
   counties.features.forEach((f) => {
     const p = f.properties;
     map.addImage(`label:${p.fips}`, labelImage(p.county || ''), { pixelRatio: RATIO });
+  });
+}
+
+// ------------------------------------------------------------------ symbols of the "points" map views
+// A point feature's shape, color and size (with the defaults of the data contract: a 10 pt circle).
+const POINT_SHAPES = {
+  circle: 'circle', square: 'square', diamond: 'diamond', 'triangle-up': 'up', 'triangle-down': 'down',
+};
+
+export function pointStyle(properties) {
+  const shape = POINT_SHAPES[properties.shape] ? properties.shape : 'circle';
+  // Any CSS color the browser understands ("#E60000", "rgb(230, 0, 0)"); white when it is missing or misspelled.
+  const color = typeof properties.color === 'string' && CSS.supports('color', properties.color)
+    ? properties.color : '#FFFFFF';
+  const size = Number.isFinite(properties.size) && properties.size > 0 ? properties.size : 10;
+  return { shape, color, size, image: `pt:${shape}:${color}:${size}`, radius: (size * PT) / 2 };
+}
+
+// Registers the symbol images a points view needs (each shape, color and size once).
+export function addPointImages(map, features) {
+  features.forEach((f) => {
+    const { shape, color, size, image } = pointStyle(f.properties);
+    if (!map.hasImage(image)) {
+      map.addImage(image, markerImage(POINT_SHAPES[shape], color, size), { pixelRatio: RATIO });
+    }
   });
 }

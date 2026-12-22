@@ -61,7 +61,13 @@ def fetch_dm_map():
 def fetch_palmer(counties):
     """NOAA NCEI monthly Palmer Drought Severity Index for every county; the latest month most counties have."""
     def one(c):
-        j = http_get(f"{CAG}/MO-{c['fips'][2:]}/pdsi/1/0/{TODAY.year - 1}-{TODAY.year}/data.json", timeout=60)
+        url = f"{CAG}/MO-{c['fips'][2:]}/pdsi/1/0/{{}}/data.json"
+        try:
+            j = http_get(url.format(f"{TODAY.year - 1}-{TODAY.year}"), timeout=60)
+        except ValueError:
+            # The service answers 404 while the newest year has no data yet (January until early February); then ask
+            # for the two years before it.
+            j = http_get(url.format(f"{TODAY.year - 2}-{TODAY.year - 1}"), timeout=60)
         vals = {ym: (v.get("value") if isinstance(v, dict) else v) for ym, v in (j.get("data") or {}).items()}
         return {ym: float(v) for ym, v in vals.items() if v is not None and float(v) > -99}
     got = {c["fips"]: r for c, r in parallel(one, counties) if not isinstance(r, Exception) and r}

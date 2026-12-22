@@ -10,6 +10,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FEATURES = "features"   # stands for the feature files, which run between the hooks section and the export
 SECTIONS = [
     "s00_settings.py",                # notebook: Settings (GitHub version)
     "s01_setup.py",                   # notebook section 1: setup and helpers
@@ -23,20 +24,33 @@ SECTIONS = [
     "s09_words.py",                   # section 9: words and numbers (headline, takeaway, panels, legend)
     "s09b_chart_and_sources.py",      # section 9, second cell: chart rows, map shapes, Sources window
     "s09c_hydrographs.py",            # GitHub version only: a year of daily values per site for the pop-up hydrographs
+    "s09d_extensions.py",             # GitHub version only: helpers the features in pipeline/features/ use
+    FEATURES,                         # GitHub version only: every pipeline/features/*.py, in name order
     "s10_export.py",                  # GitHub version of sections 10-12: write site/data/ instead of ArcGIS items
     "s11_summary.py",                 # section 14: run summary (PASS, WARN or FAIL per part)
 ]
 
 
+def section_paths():
+    """The section files in run order, with the feature files (pipeline/features/*.py, name order) in place of FEATURES."""
+    paths = []
+    for name in SECTIONS:
+        if name == FEATURES:
+            folder = os.path.join(HERE, "features")
+            paths += [os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith(".py")]
+        else:
+            paths.append(os.path.join(HERE, "sections", name))
+    return paths
+
+
 def main():
     namespace = {"__name__": "__main__"}
     started = time.time()
-    for name in SECTIONS:
-        path = os.path.join(HERE, "sections", name)
+    for path in section_paths():
         namespace["__file__"] = path
         with open(path, encoding="utf-8") as f:
             code = compile(f.read(), path, "exec")
-        print(f"--- {name}", flush=True)
+        print(f"--- {os.path.relpath(path, HERE)}", flush=True)
         exec(code, namespace)   # one shared namespace, like a notebook kernel
     print(f"Pipeline finished in {(time.time() - started) / 60:.1f} minutes.", flush=True)
     return namespace.get("EXIT_CODE", 0)

@@ -33,9 +33,9 @@ class DataFiles(unittest.TestCase):
 
     def test_meta(self):
         self.assertEqual(self.meta["topics"], ["Drought", "Rain", "Streams", "Groundwater", "Outlook"])
-        self.assertEqual(len(self.views), 16)
+        self.assertGreaterEqual(len(self.views), 16)          # 16 design K views, plus the GitHub features
         self.assertTrue(self.meta["subtitle"].startswith("Data refreshed "))
-        self.assertEqual(len(self.meta["sources"]), 13)
+        self.assertGreaterEqual(len(self.meta["sources"]), 13)
         for key in ("hero", "take", "nums", "chart", "legend"):
             self.assertTrue(self.meta["no_data"][key])
 
@@ -66,10 +66,24 @@ class DataFiles(unittest.TestCase):
     def test_every_view_has_a_legend_and_shapes(self):
         legend = load("legend.json")
         self.assertEqual(sorted(legend), sorted(self.views))
+        info = self.meta.get("view_info", {})
         for view in self.views:
             if view in SITE_VIEWS:
                 continue
-            shapes = load(f"views/{view}.geojson")["features"]
+            kind = info.get(view, {}).get("kind", "polygons")
+            if kind == "counties":                            # a county choropleth: classes and a class per county
+                obj = load(info[view]["file"])
+                self.assertTrue(obj["classes"], f"view {view} has no classes")
+                for fips, cls in obj["fips"].items():
+                    self.assertTrue(cls is None or 0 <= cls < len(obj["classes"]), f"{view} {fips}")
+                continue
+            shapes = load(info.get(view, {}).get("file", f"views/{view}.geojson"))["features"]
+            if kind == "points":
+                for f in shapes:
+                    self.assertEqual(f["geometry"]["type"], "Point")
+                    for key in ("id", "name", "color"):
+                        self.assertTrue(f["properties"].get(key), f"{view} point without {key}")
+                continue
             for f in shapes:
                 self.assertIn("color", f["properties"])
             # a view can be empty on a quiet day (no drought risk area, no Drought Monitor area near Missouri)
@@ -107,7 +121,7 @@ class DataFiles(unittest.TestCase):
 
     def test_chart(self):
         chart = load("chart.json")
-        for topic in set(self.meta["chart_topic_data"].values()):
+        for topic in set(self.meta["chart_topic_data"].values()) | set(self.meta.get("chart_view_data", {}).values()):
             if topic not in chart:
                 continue      # a source that failed with no earlier values; the page shows the no-data sentence
             weeks = chart[topic]["weeks"]

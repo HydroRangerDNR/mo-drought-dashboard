@@ -36,6 +36,11 @@ EDITS = [
      "The notebook refreshes every '\n            f'source daily at 7 AM Central",
      "The site refreshes every '\n            f'source daily at 7 AM Central",
      "the GitHub workflow, not the notebook, refreshes the data"),
+    ("s03_drought_monitor.py",
+     '    def one(c):\n        j = http_get(f"{CAG}/MO-{c[\'fips\'][2:]}/pdsi/1/0/{TODAY.year - 1}-{TODAY.year}/data.json", timeout=60)',
+     '    def one(c):\n        url = f"{CAG}/MO-{c[\'fips\'][2:]}/pdsi/1/0/{{}}/data.json"\n        try:\n            j = http_get(url.format(f"{TODAY.year - 1}-{TODAY.year}"), timeout=60)\n        except ValueError:\n            # The service answers 404 while the newest year has no data yet (January until early February); then ask\n            # for the two years before it.\n            j = http_get(url.format(f"{TODAY.year - 2}-{TODAY.year - 1}"), timeout=60)',
+     "bug fix (found Dec 22, 2026): NOAA answers 404 for a year range ending in a year with no data yet, so "
+     "every January the notebook's Palmer download failed until early February"),
 ]
 
 

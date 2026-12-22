@@ -106,7 +106,8 @@ def wells_geojson():
 
 def view_geojson_by_key():
     """Every polygon map view (section 9's view_features), one FeatureCollection per view key."""
-    out = {key: [] for _, key, _ in VIEW_BUTTONS if key not in ("flow", "wlvl", "wtr")}
+    # design K views only; the views added by pipeline/features/ write their own files (VIEW_INFO, section 9d)
+    out = {key: [] for _, key, _ in VIEW_BUTTONS if key not in ("flow", "wlvl", "wtr") and key not in VIEW_INFO}
 
     def add(view, cls, rings):
         color, label = VIEW_CLASSES[view][cls]
@@ -166,7 +167,7 @@ def chart_json():
             "places": {place: {name: [round(values[w], 3) if w in values else None for w in weeks]
                                for name, values in series.items()}
                        for place, series in by_place.items()}}
-    return out
+    return {**out, **EXTRA_CHARTS}          # charts of their own from pipeline/features/ (section 9d)
 
 
 def dm_weekly_json():
@@ -214,7 +215,9 @@ def meta_json():
             "site_classes": [{"color": c, "label": l} for c, l in SITE_CLASSES],
             "trend_classes": [{"color": c, "label": l} for c, l in TREND_CLASSES],
             "map_title": MAP_TITLE_TEXT, "sidebar_note_html": SIDEBAR_NOTE, "no_data": NO_DATA,
-            "sources_html": sources_html(), "sources": status_rows()}
+            "sources_html": sources_html(), "sources": status_rows(),
+            "view_info": VIEW_INFO, "chart_view_data": CHART_FOR_VIEW,      # section 9d: views added on GitHub
+            "chart_files": CHART_FILES}
 
 
 # ---------------------------------------------------------------- write everything (into a fresh folder, then swap)
@@ -236,8 +239,10 @@ WRITTEN_FILES["gages.geojson"] = write_json("gages.geojson", gages_geojson())
 WRITTEN_FILES["wells.geojson"] = write_json("wells.geojson", wells_geojson())
 for _key, _fc in view_geojson_by_key().items():
     WRITTEN_FILES[f"views/{_key}.geojson"] = write_json(f"views/{_key}.geojson", _fc)
-for _name, _obj in HYDRO_FILES.items():                     # section 9c: one file per streamgage and well
+for _name, _obj in {**HYDRO_FILES, **EXTRA_FILES}.items():  # sections 9c and 9d (hydrographs, feature files)
     WRITTEN_FILES[_name] = write_json(_name, _obj)
+if RAIL_LINES:
+    WRITTEN_FILES["rail_lines.json"] = write_json("rail_lines.json", RAIL_LINES)
 shutil.copy(os.path.join(REPO_ROOT, "pipeline", "DATA_README.md"), os.path.join(SITE_DATA_DIR, "README.md"))
 shutil.rmtree(FINAL_DATA_DIR + ".old", ignore_errors=True)
 if os.path.isdir(FINAL_DATA_DIR):

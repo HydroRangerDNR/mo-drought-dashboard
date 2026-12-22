@@ -57,3 +57,12 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
 * Dec 22 2026: section 9c reuses the notebook's own downloads and caches (USGS day-of-year flow percentiles; the 10 years
   of well levels) and the notebook's normal-range rules (10 or more years for a gage; 5 or more years within 7 days of
   the date for a well), so the hydrographs agree with the percentiles and "feet above or below normal" in the panels.
+* Dec 22 2026: bug fix in the notebook's Palmer download (section 3, listed in the parity test): NOAA's Climate at a
+  Glance answers 404 for a year range that ends in a year with no data yet, so every January until early February all
+  115 county requests failed and the dashboard kept November's values. The download now falls back to the two years
+  before. The same bug is in the ArcGIS notebook. (Found by the "How rare is this" feature agent; checked by
+  simulating Jan 15, 2027.)
+* Dec 22 2026: features added after design K live in `pipeline/features/` and use only the hooks in section 9d
+  (`s09d_extensions.py`): new map views (polygons, points or county colors), rail panels, legends, Sources rows, files,
+  charts (large ones in their own files, loaded only when their view opens), agency names for outage messages, and
+  lines under the takeaway. The notebook-derived sections stay word for word.

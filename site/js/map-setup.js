@@ -1,0 +1,201 @@
+// Creates the map (MapLibre GL JS) with the layers of the dashboard's web map, bottom to top:
+//   Light Gray Canvas base, the map-view shapes (added per view in map-views.js), the Drought Monitor playback,
+//   Esri Hydro Reference Overlay (90%), World Transportation (55%), the Missouri outline, the counties, the county
+//   selection fill, streamgages and wells, the county labels (drawn over the site symbols, as on the Esri map), the
+//   Light Gray Reference labels, the fade mask outside the selected county and the selection outline.
+// The opening view is meta.bbox, fitted the way the Esri map fits an extent on a tiled basemap: centered on the box,
+// at the closest whole zoom level that shows all of it.
+import { Map as MapLibreMap, LngLatBounds } from '../vendor/maplibre-gl/maplibre-gl.mjs';
+import { EMPTY } from './geo.js';
+import { addSiteImages, addLabelImages } from './map-symbols.js';
+
+const NAVY = '#1E3A62';
+const PT = 4 / 3;
+
+// Esri tile services order tile numbers z/y/x.
+const TILES = {
+  base: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  rivers: 'https://tiles.arcgis.com/tiles/P3ePLMYs2RVChkJx/arcgis/rest/services/Esri_Hydro_Reference_Overlay/MapServer/tile/{z}/{y}/{x}',
+  highways: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+  reference: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+};
+
+// 256-pixel tiles: MapLibre zoom z shows tile level z + 1, the same scale as the Esri map's level z + 1.
+function rasterSource(url, maxzoom) {
+  return { type: 'raster', tiles: [url], tileSize: 256, maxzoom };
+}
+
+// One point per county at its label position (cx, cy from the pipeline), for the label images. "order" is the
+// county's place in alphabetical order of its full name, the order in which labels claim their space on the map.
+function labelPoints(counties) {
+  const names = counties.features.map((f) => f.properties.county_name || '').sort();
+  return {
+    type: 'FeatureCollection',
+    features: counties.features
+      .filter((f) => Number.isFinite(f.properties.cx) && Number.isFinite(f.properties.cy))
+      .map((f) => ({
+        type: 'Feature',
+        properties: { fips: f.properties.fips, order: names.indexOf(f.properties.county_name || '') },
+        geometry: { type: 'Point', coordinates: [f.properties.cx, f.properties.cy] },
+      })),
+  };
+}
+
+function siteLayer(id, source, imagePrefix, classField, fallbackClass) {
+  return {
+    id,
+    type: 'symbol',
+    source,
+    layout: {
+      visibility: 'none',
+      'icon-image': ['coalesce',
+        ['image', ['concat', imagePrefix, ['get', classField]]],
+        ['image', `${imagePrefix}${fallbackClass}`]],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+    },
+  };
+}
+
+function mapStyle(counties, outline) {
+  const noSelection = ['==', ['get', 'fips'], ''];
+  return {
+    version: 8,
+    sources: {
+      base: rasterSource(TILES.base, 16),
+      rivers: rasterSource(TILES.rivers, 16),
+      highways: rasterSource(TILES.highways, 16),
+      reference: rasterSource(TILES.reference, 16),
+      outline: { type: 'geojson', data: outline },
+      counties: { type: 'geojson', data: counties, promoteId: 'fips' },
+      labels: { type: 'geojson', data: labelPoints(counties) },
+      gages: { type: 'geojson', data: EMPTY },
+      wells: { type: 'geojson', data: EMPTY },
+      'site-highlight': { type: 'geojson', data: EMPTY },
+      mask: { type: 'geojson', data: EMPTY },
+    },
+    layers: [
+      { id: 'base', type: 'raster', source: 'base' },
+      // Map-view shapes go here (map-views.js adds them before 'playback').
+      {
+        id: 'playback',
+        type: 'fill',
+        source: 'counties',
+        layout: { visibility: 'none' },
+        paint: {
+          'fill-color': ['coalesce', ['feature-state', 'color'], 'rgba(0,0,0,0)'],
+          'fill-opacity': 0.85 * (210 / 255),
+          'fill-antialias': false,
+        },
+      },
+      { id: 'rivers', type: 'raster', source: 'rivers', paint: { 'raster-opacity': 0.9 } },
+      { id: 'highways', type: 'raster', source: 'highways', paint: { 'raster-opacity': 0.55 } },
+      { id: 'outline', type: 'line', source: 'outline', paint: { 'line-color': NAVY, 'line-width': 1.3 * PT } },
+      // Nearly clear (alpha 3/255) as in the web map: it is there to be clicked and hovered.
+      { id: 'counties-fill', type: 'fill', source: 'counties', paint: { 'fill-color': '#FFFFFF', 'fill-opacity': 3 / 255 } },
+      {
+        id: 'counties-line',
+        type: 'line',
+        source: 'counties',
+        paint: { 'line-color': 'rgb(58, 88, 128)', 'line-width': 0.6 * PT },
+      },
+      {
+        id: 'selection-fill',
+        type: 'fill',
+        source: 'counties',
+        filter: noSelection,
+        paint: { 'fill-color': '#00FFFF', 'fill-opacity': 0.25 },
+      },
+      siteLayer('gages', 'gages', 'gage:', 'flow_class', 'Not ranked'),
+      siteLayer('wells-level', 'wells', 'wlvl:', 'level_class', 'Not ranked'),
+      siteLayer('wells-trend', 'wells', 'wtr:', 'trend_class', 'Not enough data'),
+      {
+        id: 'county-labels',
+        type: 'symbol',
+        source: 'labels',
+        minzoom: 5.5,
+        layout: {
+          'icon-image': ['concat', 'label:', ['get', 'fips']],
+          // A label that would overlap another label is left out, as on the Esri map; labels are placed in
+          // alphabetical order of the county names, which gives the Esri screenshots' set of labels.
+          'icon-allow-overlap': false,
+          'icon-padding': 0,
+          'symbol-sort-key': ['get', 'order'],
+        },
+      },
+      {
+        id: 'site-highlight',
+        type: 'circle',
+        source: 'site-highlight',
+        paint: {
+          'circle-radius': 9,
+          'circle-color': 'rgba(0, 255, 255, 0.25)',
+          'circle-stroke-color': '#00FFFF',
+          'circle-stroke-width': 2,
+        },
+      },
+      { id: 'reference', type: 'raster', source: 'reference' },
+      {
+        id: 'mask',
+        type: 'fill',
+        source: 'mask',
+        paint: { 'fill-color': '#FFFFFF', 'fill-opacity': 0, 'fill-opacity-transition': { duration: 400 } },
+      },
+      {
+        id: 'selection-line',
+        type: 'line',
+        source: 'counties',
+        filter: noSelection,
+        paint: { 'line-color': '#00FFFF', 'line-width': 2 },
+      },
+    ],
+  };
+}
+
+// The opening view: meta.bbox in the middle of the map, filling 80% of it. That is how large the Esri dashboard showed
+// Missouri (measured on the Dec 9 screenshots at 1400 x 875: outline north edge y 196, south edge y 657, west edge
+// x 487), and the same rule keeps Missouri whole with a little room around it on any screen size.
+const OPENING_FILL = 0.8;
+
+export function homeCamera(map, bbox) {
+  const bounds = new LngLatBounds([bbox[0], bbox[1]], [bbox[2], bbox[3]]);
+  const fit = map.cameraForBounds(bounds, { padding: 0 });
+  if (!fit) {
+    return { center: bounds.getCenter(), zoom: 6 };
+  }
+  return { center: fit.center, zoom: fit.zoom + Math.log2(OPENING_FILL) };
+}
+
+// Builds the map and resolves when its style and symbol images are ready.
+export function createMap(container, meta, counties, outline) {
+  const map = new MapLibreMap({
+    container,
+    style: mapStyle(counties, outline),
+    bounds: meta.bbox,
+    minZoom: 3,
+    maxZoom: 14,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    attributionControl: false,
+    fadeDuration: 0,
+    renderWorldCopies: false,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  // A missing basemap or overlay tile (for example where the rivers overlay has nothing to draw) is not a page error;
+  // anything else is reported in the browser console.
+  map.on('error', (event) => {
+    if (!(event.sourceId && TILES[event.sourceId])) {
+      console.error(event.error || event);
+    }
+  });
+  map.jumpTo(homeCamera(map, meta.bbox));
+  return new Promise((resolve) => {
+    map.once('style.load', () => {
+      addSiteImages(map, meta);
+      addLabelImages(map, counties);
+      resolve(map);
+    });
+  });
+}

@@ -1,0 +1,9 @@
+# Built every morning by the pipeline; never saved in the repository.
+site/data/
+site/data.new/
+site/data.old/
+# Last good downloads and slow look-up tables, kept between runs by GitHub's cache.
+pipeline/cache/
+__pycache__/
+*.pyc
+ui-shots/

@@ -1,0 +1,314 @@
+/* Page layout: the "design K" ArcGIS Dashboards layout at desktop sizes. Sizes were measured on the Dec 9 screenshots
+   of the Esri dashboard at 1400 x 875 (header 61 px, 8-9 px margins, sidebar 290 px, map column 68.9% and right rail
+   31.1% of the body, rail panels at the fractions set in the notebook's dashboard definition). */
+
+:root {
+  --navy: #1E3A62;
+  --esri-blue: #0079C1;
+  --canvas: #F7F7F7;
+  --ink: #1F2F45;
+  --ink2: #4C5868;
+  --gray-text: #6E6E6E;
+  --panel-edge: #E6E6E6;
+  --font: "Avenir Next", "Avenir Next LT Pro", Avenir, "Nunito Sans", sans-serif;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, p {
+  margin: 0;
+  font-weight: inherit;
+  font-size: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 8px 9px 9px 8px;
+  box-sizing: border-box;
+}
+
+/* ------------------------------------------------------------------ header */
+.hdr {
+  flex: 0 0 61px;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  background: var(--navy);
+  color: #FFFFFF;
+}
+
+.hdr-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 12px 0 17px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.hdr-title {
+  position: relative;
+  top: -2px;
+  font-size: 26px;
+  line-height: 30px;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hdr-sub {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The Topic selector: a divider, the label with the current topic under it, the reset icon, then the pills. */
+.hdr-topic {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 15px 0 12px;
+  border-left: 1px solid #D0E0F5;
+}
+
+.menu-btn {
+  flex: 0 0 43px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #D0E0F5;
+  background: transparent;
+  color: #FFFFFF;
+  cursor: pointer;
+}
+
+.menu-btn svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.menu-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ------------------------------------------------------------------ body */
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 9px;
+}
+
+.sidebar,
+.map-panel,
+.legend-panel,
+.rail {
+  background: #FFFFFF;
+  box-shadow: 0 0 0 1px var(--panel-edge);
+}
+
+/* ------------------------------------------------------------------ sidebar */
+.sidebar {
+  flex: 0 0 290px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+  color: var(--ink);
+}
+
+.sb-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px 12px 0 12px;
+}
+
+.sidebar .pills {
+  padding: 21px 12px 9px 12px;
+  border-bottom: 1px solid #EDEDED;
+}
+
+.sb-note {
+  margin-top: auto;
+  padding: 0 8px 6px 8px;
+  overflow: auto;
+}
+
+/* ------------------------------------------------------------------ map column and rail */
+.main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.mapcol {
+  flex: 0 0 68.9%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.map-panel {
+  flex: 0 0 90%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 1;
+}
+
+.map-title {
+  flex: 0 0 auto;
+  height: 41px;
+  box-sizing: border-box;
+  padding: 10px 9px 0 9px;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 400;
+  color: #000000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  margin: 0 0 0 1px;
+  overflow: hidden;
+}
+
+.map {
+  position: absolute;
+  inset: 0;
+  background: #E8E8E8;
+}
+
+.legend-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  line-height: 1.25;
+  /* Nunito Sans is a little wider than Avenir Next at the legend's small size; this keeps the outlook legends on one
+     row, as on the Esri dashboard. */
+  letter-spacing: -0.2px;
+  box-sizing: border-box;
+  padding: 10px 12px 4px 12px;
+  overflow: auto;
+}
+
+/* The legend's classes sit in one table row. When they do not fit the width (the Palmer index and temperature outlook
+   legends at desktop size, any legend on a phone), they wrap to a second line instead of being cut off. */
+.legend-panel table,
+.legend-panel tbody {
+  display: block;
+}
+
+.legend-panel tr {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.rail {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* The panel HTML leaves some line heights unset; this is the spacing the Dashboards panels gave them. */
+  line-height: 1.25;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Rail panels: heights are the fractions of the rail set in the dashboard definition. Each scrolls on its own when
+   its text is longer than its space, as Dashboards does. */
+.rail-panel {
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 11px 4px 11px;
+}
+
+.rail-hero   { flex: 0 0 10%;  padding: 0 0 4.5px 0; overflow: hidden; }
+.rail-take   { flex: 0 0 24.5%; }
+.rail-nums   { flex: 0 0 35%; }
+.rail-ctitle { flex: 0 0 8.5%; }
+.rail-chart  { flex: 0 0 16%; position: relative; overflow: hidden; padding: 0 11px 0 5px; }
+.rail-note   { flex: 0 0 6%; }
+
+/* The headline box: its color comes from the data (hero_bg), so it is set from script. */
+.hero-box {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: 10px 11px 6px 11px;
+}
+
+.rail-chart canvas {
+  display: block;
+}
+
+.chart-empty,
+.no-data {
+  font-size: 13px;
+  color: var(--ink);
+  padding: 6px 0;
+}
+
+.chart-empty {
+  padding: 10px 6px;
+}
+
+/* Shown in place of the map when it cannot be drawn. */
+.map-error {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 24px;
+  font-size: 14px;
+  color: var(--ink);
+  background: #F3F3F3;
+}
+
+.chart-note-text {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--ink2);
+}
+
+/* Links written by the pipeline inside panels keep the usual blue. */
+.rail a,
+.legend-panel a,
+.sources-body a {
+  color: #00619B;
+}

@@ -1,0 +1,35 @@
+/* Nunito Sans (SIL Open Font License, see fonts/OFL.txt), self-hosted. It stands in for Avenir Next, the font of
+   ArcGIS Dashboards, which is licensed to Esri. Computers that have Avenir Next installed use it instead.
+   Avenir Next draws weight 600 (Demi Bold) much heavier than Nunito Sans 600, so weight 600 uses Nunito's bold file.
+   Nunito Sans Bold runs about 4% wider than Avenir Next, so both bold faces are drawn at 96% (size-adjust) to keep the
+   line widths measured on the Dec 9 screenshots. */
+@font-face {
+  font-family: "Nunito Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/nunito-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Nunito Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/nunito-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Nunito Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/nunito-sans-latin-700-normal.woff2") format("woff2");
+  size-adjust: 96%;
+}
+@font-face {
+  font-family: "Nunito Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/nunito-sans-latin-700-normal.woff2") format("woff2");
+  size-adjust: 96%;
+}

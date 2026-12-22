@@ -1,0 +1,249 @@
+/* Buttons, pills, labels and the Sources window, styled after the ArcGIS Dashboards (Calcite) controls in the
+   Dec 9 screenshots. */
+
+/* A visible focus ring on every control reached with the keyboard (not shown after a mouse click). */
+:focus-visible {
+  outline: 2px solid var(--esri-blue);
+  outline-offset: 2px;
+}
+
+/* In the header the ring is white and drawn inside the button, so it shows on the navy and is not lost at the edge. */
+.hdr :focus-visible {
+  outline-color: #FFFFFF;
+  outline-offset: -4px;
+}
+
+/* ------------------------------------------------------------------ selector label ("Topic", "Map view") */
+.sel-label {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+  margin-right: 12px;
+}
+
+.sel-name {
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+.sel-current {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.hdr .sel-current {
+  color: #E4ECF6;
+}
+
+.sidebar .sel-current {
+  color: var(--gray-text);
+}
+
+.reset-btn {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.reset-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hdr .reset-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.sidebar .reset-btn {
+  margin: 2px -4px 0 0;
+  color: #4A4A4A;
+}
+
+.sidebar .reset-btn:hover {
+  background: #F3F3F3;
+}
+
+/* ------------------------------------------------------------------ pill buttons (one radio group each) */
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 8px;
+}
+
+.hdr .pills {
+  flex-wrap: nowrap;
+  gap: 7.5px;
+  margin-left: 12px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 14px 0 11px;
+  border: 0;
+  border-radius: 15px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pill-dot {
+  display: none;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  margin: 0 11px 0 0;
+  border: 2px solid #FFFFFF;
+  border-radius: 50%;
+  background: radial-gradient(circle, #FFFFFF 0 3.2px, transparent 3.7px);
+}
+
+.pill[aria-checked="true"] .pill-dot {
+  display: inline-block;
+}
+
+.pill[aria-checked="true"] {
+  background: var(--esri-blue);
+  color: #FFFFFF;
+}
+
+.pills-dark .pill {
+  background: #15315A;
+  color: #FFFFFF;
+}
+
+.pills-dark .pill:hover {
+  background: #22406D;
+}
+
+.pills-light .pill {
+  height: 31px;
+  border-radius: 16px;
+  background: #F3F3F3;
+  color: #2B2F35;
+}
+
+.pills-light .pill:hover {
+  background: #E7E7E7;
+}
+
+.pills .pill[aria-checked="true"],
+.pills .pill[aria-checked="true"]:hover {
+  background: var(--esri-blue);
+  color: #FFFFFF;
+}
+
+/* The selected pill under keyboard focus: the Calcite look of the screenshots (white inner ring, dark outer ring). */
+.pills .pill:focus-visible {
+  outline: 2px solid #FFFFFF;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 2px #0B3A66;
+}
+
+.pills .pill[aria-checked="true"]:focus-visible {
+  background: #005E95;
+}
+
+/* ------------------------------------------------------------------ Sources and data status window */
+.sources {
+  width: min(880px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+.sources[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sources::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.sources-head {
+  flex: 0 0 auto;
+  padding: 16px 20px 14px 20px;
+  border-bottom: 1px solid #DFDFDF;
+}
+
+.sources-title {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.sources-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 16px 20px;
+}
+
+.sources-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 20px 14px 20px;
+  border-top: 1px solid #DFDFDF;
+  font-size: 12.5px;
+  color: var(--ink2);
+}
+
+.sources-csv {
+  flex: 1 1 100%;
+}
+
+.sources-csv a {
+  color: #00619B;
+  font-weight: 600;
+}
+
+.sources-ai {
+  flex: 1 1 300px;
+}
+
+.btn-primary {
+  margin-left: auto;
+  min-width: 80px;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--esri-blue);
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background: #00619B;
+}

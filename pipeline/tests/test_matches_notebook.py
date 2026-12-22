@@ -1,0 +1,70 @@
+"""The pipeline's sections must be the notebook's cells, word for word, except for the few edits listed here.
+
+This is what lets a reviewer trust that the website says exactly what the ArcGIS dashboard said: every sentence and
+number is made by the same code. If you change a section on purpose, add the edit to EDITS with a reason.
+
+    python -m unittest pipeline.tests.test_matches_notebook -v
+"""
+import json
+import os
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+NOTEBOOK = os.path.join(ROOT, "reference", "Missouri_Drought_Dashboard_K.ipynb")
+SECTIONS = os.path.join(ROOT, "pipeline", "sections")
+
+# section file -> the notebook code cells it was copied from (cell numbers count from 0, markdown included)
+SOURCES = {
+    "s01_setup.py": [4], "s02_counties.py": [6], "s03_drought_monitor.py": [8], "s04_rain.py": [10],
+    "s05_streams.py": [12], "s06_groundwater.py": [14], "s07_outlooks.py": [16],
+    "s08_download.py": [18, 19, 20, 21], "s09_words.py": [23], "s09b_chart_and_sources.py": [24],
+}
+
+# The only deliberate edits: (section file, notebook text, GitHub text, reason).
+EDITS = [
+    ("s01_setup.py",
+     'CACHE_DIR = "/arcgis/home/mo_drought_cache" if os.path.isdir("/arcgis/home") else os.path.abspath("mo_drought_cache")',
+     '# GitHub version: the cache folder is pipeline/cache (kept between runs by GitHub Actions cache), or PIPELINE_CACHE.\n'
+     'CACHE_DIR = os.environ.get("PIPELINE_CACHE") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache")',
+     "the cache folder lives in the repository's pipeline/ folder, not in ArcGIS Online's /arcgis/home"),
+    ("s01_setup.py",
+     'SESSION.headers.update({"User-Agent": "MoDNR-Missouri-Drought-Dashboard/K (ArcGIS Notebook)"})',
+     'SESSION.headers.update({"User-Agent": "MoDNR-Missouri-Drought-Dashboard/K (GitHub site; '
+     'https://github.com/HydroRangerDNR/mo-drought-dashboard)"})',
+     "federal services see where the requests come from"),
+    ("s09b_chart_and_sources.py",
+     "The notebook refreshes every '\n            f'source daily at 7 AM Central",
+     "The site refreshes every '\n            f'source daily at 7 AM Central",
+     "the GitHub workflow, not the notebook, refreshes the data"),
+]
+
+
+def notebook_text(cells):
+    with open(NOTEBOOK, encoding="utf-8") as f:
+        nb = json.load(f)
+    parts = []
+    for i in cells:
+        assert nb["cells"][i]["cell_type"] == "code", f"cell {i} is not a code cell"
+        parts.append("".join(nb["cells"][i]["source"]))
+    return "\n\n".join(parts)
+
+
+class MatchesNotebook(unittest.TestCase):
+    def test_each_section_is_its_notebook_cells(self):
+        for name, cells in SOURCES.items():
+            expected = notebook_text(cells)
+            for section, old, new, _reason in EDITS:
+                if section == name:
+                    self.assertEqual(expected.count(old), 1, f"{name}: notebook text of an edit not found once")
+                    expected = expected.replace(old, new)
+            with open(os.path.join(SECTIONS, name), encoding="utf-8") as f:
+                actual = f.read()
+            self.assertEqual(actual.strip(), expected.strip(), f"{name} differs from notebook cells {cells}")
+
+    def test_no_usgs_key_in_reference_notebook(self):
+        with open(NOTEBOOK, encoding="utf-8") as f:
+            self.assertIn('USGS_API_KEY = \\"\\"', f.read(), "the reference notebook must keep an empty USGS key")
+
+
+if __name__ == "__main__":
+    unittest.main()

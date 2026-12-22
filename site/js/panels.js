@@ -1,0 +1,66 @@
+// The text panels: the right rail (headline, takeaway, numbers, the line above the chart and the note under it) and
+// the legend row under the map. Their HTML is written by the data pipeline (places.json, panels.json, legend.json) and
+// is inserted as HTML. A missing piece shows the dashboard's own "no data" sentence (meta.no_data), never a blank.
+import { state, onStateChange } from './state.js';
+import { escapeHtml, isMissing } from './text.js';
+
+let data = null;
+
+function noData(key) {
+  const text = (data.meta.no_data || {})[key] || '';
+  return `<div class="no-data">${escapeHtml(text)}</div>`;
+}
+
+function htmlOr(value, noDataKey) {
+  return isMissing(value) ? noData(noDataKey) : value;
+}
+
+function drawHero(place) {
+  const hero = document.getElementById('hero');
+  const box = document.createElement('div');
+  box.className = 'hero-box';
+  if (place && !isMissing(place.hero_html)) {
+    box.style.background = place.hero_bg || '#E3EAF2';
+    box.style.color = place.hero_fg || '';
+    box.innerHTML = place.hero_html;
+  } else {
+    box.style.background = '#E3EAF2';
+    box.innerHTML = noData('hero');
+  }
+  hero.replaceChildren(box);
+}
+
+function drawPlace() {
+  const place = data.places[state.fips];
+  drawHero(place);
+  document.getElementById('take').innerHTML = htmlOr(place && place.take_html, 'take');
+}
+
+function drawView() {
+  const panel = ((data.panels[state.fips] || {})[state.view]) || {};
+  document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');
+  document.getElementById('chart-title').innerHTML = htmlOr(panel.chart_title_html, 'chart');
+  const note = document.getElementById('chart-note');
+  if (isMissing(panel.chart_note)) {
+    note.innerHTML = noData('chart');
+  } else {
+    // chart_note is plain text; it gets the note style of the dashboard (11.5 px, #4C5868).
+    note.innerHTML = `<div class="chart-note-text">${escapeHtml(panel.chart_note)}</div>`;
+  }
+  document.getElementById('legend').innerHTML = htmlOr(data.legend[state.view], 'legend');
+}
+
+export function setupPanels(startupData) {
+  data = startupData;
+  document.getElementById('map-title').textContent = data.meta.map_title || '';
+  drawPlace();
+  drawView();
+  onStateChange((s, changed) => {
+    if (changed.fips) {
+      drawPlace();
+    }
+    if (changed.fips || changed.view || changed.topic) {
+      drawView();
+    }
+  });
+}

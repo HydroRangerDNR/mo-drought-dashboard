@@ -1,0 +1,45 @@
+# Decisions (GitHub version)
+
+The notebook's own decision log (Nov 25 to Dec 9, 2026) is the first cell of
+`reference/Missouri_Drought_Dashboard_K.ipynb`. Its data and wording rules all still apply, because the pipeline runs
+the same code. The decisions below are about moving the dashboard to GitHub. Format: date: decision, because reason.
+
+* Dec 21 2026: the pipeline is the notebook's sections 1 to 9 copied word for word into `pipeline/sections/`, run in
+  one shared namespace like "Run all", because Zack asked for the site to be "exactly the same" and copying is the only
+  way every sentence, number and color stays identical. A test (`pipeline/tests/test_matches_notebook.py`) fails if a
+  section drifts from its notebook cell except for the three edits it lists (cache folder, the user-agent line, and
+  "The notebook refreshes" -> "The site refreshes" in the Sources window).
+* Dec 21 2026: the hosted feature layer, web map and Dashboards item are replaced by JSON files with the same rows
+  (`site/data/`, written by `s10_export.py`), because a static website reads files, not ArcGIS services. Shapes are
+  GeoJSON in lon/lat. Rings are grouped into polygons and holes by the even-odd rule the notebook's own point tests
+  use.
+* Dec 21 2026: the chart keeps the notebook's chart rows and sums them the way Dashboards did (statewide = every row,
+  including the statewide offset rows; a county = its own rows), because that is what the dashboard showed.
+* Dec 21 2026: `site/data/` is built by every run and never saved in the repository, because it is about 6.5 MB a day
+  and history of it is not needed. Last good downloads and slow look-up tables live in GitHub's cache
+  (`pipeline/cache/`), as the notebook kept them in `/arcgis/home`.
+* Dec 21 2026: new data files are written to `site/data.new` and swapped in only when all are written, because a
+  half-written set would mix days (the notebook's "add, then delete" rule).
+* Dec 21 2026: the run summary allows "None" only as the flash drought value's own table cell, because that is the
+  notebook's wording ("None" = no signal); any other "None", NaN or null in the panel text is a FAIL.
+* Dec 21 2026: the daily run is at 13:07 UTC (7:07 AM CST, 8:07 AM CDT), the notebook's 7 AM, on an odd minute because
+  GitHub delays scheduled jobs at the top of the hour.
+* Dec 21 2026: the repository is private and GitHub Pages is off until the repository variable `PUBLISH_PAGES` is
+  `true`, because Zack asked to "make the website private for now". GitHub Pages sites are public even when the
+  repository is private (private Pages needs GitHub Enterprise Cloud), so publishing stays off.
+* Dec 21 2026: the map uses the same Esri tiles as the ArcGIS web map (Light Gray Canvas base and reference, Esri Hydro
+  Reference Overlay, World Transportation), with Esri's attribution, because the look must match. They need no key and
+  allow use from other websites (CORS checked Dec 21).
+* Dec 21 2026: MapLibre GL JS and Chart.js are vendored in `site/vendor/` (no CDN at run time), because government
+  networks often filter CDNs and a pinned copy cannot change under the site.
+* Dec 21 2026: the font is Avenir Next where installed, else Nunito Sans (self-hosted, SIL Open Font License), because
+  Avenir Next is licensed to Esri and cannot be served from this site.
+* Dec 21 2026: improvements Dashboards could not do were added without changing the desktop layout (fly to the county
+  and fade the rest, re-click to return, hover names, shareable links, keyboard keys, fuller county search, 12-month
+  Drought Monitor playback, use my location, CSV download, phone layout), because Zack asked to "do cool things also"
+  and make it smooth.
+* Dec 21 2026: the daily run opens the page in a real browser and clicks through it (`tests/ui_smoke.py`), and an
+  independent checker tested the site against the Dec 9 screenshots of the ArcGIS dashboard before release, because
+  the site must "work on the first try".
+* Dec 21 2026: the USGS key is the repository secret `USGS_API_KEY`, never a file; `checks.yml` fails if the key's
+  value appears in any file, and the reference notebook copy has the key removed.

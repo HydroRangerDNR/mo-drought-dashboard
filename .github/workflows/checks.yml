@@ -1,0 +1,58 @@
+# Quick checks on every change (about a minute). The daily refresh runs the full data and browser tests.
+#
+# 1. The pipeline's sections still match the notebook cells they came from, except the listed edits.
+# 2. The USGS key never appears in the repository (it belongs only in the USGS_API_KEY secret).
+# 3. Every JavaScript file parses, and the page loads no script or style from another website.
+
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the repository files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: The pipeline matches the notebook
+        run: python -m unittest pipeline.tests.test_matches_notebook -v
+
+      - name: The USGS key is not in the repository
+        env:
+          USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
+        run: |
+          if [ -z "$USGS_API_KEY" ]; then echo "::warning::The USGS_API_KEY secret is not set."; exit 0; fi
+          if grep -rIlF --exclude-dir=.git -- "$USGS_API_KEY" .; then
+            echo "::error::The USGS key was found in the files listed above. Remove it and rotate the key."
+            exit 1
+          fi
+          echo "The key is not in any file."
+
+      - name: Every JavaScript file parses
+        run: |
+          for f in site/js/*.js; do
+            node --input-type=module --check < "$f" || { echo "::error file=$f::does not parse"; exit 1; }
+          done
+          echo "All $(ls site/js/*.js | wc -l) files parse."
+
+      - name: The page loads no code from other websites
+        run: |
+          if grep -nE '<(script|link)[^>]+(src|href)="https?://' site/index.html; then
+            echo "::error file=site/index.html::scripts and styles must be served from this site (site/vendor)"
+            exit 1
+          fi
+          echo "No outside scripts or styles."

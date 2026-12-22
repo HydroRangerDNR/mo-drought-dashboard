@@ -1,0 +1,147 @@
+# Daily data refresh (and, once the site is made public, publishing).
+#
+# Every morning GitHub runs this job on its own computers (not on any state server). It runs the data pipeline (the
+# notebook's download and wording code, in pipeline/), checks the data files, opens the website in a real browser and
+# clicks through it, and keeps the finished website as a download on the run's page ("site").
+#
+# While the repository is private the website is not published. To publish it on GitHub Pages, follow "Going public"
+# in README.md: the deploy job below runs only when the repository variable PUBLISH_PAGES is "true".
+#
+# A source that fails keeps its last good values (saved in GitHub's cache between runs) and shows a yellow note on the
+# run's summary page, as the notebook's run summary did.
+
+name: Daily data refresh
+
+on:
+  schedule:
+    # 13:07 UTC is 7:07 AM Central Standard Time (8:07 AM during daylight time), the notebook's 7 AM run.
+    # An odd minute avoids the busy top of the hour on GitHub's side.
+    - cron: "7 13 * * *"
+  workflow_dispatch: # lets a maintainer start a run by hand from the Actions tab
+  push:
+    branches: [main]
+    paths: ["site/**", "pipeline/**", "tests/**", ".github/workflows/refresh.yml"]
+
+# By default the job can only read the repository.
+permissions:
+  contents: read
+
+# Never run two refreshes at the same time.
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: write # needed by the keep-alive step at the end
+    steps:
+      - name: Get the repository files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+
+      - name: Install the pipeline's Python packages
+        run: pip install -r pipeline/requirements.txt
+
+      # The pipeline keeps each source's last good result and slow look-up tables (USGS flow statistics, 10 years of
+      # well levels) in pipeline/cache/. GitHub keeps that folder in its cache; it is never saved to the repository.
+      # If the cache is lost, the next run just takes longer.
+      - name: Get the saved downloads and look-up tables
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pipeline/cache
+          key: pipeline-cache-${{ github.run_id }}
+          restore-keys: pipeline-cache-
+
+      - name: Download every source and write the data files
+        env:
+          USGS_API_KEY: ${{ secrets.USGS_API_KEY }} # raises USGS rate limits; never printed
+        run: python -m pipeline.run
+
+      - name: Keep the downloads and look-up tables for the next run
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: pipeline/cache
+          key: pipeline-cache-${{ github.run_id }}
+
+      - name: Check the data files and that the code still matches the notebook
+        run: python -m unittest discover -s pipeline/tests -t . -v
+
+      - name: Install the test browser
+        run: |
+          pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+
+      - name: Open the website and click through it
+        run: |
+          python -m http.server 8765 --directory site > /dev/null 2>&1 &
+          sleep 2
+          python tests/ui_smoke.py --base http://127.0.0.1:8765/ --out ui-shots
+
+      - name: Keep the browser test screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: ui-shots
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Keep the finished website as a download
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site
+          retention-days: 14
+
+      - name: Package the website for GitHub Pages
+        if: vars.PUBLISH_PAGES == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+      # GitHub pauses scheduled jobs in a public repository after 60 days with no activity. This step tells GitHub to
+      # keep this job switched on. It runs even if an earlier step failed.
+      - name: Keep the daily schedule switched on
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/refresh.yml/enable"
+
+  deploy:
+    # Publishing is off while the repository is private. See "Going public" in README.md.
+    if: vars.PUBLISH_PAGES == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write    # needed to publish to GitHub Pages
+      id-token: write # needed so GitHub Pages can confirm the request came from this repository
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
+    steps:
+      # GitHub sometimes needs a moment before a just-uploaded site package shows up ("No artifacts named
+      # github-pages were found", seen on the Water Data Hub site on 2026-12-21), so a first failure waits and retries.
+      - name: Publish to GitHub Pages
+        id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Wait before trying again
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publish to GitHub Pages (second try)
+        id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,436 @@
+/* Map controls drawn to look like the ArcGIS Maps SDK widgets of the Esri dashboard: square white 32 px buttons with a
+   light shadow, 15 px from the map edges, the attribution bar along the bottom and the docked pop-up at the top left. */
+
+.map-ui {
+  position: absolute;
+  z-index: 3;
+}
+
+.map-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: #FFFFFF;
+  color: #6E6E6E;
+  cursor: pointer;
+}
+
+.map-btn:hover {
+  background: #F3F3F3;
+  color: #151515;
+}
+
+.map-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.shadow {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* ------------------------------------------------------------------ top right: search and locate */
+.ui-top-right {
+  top: 15px;
+  right: 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.search {
+  display: flex;
+  align-items: flex-start;
+}
+
+.search-box {
+  position: relative;
+  width: 240px;
+  margin-right: 0;
+  background: #FFFFFF;
+}
+
+.search-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-right: 1px solid #DFDFDF;
+  font: inherit;
+  font-size: 14px;
+  color: #151515;
+  background: #FFFFFF;
+}
+
+.search-input:focus-visible {
+  outline: 2px solid var(--esri-blue);
+  outline-offset: -2px;
+}
+
+.search-list {
+  position: absolute;
+  top: 33px;
+  left: 0;
+  right: -32px;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  list-style: none;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.search-list li {
+  padding: 6px 12px;
+  font-size: 14px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.search-list li[aria-selected="true"],
+.search-list li:hover {
+  background: #EAEAEA;
+}
+
+.search-list .search-none {
+  color: var(--gray-text);
+  cursor: default;
+}
+
+.locate-msg {
+  max-width: 220px;
+  padding: 6px 10px;
+  background: #FFFFFF;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ bottom right: zoom */
+.ui-zoom {
+  right: 15px;
+  bottom: 32px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ui-zoom .map-btn + .map-btn {
+  border-top: 1px solid #DFDFDF;
+}
+
+.ui-zoom .map-btn svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1;
+}
+
+/* ------------------------------------------------------------------ bottom left: scale bar (js/scale-bar.js) */
+.scale-bar {
+  left: 16px;
+  bottom: 31px;
+  height: 16px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border: 2px solid #000000;
+  border-top: 0;
+  background: rgba(255, 255, 255, 0.5);
+  color: #000000;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ attribution bar */
+.attribution {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 12px;
+  height: 17px;
+  padding: 0 15px 0 16px;
+  background: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  line-height: 17px;
+  color: #323232;
+  cursor: pointer;
+}
+
+.attribution-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.attribution.expanded {
+  height: auto;
+  align-items: flex-end;
+}
+
+.attribution.expanded .attribution-text {
+  white-space: normal;
+}
+
+.attribution-powered {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.attribution-powered a {
+  color: inherit;
+}
+
+/* ------------------------------------------------------------------ top left: selection toolbar and pop-up */
+.ui-top-left {
+  top: 15px;
+  left: 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  max-height: calc(100% - 64px);
+}
+
+.sel-tools {
+  display: flex;
+  background: #FFFFFF;
+}
+
+.sel-tools .map-btn + .map-btn {
+  border-left: 1px solid #DFDFDF;
+}
+
+.popup {
+  width: 272px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+  color: #323232;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow: hidden;
+}
+
+.popup-nav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border-bottom: 1px solid #DFDFDF;
+}
+
+.popup-nav .map-btn {
+  width: 36px;
+  height: 40px;
+  color: #6A6A6A;
+}
+
+.popup-nav .map-btn:first-child {
+  margin-left: 2px;
+}
+
+.popup-count {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 12px 0 14px;
+  border-left: 1px solid #DFDFDF;
+  color: #6A6A6A;
+  font-size: 14px;
+}
+
+.popup-count svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+}
+
+.popup-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 6px 12px 18px;
+  border-bottom: 1px solid #DFDFDF;
+}
+
+.popup-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 3px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  color: #151515;
+  overflow-wrap: anywhere;
+}
+
+.popup-head .map-btn {
+  flex: 0 0 auto;
+}
+
+.popup-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0;
+  padding: 0 0 0 8px;
+  border-bottom: 1px solid #DFDFDF;
+}
+
+.popup-actions .map-btn {
+  width: 28px;
+  height: 31px;
+}
+
+.popup-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 11px 18px 14px 20px;
+}
+
+.popup:focus-visible {
+  outline: 2px solid var(--esri-blue);
+  outline-offset: -2px;
+}
+
+.popup.collapsed .popup-actions,
+.popup.collapsed .popup-body {
+  display: none;
+}
+
+.popup.collapsed .popup-head {
+  border-bottom: 0;
+}
+
+.popup-body a {
+  color: #007AC2;
+}
+
+.popup-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 1px solid #777777;
+  vertical-align: -2px;
+}
+
+.popup-cat {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+
+.popup-date {
+  color: #555555;
+}
+
+/* ------------------------------------------------------------------ hover tooltip */
+.hover-tip {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  padding: 4px 8px;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.hover-tip b {
+  font-weight: 600;
+}
+
+.hover-tip .popup-swatch {
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+
+/* ------------------------------------------------------------------ Drought Monitor playback (bottom center) */
+.playback {
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 280px);
+  padding: 0;
+  background: #FFFFFF;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.playback.playing {
+  padding-right: 4px;
+}
+
+.playback-range {
+  width: 120px;
+  accent-color: var(--esri-blue);
+}
+
+.playback-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playback-label b {
+  font-weight: 600;
+}
+
+.playback:not(.playing) .playback-range,
+.playback:not(.playing) .playback-label,
+.playback:not(.playing) .playback-stop {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ MapLibre defaults we do not want */
+.maplibregl-canvas:focus-visible {
+  outline: 2px solid var(--esri-blue);
+  outline-offset: -2px;
+}
+
+/* The attribution text is a button (it expands on click); it should still look like plain text. */
+.attribution-text {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Only this site's own files run here. Inline style attributes are allowed because the panel HTML written by the
+       data pipeline carries its own styles. Map tiles come from Esri's public tile servers. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://services.arcgisonline.com https://tiles.arcgis.com; connect-src 'self' https://services.arcgisonline.com https://tiles.arcgis.com; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <title>Missouri Drought Dashboard</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="fonts/nunito-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/nunito-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/controls.css">
+  <link rel="stylesheet" href="css/map.css">
+  <link rel="stylesheet" href="css/mobile.css">
+  <script src="vendor/chart.js/chart.umd.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="hdr">
+      <div class="hdr-titles">
+        <h1 class="hdr-title" id="page-title">Missouri Drought Dashboard</h1>
+        <p class="hdr-sub" id="subtitle"></p>
+      </div>
+      <div class="hdr-topic">
+        <div class="sel-label">
+          <span class="sel-name" id="topic-label">Topic</span>
+          <span class="sel-current" id="topic-current"></span>
+        </div>
+        <button type="button" class="reset-btn" id="topic-reset" hidden aria-label="Reset topic" title="Reset">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 11.1A4.4 4.4 0 1 0 4 7.3M2.3 6.6L4 8.4l1.7-1.8M3 13.8h10.5" /></svg>
+        </button>
+        <div class="pills pills-dark" role="radiogroup" aria-labelledby="topic-label" id="topic-pills"></div>
+      </div>
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Sources and data status" aria-haspopup="dialog"
+              title="Sources and data status">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5h18M3 12h18M3 18.5h18" /></svg>
+      </button>
+    </header>
+
+    <div class="body">
+      <aside class="sidebar" aria-label="Map view buttons">
+        <div class="sb-head">
+          <div class="sel-label">
+            <span class="sel-name" id="view-label">Map view</span>
+            <span class="sel-current" id="view-current"></span>
+          </div>
+          <button type="button" class="reset-btn" id="view-reset" hidden aria-label="Reset map view" title="Reset">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 11.1A4.4 4.4 0 1 0 4 7.3M2.3 6.6L4 8.4l1.7-1.8M3 13.8h10.5" /></svg>
+          </button>
+        </div>
+        <div class="pills pills-light" role="radiogroup" aria-labelledby="view-label" id="view-pills"></div>
+        <div class="sb-note" id="sidebar-note"></div>
+      </aside>
+
+      <main class="main">
+        <section class="mapcol">
+          <div class="map-panel">
+            <h2 class="map-title" id="map-title"></h2>
+            <div class="map-wrap" id="map-wrap">
+              <div id="map" class="map" role="region"
+                   aria-label="Map of Missouri counties. Click a county to show it in the panels on the right; the legend under the map lists the classes of the view in words."></div>
+            </div>
+          </div>
+          <div class="legend-panel" id="legend"></div>
+        </section>
+
+        <section class="rail" aria-label="Details for the selected place">
+          <div class="rail-panel rail-hero" id="hero" aria-live="polite"></div>
+          <div class="rail-panel rail-take" id="take"></div>
+          <div class="rail-panel rail-nums" id="nums"></div>
+          <div class="rail-panel rail-ctitle" id="chart-title"></div>
+          <div class="rail-panel rail-chart" id="chart-box">
+            <canvas id="chart" role="img"></canvas>
+            <div class="chart-empty" id="chart-empty" hidden></div>
+          </div>
+          <div class="rail-panel rail-note" id="chart-note"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog class="sources" id="sources" aria-labelledby="sources-title">
+    <div class="sources-head">
+      <h2 class="sources-title" id="sources-title">Sources and data status</h2>
+    </div>
+    <div class="sources-body" id="sources-body" tabindex="0" role="region" aria-label="Sources table"></div>
+    <div class="sources-foot">
+      <p class="sources-csv"><a href="#" id="csv-link">Download CSV</a> <span id="csv-what"></span></p>
+      <p class="sources-ai">This site was built with the help of AI (Justinian, a State-approved tool) and is reviewed by MoDNR staff.</p>
+      <button type="button" class="btn-primary" id="sources-close">Close</button>
+    </div>
+  </dialog>
+</body>
+</html>

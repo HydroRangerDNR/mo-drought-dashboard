@@ -21,6 +21,7 @@ import {
 } from './map-select.js';
 import { setupMenu, closeMenu } from './menu.js';
 import { startFeatures, featureMenuItems, mountFeatureCards, viewHasCards } from './features.js';
+import { setupApp } from './pwa.js';
 import { setupPopup, closePopup } from './popup.js';
 import { setupSearch, openSearch, closeSearch } from './search.js';
 import { setupLocate } from './locate.js';
@@ -148,6 +149,9 @@ async function start() {
     showMapError();
   }
   document.documentElement.dataset.ready = 'true';
+  // The installable app: offline notice, update prompt, and the service worker (registered now that the page has
+  // loaded its files, so storing them for offline use mostly reads them from the browser's cache).
+  setupApp(data.meta);
   // The feature modules start last, so none of them can hold up the page. (A module gets ctx.map === null when the
   // map could not be drawn.)
   const started = await startFeatures({

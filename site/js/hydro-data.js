@@ -6,6 +6,7 @@
 // Each answer is kept for the rest of the visit, so reopening a pop-up does not ask again. A failure is not kept, so
 // the next try asks again. Failures come back as a HydroError whose `message` is the sentence to show.
 import { loadJSON } from './data.js';
+import { isOffline } from './connection.js';
 
 const USGS = 'https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items';
 const NWPS = 'https://api.water.noaa.gov/nwps/v1/gauges';
@@ -13,6 +14,9 @@ const FLOW = '00060';
 const STAGE = '00065';
 
 export class HydroError extends Error {}
+
+// Without a connection (the installed app, offline) the live charts say so instead of trying.
+export const OFFLINE = 'Needs a connection.';
 
 // What to say when a service cannot answer, per service.
 const SAY = {
@@ -38,11 +42,14 @@ function remember(key, load) {
 
 // say: the sentences of the service (SAY.usgs or SAY.nws).
 async function getJSON(url, say) {
+  if (isOffline()) {
+    throw new HydroError(OFFLINE);
+  }
   let response;
   try {
     response = await fetch(url);
   } catch (error) {
-    throw new HydroError(say.failed);
+    throw new HydroError(isOffline() ? OFFLINE : say.failed);
   }
   if (response.status === 429) {
     throw new HydroError(say.limited);
@@ -92,7 +99,11 @@ export function loadDaily(siteNo) {
       return await loadJSON(`hydro/${siteNo}.json`);
     } catch (error) {
       const missing = /: 404$/.test(error.message);
-      throw new HydroError(missing ? 'No daily record is available for this site yet.'
+      if (missing) {
+        throw new HydroError('No daily record is available for this site yet.');
+      }
+      // Offline, a record that was never opened online is not stored on this device.
+      throw new HydroError(isOffline() ? OFFLINE
         : 'The daily record could not be loaded right now. Try again later.');
     }
   });

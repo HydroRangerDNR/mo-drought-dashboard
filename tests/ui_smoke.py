@@ -68,6 +68,9 @@ FAILED_ANSWERS = []   # every answer with HTTP status 400 or more, for the conso
 
 
 def new_page(browser, viewport, errors, **context_options):
+    # The site's service worker (the offline app) is blocked unless a test asks for it: request routing (the fixtures)
+    # does not see requests that a service worker answers. tests/ui_v2.py checks the service worker on its own.
+    context_options.setdefault('service_workers', 'block')
     context = browser.new_context(ignore_https_errors=True, viewport=viewport, accept_downloads=True,
                                   **context_options)
     page = context.new_page()

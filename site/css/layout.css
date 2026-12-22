@@ -263,6 +263,44 @@ html:not([data-shell]) .sidebar {
   text-overflow: ellipsis;
 }
 
+/* "You're offline. Showing data from ..." over the map's title line (pwa.js sets its height to the title's). */
+.offline-banner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  margin: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 9px;
+  background: #FFF4C7;
+  border-left: 4px solid #FFD84A;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+/* "Updated. Reload": a small box at the bottom right of the window, clear of the map and its legend. */
+.update-prompt {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 14px;
+  background: #FFFFFF;
+  border: 1px solid #CACACA;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  color: var(--ink);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
 .map-wrap {
   flex: 1 1 auto;
   min-height: 0;

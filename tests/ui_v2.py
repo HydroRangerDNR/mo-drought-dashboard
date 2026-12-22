@@ -4,11 +4,18 @@ The new map view kinds, view charts and rail lines are checked with the made-up 
 place of (or on top of) the real files by Playwright's request routing, so these checks run before the pipeline
 writes the real files and keep running after.
 """
+import http.server
 import json
 import os
+import sys
+import threading
 import time
+import urllib.request
 
 import v2_fixture as fx
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+import stamp_sw  # noqa: E402  (tools/ is not a package)
 
 PROBE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'v2', 'probe.js')
 
@@ -378,6 +385,158 @@ def test_header_menu(c, u, browser, base, out, errors):
     page.context.close()
 
 
+# ---------------------------------------------------------------------------------------------- installable app
+class SiteProxy:
+    """A small local server in front of the site under test, so the test can play a new deployment: once `changed`
+    is set, sw.js comes back one comment longer, as a new version of the site would. (A page's request routing cannot
+    reach the browser's own update check of the service worker.) Its address is http://127.0.0.1:<port>/, which
+    browsers treat as secure, so the service worker runs there."""
+
+    def __init__(self, base):
+        self.base = base
+        self.changed = False
+        proxy = self
+        # The site under test may be on this computer; never send those requests through the sandbox proxy.
+        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = local if '127.0.0.1' in base or 'localhost' in base else urllib.request.build_opener()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_HEAD(self):  # noqa: N802 (the page checks the connection with HEAD requests)
+                self.do_GET(head=True)
+
+            def do_GET(self, head=False):  # noqa: N802 (the name http.server calls)
+                path = self.path.split('?')[0].lstrip('/')
+                try:
+                    with opener.open(urllib.request.Request(proxy.base + path, method='HEAD' if head else 'GET'),
+                                     timeout=30) as answer:
+                        status, body = answer.status, answer.read()
+                        kind = answer.headers.get('Content-Type', 'application/octet-stream')
+                except urllib.error.HTTPError as error:
+                    status, body, kind = error.code, b'', 'text/plain'
+                if path == 'sw.js' and proxy.changed:
+                    body += b'\n// a new version of the site (test)\n'
+                self.send_response(status)
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-cache')
+                self.end_headers()
+                if not head:
+                    self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.url = f'http://127.0.0.1:{self.server.server_address[1]}/'
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+
+
+def wait_ready(u, page):
+    u.wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'the page to start')
+
+
+def test_installable_app(c, u, browser, base, out, errors):
+    proxy = SiteProxy(base)
+    site = proxy.url
+    page = u.new_page(browser, u.DESKTOP, errors, service_workers='allow')
+    try:
+        u.open_site(page, site)
+        u.wait_until(page, 'return !!navigator.serviceWorker.controller;', 30, 'the service worker')
+        cdp = page.context.new_cdp_session(page)
+        manifest = cdp.send('Page.getAppManifest')
+        installable = cdp.send('Page.getInstallabilityErrors')
+        data = json.loads(manifest.get('data') or '{}')
+        c.check('v2 app: the browser reads the manifest without errors and finds no reason it cannot be installed',
+                manifest.get('errors') == [] and installable.get('installabilityErrors') == [],
+                json.dumps([manifest.get('errors'), installable])[:300])
+        sizes = {(i.get('sizes'), i.get('purpose')) for i in data.get('icons', [])}
+        c.check('v2 app: manifest: name, short name, start_url and scope "./", standalone, navy theme, 192/512/maskable',
+                data.get('name') == 'Missouri Drought Dashboard' and data.get('short_name') == 'MO Drought'
+                and data.get('start_url') == './' and data.get('scope') == './' and data.get('display') == 'standalone'
+                and data.get('theme_color') == '#1E3A62'
+                and {('192x192', 'any'), ('512x512', 'any'), ('512x512', 'maskable')} <= sizes, json.dumps(data)[:300])
+        icons = u.js(page, '''return Promise.all(['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
+            'icons/apple-touch-icon.png'].map(async (src) => { const img = new Image(); img.src = src; await img.decode();
+            return img.naturalWidth; }));''')
+        c.check('v2 app: the icons load at their sizes (192, 512, 512 maskable, 180 apple-touch-icon)',
+                icons == [192, 512, 512, 180], icons)
+        served = u.js(page, 'return fetch("sw.js").then((r) => r.text());')
+        if os.path.isdir(u.SITE):
+            c.check('v2 app: sw.js lists the current app shell and its version (python3 tools/stamp_sw.py)',
+                    stamp_sw.block(os.path.normpath(u.SITE)) in served)
+        version = served.split("const VERSION = '")[1].split("'")[0]
+        stored = u.js(page, '''return caches.keys().then(async (names) => {
+            const data = names.includes('data') ? (await (await caches.open('data')).keys()).map((r) => r.url) : [];
+            return { names, data: data.map((url) => url.split('/data/')[1]) }; });''')
+        c.check('v2 app: the app shell is stored under its version, and the start data and map views are stored',
+                f'shell-{version}' in stored['names'] and all(f in stored['data'] for f in
+                                                           ('meta.json', 'counties.geojson', 'outline.geojson',
+                                                            'gages.geojson', 'views/dm.geojson')),
+                json.dumps(stored)[:300])
+        # A streamgage record opened while online is kept for offline use.
+        u.js(page, f'return fetch("data/hydro/{u.HINKSON}.json").then((r) => r.ok);')
+
+        # A new version of the site: the open page offers to reload.
+        proxy.changed = True
+        u.js(page, 'window.__oldPage = true; navigator.serviceWorker.getRegistration().then((r) => r.update()); return 1;')
+        u.wait_until(page, 'return !document.getElementById("update-prompt").hidden;', 30, 'the update prompt')
+        c.check('v2 app: after a new deployment the page shows "Updated. Reload"',
+                u.text_of(page, '#update-prompt').replace('\n', ' ') == 'Updated. Reload')
+        page.screenshot(path=f'{out}/v2-update-prompt.png')
+        page.click('#update-reload')
+        end = time.time() + 30
+        reloaded = False
+        while time.time() < end and not reloaded:
+            try:
+                reloaded = u.js(page, 'return !window.__oldPage && document.documentElement.dataset.ready === "true";')
+            except Exception:  # the page is reloading right now
+                pass
+            time.sleep(0.2)
+        c.check('v2 app: "Reload" switches to the new version and reloads the page',
+                reloaded and u.js(page, 'return document.getElementById("update-prompt").hidden;'))
+        u.wait_map_idle(page)
+
+        # Offline: the page opens from storage, with the notice, the map and its colors (no background tiles).
+        page.context.set_offline(True)
+        page.reload()
+        wait_ready(u, page)
+        u.wait_until(page, 'return window.droughtMap && window.droughtMap.loaded();', 30, 'the map')
+        time.sleep(1.5)
+        meta = u.js(page, 'return fetch("data/meta.json").then((r) => r.json());')
+        when = meta['subtitle'].replace('Data refreshed', '').strip()
+        notice = u.js(page, 'const b = document.getElementById("offline-banner"); return b.hidden ? "" : b.textContent;')
+        c.check('v2 app: offline, the page opens with "You\'re offline. Showing data from <date>."',
+                notice == f"You're offline. Showing data from {when}.", notice)
+        drawn = {name: u.rendered_count(page, [name]) for name in ('counties-fill', 'outline', 'view-dm')}
+        c.check('v2 app: offline, the map draws the counties, the state outline and the view colors',
+                drawn['counties-fill'] > 100 and drawn['outline'] > 0 and drawn['view-dm'] > 0, drawn)
+        c.check('v2 app: offline, the panels have their text', 'Missouri' in u.text_of(page, '#hero'))
+        page.screenshot(path=f'{out}/v2-offline.png')
+        page.click('#topic-pills .pill[data-key="Streams"]')
+        u.wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+        u.wait_map_idle(page)
+        u.open_site_popup(page, 'gages', u.HINKSON)
+        found = u.cards(page)
+        live = [card for card in found if card['title'].endswith('last 7 days')]
+        daily = next((card for card in found if card['title'].startswith('Daily streamflow')), None)
+        c.check('v2 app: offline, the streamgages draw and the live cards say "Needs a connection."',
+                live and all('Needs a connection.' in card['text'] for card in live), [x['text'][:80] for x in live])
+        c.check('v2 app: offline, a record opened before draws from storage',
+                daily is not None and daily['datasets'] and daily['datasets'][0] == 'Daily flow', daily)
+        page.screenshot(path=f'{out}/v2-offline-gage-popup.png')
+        page.keyboard.press('Escape')
+        page.context.set_offline(False)
+        # (The page checks the network again every 10 seconds while it is failing.)
+        u.wait_until(page, 'return document.getElementById("offline-banner").hidden;', 25, 'the notice to go')
+        c.check('v2 app: back online, the notice goes away', True)
+    finally:
+        page.context.close()
+        proxy.close()
+
+
 def steps(u, c, browser, base, out, errors):
     return [
         lambda: test_point_view(c, u, browser, base, out, errors),
@@ -385,4 +544,5 @@ def steps(u, c, browser, base, out, errors):
         lambda: test_lazy_cards(c, u, browser, base, out, errors),
         lambda: test_feature_modules(c, u, browser, base, out, errors),
         lambda: test_header_menu(c, u, browser, base, out, errors),
+        lambda: test_installable_app(c, u, browser, base, out, errors),
     ]

@@ -8,7 +8,11 @@
        the U.S. Geological Survey and river forecasts from the National Weather Service. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://services.arcgisonline.com https://tiles.arcgis.com; connect-src 'self' https://services.arcgisonline.com https://tiles.arcgis.com https://api.waterdata.usgs.gov https://api.water.noaa.gov; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>Missouri Drought Dashboard</title>
-  <link rel="icon" href="data:,">
+  <!-- The installable app: its manifest, icons and window color (tools/make_icons.py draws the icons). -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1E3A62">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preload" href="fonts/nunito-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/nunito-sans-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/nunito-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -67,6 +71,7 @@
         <section class="mapcol">
           <div class="map-panel">
             <h2 class="map-title" id="map-title"></h2>
+            <p class="offline-banner" id="offline-banner" role="status" hidden></p>
             <div class="map-wrap" id="map-wrap">
               <div id="map" class="map" role="region"
                    aria-label="Map of Missouri counties. Click a county to show it in the panels on the right; the legend under the map lists the classes of the view in words."></div>
@@ -88,6 +93,11 @@
         </section>
       </main>
     </div>
+  </div>
+
+  <!-- Shown when a new version of the site has been installed in the background (pwa.js). -->
+  <div class="update-prompt" id="update-prompt" role="status" hidden>
+    Updated. <button type="button" class="btn-primary" id="update-reload">Reload</button>
   </div>
 
   <dialog class="window sources" id="sources" aria-labelledby="sources-title">

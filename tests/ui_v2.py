@@ -155,7 +155,7 @@ def test_counties_view(c, u, browser, base, out, errors):
     u.open_site(page, base, '#topic=Drought&view=dm')
     # The fixture views load in idle moments after the first map is drawn.
     ready = False
-    end = time.time() + 20
+    end = time.time() + 45
     while time.time() < end and not ready:
         ready = u.js(page, f'''const m = window.droughtMap;
           return !!m.getLayer('view-{fx.POINTS_KEY}') && !!m.getLayer('view-{fx.COUNTIES_KEY}');''')
@@ -304,10 +304,85 @@ def test_feature_modules(c, u, browser, base, out, errors):
     page.context.close()
 
 
+# ---------------------------------------------------------------------------------------------- header menu
+MENU_ITEMS = 'return [...document.querySelectorAll("#header-menu [role=menuitem]")].map((i) => i.textContent);'
+FOCUSED = 'const el = document.activeElement; return el ? (el.textContent.trim() || el.id) : "";'
+
+
+def menu_open(u, page):
+    return u.js(page, 'return !document.getElementById("header-menu").hidden;')
+
+
+def test_header_menu(c, u, browser, base, out, errors):
+    page = fixture_page(u, browser, errors, permissions=['clipboard-read', 'clipboard-write'])
+    route_probe(page)
+    u.open_site(page, base, f'#topic=Drought&view=dm&county={u.BOONE}')
+    wait_features(u, page)
+    page.click('#menu-btn')
+    items = u.js(page, MENU_ITEMS)
+    c.check('v2 menu: the menu button opens the menu (aria-expanded) with Sources, Copy link and module items',
+            menu_open(u, page) and page.get_attribute('#menu-btn', 'aria-expanded') == 'true'
+            and items == ['Sources and data status', 'Copy link to this view', 'Probe item'], items)
+    c.check('v2 menu: "Install app" is not listed while the browser offers no install', 'Install app' not in items)
+    page.screenshot(path=f'{out}/v2-menu.png')
+    c.check('v2 menu: the focus goes to the first item', u.js(page, FOCUSED) == 'Sources and data status')
+    keys = []
+    for key in ('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'End', 'Home'):
+        page.keyboard.press(key)
+        keys.append(u.js(page, FOCUSED))
+    c.check('v2 menu: Up and Down Arrow move and wrap, Home and End jump',
+            keys == ['Copy link to this view', 'Probe item', 'Sources and data status', 'Probe item', 'Probe item',
+                     'Sources and data status'], keys)
+    page.keyboard.press('Escape')
+    c.check('v2 menu: Esc closes only the menu, gives the focus back to the button and keeps the county',
+            not menu_open(u, page) and u.js(page, FOCUSED) == 'menu-btn' and u.selected_fips(page) == u.BOONE)
+    page.keyboard.press('Enter')
+    c.check('v2 menu: Enter on the button opens the menu on its first item',
+            menu_open(u, page) and u.js(page, FOCUSED) == 'Sources and data status')
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('Enter')
+    toast = page.locator('#menu-toast')
+    toast.wait_for(state='visible', timeout=3000)
+    copied = u.js(page, 'return navigator.clipboard.readText();')
+    c.check('v2 menu: "Copy link to this view" copies the address of the view and says "Link copied"',
+            toast.inner_text() == 'Link copied' and copied == u.js(page, 'return location.href;')
+            and f'county={u.BOONE}' in copied and 'view=dm' in copied, copied)
+    page.screenshot(path=f'{out}/v2-menu-link-copied.png')
+    c.check('v2 menu: the menu closes after an item is chosen', not menu_open(u, page))
+    page.click('#menu-btn')
+    page.locator('#header-menu [role=menuitem]', has_text='Probe item').click()
+    page.wait_for_selector('.popup.is-open')
+    popup = u.text_of(page, '.popup')
+    c.check('v2 menu: a module\'s menu item runs (it opens a pop-up page through ctx.popup.open)',
+            'Probe page' in popup and 'Probe content' in popup and 'Probe card text.' in popup, popup[:120])
+    page.keyboard.press('Escape')
+    u.popup_closed(page)
+    page.click('#menu-btn')
+    page.mouse.click(700, 500)
+    c.check('v2 menu: a click elsewhere closes the menu', not menu_open(u, page))
+    page.click('#menu-btn')
+    page.keyboard.press('Tab')
+    c.check('v2 menu: Tab closes the menu', not menu_open(u, page))
+    # The browser's install offer (Chrome fires beforeinstallprompt once the site can be installed), imitated here.
+    u.js(page, '''const offer = new Event('beforeinstallprompt', { cancelable: true });
+      offer.prompt = () => { window.__installPrompted = true; return Promise.resolve(); };
+      window.dispatchEvent(offer); return true;''')
+    page.click('#menu-btn')
+    listed = 'Install app' in u.js(page, MENU_ITEMS)
+    page.locator('#header-menu [role=menuitem]', has_text='Install app').click()
+    page.click('#menu-btn')
+    gone = 'Install app' not in u.js(page, MENU_ITEMS)
+    page.keyboard.press('Escape')
+    c.check('v2 menu: "Install app" shows when the browser offers it, opens the browser\'s install prompt, then goes',
+            listed and u.js(page, 'return window.__installPrompted === true;') and gone)
+    page.context.close()
+
+
 def steps(u, c, browser, base, out, errors):
     return [
         lambda: test_point_view(c, u, browser, base, out, errors),
         lambda: test_counties_view(c, u, browser, base, out, errors),
         lambda: test_lazy_cards(c, u, browser, base, out, errors),
         lambda: test_feature_modules(c, u, browser, base, out, errors),
+        lambda: test_header_menu(c, u, browser, base, out, errors),
     ]

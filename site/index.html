@@ -39,10 +39,13 @@
         </button>
         <div class="pills pills-dark" role="radiogroup" aria-labelledby="topic-label" id="topic-pills"></div>
       </div>
-      <button type="button" class="menu-btn" id="menu-btn" aria-label="Sources and data status" aria-haspopup="dialog"
-              title="Sources and data status">
+      <button type="button" class="menu-btn" id="menu-btn" aria-label="Menu" title="Menu" aria-haspopup="menu"
+              aria-expanded="false" aria-controls="header-menu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5h18M3 12h18M3 18.5h18" /></svg>
       </button>
+      <!-- The header menu (menu.js fills it each time it opens) and its short notes, such as "Link copied". -->
+      <div class="header-menu" id="header-menu" role="menu" aria-label="Menu" hidden></div>
+      <div class="menu-toast" id="menu-toast" role="status" hidden></div>
     </header>
 
     <div class="body">

@@ -1,4 +1,4 @@
-// Starts the page: reads the data, draws the header, sidebar and panels, sets up the keyboard shortcuts,
+// Starts the page: reads the data, draws the header, sidebar and panels, sets up the menu and the keyboard shortcuts,
 // builds the map and its controls, then starts the feature modules (features.js). Each part lives in its own file;
 // this one only connects them. A missing data file or a browser that cannot draw the map never stops the other parts:
 // each shows what it has, or its "no data" sentence.
@@ -19,7 +19,8 @@ import { setupHydroWindow } from './hydrographs.js';
 import {
   setupSelection, selectCounty, selectSite, zoomToSelection, zoomToItem, panToItem, ringSite, openModulePopup,
 } from './map-select.js';
-import { startFeatures, mountFeatureCards, viewHasCards } from './features.js';
+import { setupMenu, closeMenu } from './menu.js';
+import { startFeatures, featureMenuItems, mountFeatureCards, viewHasCards } from './features.js';
 import { setupPopup, closePopup } from './popup.js';
 import { setupSearch, openSearch, closeSearch } from './search.js';
 import { setupLocate } from './locate.js';
@@ -123,7 +124,8 @@ async function start() {
   document.documentElement.dataset.shell = 'ready';
   const data = await dataLoading;
   initState(data.meta, placeCodes(data));
-  setupHeader(data.meta, openSources);
+  setupHeader(data.meta);
+  setupMenu(openSources, featureMenuItems);
   setupSidebar(data.meta);
   setupPanels(data);
   setupSources(data.meta, data.places);
@@ -133,7 +135,7 @@ async function start() {
     topics: data.meta.topics,
     openSearch,
     windowOpen: () => Boolean(document.querySelector('dialog[open]')),
-    closeOverlays: () => closeSearch() || closePopup() || stopPlayback(),
+    closeOverlays: () => closeMenu(true) || closeSearch() || closePopup() || stopPlayback(),
     goStatewide: () => setState({ fips: data.meta.statewide_fips }),
   });
   let built = { map: null, controls: null };

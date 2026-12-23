@@ -2,7 +2,8 @@
 #
 # 1. The pipeline's sections still match the notebook cells they came from, except the listed edits.
 # 2. The USGS key never appears in the repository (it belongs only in the USGS_API_KEY secret).
-# 3. Every JavaScript file parses, and the page loads no script or style from another website.
+# 3. Every JavaScript file parses, the offline app's file list (site/sw.js) is current, and the page loads no
+#    script or style from another website.
 
 name: Checks
 
@@ -44,10 +45,13 @@ jobs:
 
       - name: Every JavaScript file parses
         run: |
-          for f in site/js/*.js; do
+          for f in site/js/*.js site/js/features/*.js; do
             node --input-type=module --check < "$f" || { echo "::error file=$f::does not parse"; exit 1; }
           done
-          echo "All $(ls site/js/*.js | wc -l) files parse."
+          echo "All $(ls site/js/*.js site/js/features/*.js | wc -l) files parse."
+
+      - name: The offline app's file list is current
+        run: python tools/stamp_sw.py --check   # after any site change, run: python3 tools/stamp_sw.py
 
       - name: The page loads no code from other websites
         run: |

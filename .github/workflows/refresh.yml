@@ -34,7 +34,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 120 # a new feature's first run downloads long histories; later runs take about 10 minutes
     permissions:
       contents: read
       actions: write # needed by the keep-alive step at the end
@@ -77,39 +77,12 @@ jobs:
       - name: Check the data files and that the code still matches the notebook
         run: python -m unittest discover -s pipeline/tests -t . -v
 
-      - name: Install the test browser
-        run: |
-          pip install playwright==1.62.0
-          python -m playwright install --with-deps chromium
-
-      - name: Open the website and click through it
-        run: |
-          python -m http.server 8765 --directory site > /dev/null 2>&1 &
-          sleep 2
-          python tests/ui_smoke.py --base http://127.0.0.1:8765/ --out ui-shots
-
-      - name: Keep the browser test screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: screenshots
-          path: ui-shots
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Keep the finished website as a download
-        if: always() # also after a failed browser test, so the same files can be opened and checked by hand
+      - name: Keep the finished website for the browser tests and for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
           path: site
           retention-days: 14
-
-      - name: Package the website for GitHub Pages
-        if: vars.PUBLISH_PAGES == 'true'
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        with:
-          path: site
 
       # GitHub pauses scheduled jobs in a public repository after 60 days with no activity. This step tells GitHub to
       # keep this job switched on. It runs even if an earlier step failed.
@@ -119,10 +92,57 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/refresh.yml/enable"
 
-  deploy:
-    # Publishing is off while the repository is private. See "Going public" in README.md.
-    if: vars.PUBLISH_PAGES == 'true'
+  browser-tests:
+    # Each browser test runs on its own GitHub computer at the same time, so the morning run is not held up by them.
+    # ui_smoke.py clicks through the whole page; each ui_feature_*.py tests one feature added on GitHub.
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [ui_smoke, ui_feature_plan, ui_feature_rare, ui_feature_reports, ui_feature_droughtcast,
+               ui_feature_reservoirs, ui_feature_compare, ui_feature_print]
+    steps:
+      - name: Get the repository files (for the tests)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Get the finished website from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install the test browser
+        run: |
+          pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+
+      - name: Open the website and run ${{ matrix.test }}
+        run: |
+          python -m http.server 8765 --directory site > /dev/null 2>&1 &
+          sleep 2
+          python tests/${{ matrix.test }}.py --base http://127.0.0.1:8765/ --out shots
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots-${{ matrix.test }}
+          path: shots
+          retention-days: 14
+          if-no-files-found: ignore
+
+  deploy:
+    # Publishes only when the data were built and every browser test passed. Off while the repository is private
+    # (see "Going public" in README.md).
+    if: vars.PUBLISH_PAGES == 'true'
+    needs: [build, browser-tests]
     runs-on: ubuntu-latest
     permissions:
       pages: write    # needed to publish to GitHub Pages
@@ -131,6 +151,17 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
     steps:
+      - name: Get the finished website from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+
+      - name: Package the website for GitHub Pages
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
       # GitHub sometimes needs a moment before a just-uploaded site package shows up ("No artifacts named
       # github-pages were found", seen on the Water Data Hub site on 2026-12-21), so a first failure waits and retries.
       - name: Publish to GitHub Pages

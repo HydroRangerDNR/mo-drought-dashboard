@@ -3,4 +3,5 @@
 // How a module plugs in: README.md in this folder.
 export const FEATURE_MODULES = [
   'print',
+  'plan',
 ];

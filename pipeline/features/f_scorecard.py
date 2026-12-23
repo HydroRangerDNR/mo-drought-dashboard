@@ -84,11 +84,11 @@ def dry_wet_words(v):
 
 
 def eddi_words(pct, category):
-    """'84th percentile, higher demand than usual (ED1)'."""
+    """'84th percentile, higher than usual (ED1)'."""
     if category == "near normal":
         return f"{ordinal(pct)} percentile, near normal"
     side = "higher" if pct >= 70 else "lower"
-    return f"{ordinal(pct)} percentile, {side} demand than usual ({category})"
+    return f"{ordinal(pct)} percentile, {side} than usual ({category})"
 
 
 def months_text(end_month, months):
@@ -107,6 +107,7 @@ def months_text(end_month, months):
 PLAN_CLIMDIV = "https://www.ncei.noaa.gov/monitoring-content/data/us/climdiv/monthly/current"
 PLAN_SPI_ELEMENTS = {1: "71", 3: "73", 6: "74"}      # months -> nClimDiv element code
 PLAN_SPI_ROW = 3                                     # the SPI that is counted (see the readings above)
+PLAN_NCEI_TIME_BUDGET = 300                          # seconds each NCEI source (SPI files, EDDI files) may take
 
 
 def climdiv_series(text, code):
@@ -133,23 +134,32 @@ def county_divisions(text):
     return out
 
 
+def ncei_get(url, deadline, expect="text"):
+    """One NCEI file, unless the source has used up its time (NCEI answered a file a minute on Dec 22, 2026): then the
+    source fails as an outage and keeps its last good values, so a slow NCEI cannot hold up the daily run."""
+    left = deadline - time.time()
+    if left <= 0:
+        raise ServiceUnavailable(url, f"no answer within {PLAN_NCEI_TIME_BUDGET // 60} minutes")
+    return http_get(url, expect=expect, timeout=min(60, max(5, left)), tries=2)
+
+
 def fetch_plan_ncei():
     """1-, 3- and 6-month SPI for Missouri's six climate divisions and the state, and the statewide Palmer index."""
-    procdate = http_get(f"{PLAN_CLIMDIV}/procdate.txt", expect="text", timeout=60).strip()
+    deadline = time.time() + PLAN_NCEI_TIME_BUDGET
+    procdate = ncei_get(f"{PLAN_CLIMDIV}/procdate.txt", deadline).strip()
     kept = load_cache("source_plan_ncei.json")
     if kept and kept.get("procdate") == procdate:
         return kept                         # nothing new since the last run (NCEI updates these files monthly)
-    divisions = county_divisions(http_get(f"{PLAN_CLIMDIV}/county-to-climdivs.txt", expect="text", timeout=60))
+    divisions = county_divisions(ncei_get(f"{PLAN_CLIMDIV}/county-to-climdivs.txt", deadline))
     if len(divisions) != 115:
         raise RuntimeError(f"county-to-division list has {len(divisions)} Missouri counties")
     spi = {}
     for months, element in PLAN_SPI_ELEMENTS.items():
-        by_div = http_get(f"{PLAN_CLIMDIV}/climdiv-sp{months:02d}dv-v1.0.0-{procdate}", expect="text", timeout=180)
-        state = http_get(f"{PLAN_CLIMDIV}/climdiv-sp{months:02d}st-v1.0.0-{procdate}", expect="text", timeout=180)
+        by_div = ncei_get(f"{PLAN_CLIMDIV}/climdiv-sp{months:02d}dv-v1.0.0-{procdate}", deadline)
+        state = ncei_get(f"{PLAN_CLIMDIV}/climdiv-sp{months:02d}st-v1.0.0-{procdate}", deadline)
         spi[str(months)] = {"divisions": {f"23{d:02d}": climdiv_series(by_div, f"23{d:02d}{element}") for d in range(1, 7)},
                             "state": climdiv_series(state, f"0230{element}")}
-    pdsi_state = climdiv_series(http_get(f"{PLAN_CLIMDIV}/climdiv-pdsist-v1.0.0-{procdate}", expect="text", timeout=180),
-                                "023005")
+    pdsi_state = climdiv_series(ncei_get(f"{PLAN_CLIMDIV}/climdiv-pdsist-v1.0.0-{procdate}", deadline), "023005")
     month = max(spi[str(PLAN_SPI_ROW)]["state"])
     if any(month not in s for s in spi[str(PLAN_SPI_ROW)]["divisions"].values()):
         raise RuntimeError(f"3-month SPI for {month} is missing for some climate divisions")
@@ -206,8 +216,9 @@ def file_date(meta):
 def fetch_plan_eddi(counties):
     """1- and 4-week EDDI (z-score) per county: the mean of its sample points, as the notebook does for 2 weeks."""
     out = {}
+    deadline = time.time() + PLAN_NCEI_TIME_BUDGET
     for weeks, url in PLAN_EDDI_FILES.items():
-        arr, geo, meta = read_geotiff(http_get(url, expect="bytes", timeout=120))
+        arr, geo, meta = read_geotiff(ncei_get(url, deadline, expect="bytes"))
         county = {}
         for c in counties:
             v = grid_value_at(arr, geo, [p[0] for p in c["samples"]], [p[1] for p in c["samples"]])
@@ -375,7 +386,7 @@ def index_row(name, when, value, phase, counted):
 
 def usdm_row(place):
     k = worst10(DM_STATE.get(DM_NOW)) if place is None else county_worst(place["fips"])
-    when = f"{day_text(DM_NOW)} map, worst category on 10% or more of the area" if DM_NOW else NA
+    when = f"{day_text(DM_NOW)} map" if DM_NOW else NA
     return index_row("U.S. Drought Monitor", when, cat_name(k) if k is not None else NA, usdm_phase(k), True)
 
 
@@ -390,10 +401,13 @@ def spi_row(place, months, counted):
     v = spi_value(place, months)
     month = PLAN_NCEI.get("month")
     division = None if place is None else (PLAN_NCEI.get("division_of") or {}).get(place["fips"])
+    period = f"{months} month{'s' if months > 1 else ''}"
     when = months_text(month, months) if month else NA
-    if division:
+    if counted:
+        when = f"{period}, {when}"
+    if division and counted:
         when += f", climate division {int(division[2:])}"
-    name = f"Precipitation index (SPI), {months} month{'s' if months > 1 else ''}"
+    name = "Precipitation index (SPI)" if counted else f"SPI, {period}"
     return index_row(name, when, f"{v:+.2f}, {dry_wet_words(v)}" if is_num(v) else NA,
                      phase_at_or_below(v, PLAN_SPI_EDGES), counted)
 
@@ -426,7 +440,7 @@ def cmi_row(place):
 
 def flow_row(place):
     gages = PLAN_FLOW_BY_FIPS.get(place["fips"], []) if place else [g for g in PLAN_FLOW if g["pctl"] is not None]
-    name = "Streamflow, 28-day average"
+    name = "Streamflow (28-day)"
     if not gages and place is not None and not GAGES_BY_FIPS.get(place["fips"]):
         return index_row(name, "Streamgages in neighboring counties are on the Streams tab", "No streamgage", None, True)
     if not gages:
@@ -443,7 +457,7 @@ def flow_row(place):
 def eddi_row(place, weeks):
     d = PLAN_EDDI.get(str(weeks)) or {}
     z = (d.get("county") or {}).get(place["fips"]) if place else None
-    name = f"Evaporative demand (EDDI), {weeks} week{'s' if weeks > 1 else ''}"
+    name = "Evaporative demand (EDDI)"
     when = f"{weeks} week{'s' if weeks > 1 else ''} to {day_text(d['date'])}" if d.get("date") else NA
     if place is None:
         return index_row(name, when, f"{NA}: no statewide value", None, False)
@@ -507,6 +521,15 @@ def scorecard_table_html(rows):
     return f'<table style="border-collapse:collapse;width:100%;font-size:12px;color:{INK}">{cells}</table>'
 
 
+def hover_line(place):
+    """The map tooltip line for a county while this view is shown (site/js/features/plan.js)."""
+    phases = [r["phase"] for r in scorecard_rows(place)[0] if r["phase"] is not None]
+    if not phases:
+        return "No primary index has a value yet"
+    p = middle_phase(phases)
+    return f"Indices point to {phase_text(p)} · {phases.count(p)} of {len(phases)} primary indices"
+
+
 def statewide_summary_line():
     """Statewide, the plan works county by county, so the line counts counties instead of reading statewide values."""
     phases = [place_phase(c) for c in COUNTIES]
@@ -551,7 +574,8 @@ def scorecard_html(place):
               group_html("Precipitation index, other periods (not counted)"), scorecard_table_html(other_spi),
               group_html("Secondary indices (rapid change)"), scorecard_table_html(secondary)]
     parts.append(small_html("Trigger values from Table E1 of the 2023 Missouri Drought Mitigation and Response Plan. "
-                            "The summary and map use the middle phase of the primary indices."))
+                            "Drought Monitor: the worst category covering 10% or more of the area. The summary and "
+                            "map use the middle phase of the primary indices."))
     return panel_html(*parts)
 
 
@@ -572,11 +596,12 @@ for _g in PLAN_FLOW:
 
 # ---------------------------------------------------------------- the map view, its panels, legend and Sources rows
 PLAN_CLASSES = [(color, f"Phase {i} {name}") for i, (color, name) in enumerate(PLAN_PHASES)]
-add_view("Drought", "plan", "Plan indices", "counties", classes=PLAN_CLASSES, after="rare")
+add_view("Drought", "plan", "Plan indices", "counties", classes=PLAN_CLASSES, after="rare", module="plan")
 add_file("views/plan.json", {"classes": [list(c) for c in PLAN_CLASSES],
-                             "fips": {c["fips"]: place_phase(c) for c in COUNTIES}})
+                             "fips": {c["fips"]: place_phase(c) for c in COUNTIES},
+                             "hover": {c["fips"]: hover_line(c) for c in COUNTIES}})
 add_view_panels("plan", scorecard_html)
-add_legend("plan", legend_items_html("2023 drought plan triggers", "Phase the primary indices point to (middle value)",
+add_legend("plan", legend_items_html("2023 drought plan triggers", "Middle phase of the primary indices",
                                      [(c, l, "box") for c, l in PLAN_CLASSES]))
 
 

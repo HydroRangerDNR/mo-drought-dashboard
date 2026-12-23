@@ -21,8 +21,8 @@ DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 FEATURE = os.path.join(ROOT, "pipeline", "features", "f_scorecard.py")
 VIEW_FILE = os.path.join(DATA, "views", "plan.json")
 PHASES = ["Phase 0 Advisory", "Phase 1 Incipient", "Phase 2 Alert", "Phase 3 Conservation", "Phase 4 Emergency"]
-PRIMARY = ["U.S. Drought Monitor", "Precipitation index (SPI), 3 months", "Palmer index (PDSI)", "Crop Moisture Index",
-           "Streamflow, 28-day average"]
+PRIMARY = ["U.S. Drought Monitor", "Precipitation index (SPI)", "Palmer index (PDSI)", "Crop Moisture Index",
+           "Streamflow (28-day)"]
 PURE = ["PLAN_PHASES", "PLAN_SPI_EDGES", "PLAN_PDSI_EDGES", "PLAN_CMI_EDGES", "PLAN_EDDI_EDGES", "PLAN_EDDI_NAMES",
         "phase_at_or_below", "usdm_phase", "flow_phase", "eddi_percentile", "eddi_phase", "eddi_category",
         "middle_phase"]
@@ -113,7 +113,7 @@ class PlanFiles(unittest.TestCase):
         drought = [b["key"] for b in self.meta["view_buttons"] if b["topic"] == "Drought"]
         self.assertIn("plan", drought)
         self.assertEqual(next(b["label"] for b in self.meta["view_buttons"] if b["key"] == "plan"), "Plan indices")
-        self.assertEqual(self.meta["view_info"]["plan"], {"kind": "counties", "file": "views/plan.json"})
+        self.assertEqual(self.meta["view_info"]["plan"], {"kind": "counties", "file": "views/plan.json", "module": "plan"})
 
     def test_counties_file(self):
         self.assertEqual([label for _, label in self.view["classes"]], PHASES)
@@ -123,6 +123,17 @@ class PlanFiles(unittest.TestCase):
         colored = [p for p in self.view["fips"].values() if p is not None]
         self.assertTrue(all(0 <= p <= 4 for p in colored))
         self.assertGreaterEqual(len(colored), 100, "the Drought Monitor alone gives every county a phase")
+
+    def test_hover_lines(self):
+        """The tooltip line of each county (site/js/features/plan.js) names the same phase as the map color."""
+        self.assertEqual(sorted(self.view["hover"]), sorted(self.counties))
+        for fips, phase in self.view["fips"].items():
+            line = self.view["hover"][fips]
+            if phase is None:
+                self.assertEqual(line, "No primary index has a value yet")
+            else:
+                self.assertRegex(line, rf"^Indices point to {PHASES[phase][:7]} \({PHASES[phase][8:]}\) · \d of \d "
+                                       r"primary indices$")
 
     def test_legend(self):
         html = load("legend.json")["plan"]

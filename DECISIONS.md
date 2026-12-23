@@ -87,3 +87,17 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
   Paducah post statement PDFs without a text notice (checked Dec 22, 2026). A statement is current for 35 days
   (NWS Instruction 10-1201: updates at least monthly, expiration at most 35 days after issue) and covers its
   office's whole Missouri area, as every statement since Apr 2024 listed.
+* Dec 23 2026 (v2): on phones (maps under 600 px wide) and when no side of the map has room, the pop-up opens as a
+  bottom sheet, and if the tapped place would sit under it the map pans up just enough to keep it clear. This is the
+  one exception to "a click never moves the map", because otherwise the sheet would hide what was tapped (Zack's
+  rule that pop-ups never cover the clicked thing); it is a short upward pan, never a zoom, and instant with reduced
+  motion.
+* Dec 23 2026 (v2): views with long numbers (Plan indices, Reservoirs) give the numbers panel the chart's space
+  (`rail = "tall"`), and any rail panel that still overflows shows a scrollbar, a fade and a keyboard stop; rail text
+  wraps rather than running past the rail's width (checked for all 21 views at 1280 and 390 px).
+* Dec 23 2026 (v2): GitHub runs the data build, then the whole-page browser test and one browser test per feature on
+  separate computers at the same time; the site is published only from the main branch and only when all of them
+  pass. Test runs on other branches never publish.
+* Dec 23 2026 (v2): the plan scorecard's Crop Moisture Index row reads "Not available: NOAA discontinued the weekly
+  Crop Moisture Index; a replacement is in progress", as CPC's drought monitoring page states ("DISCONTINUED -
+  replacement product in progress", checked Dec 23, 2026). It fills in by itself if values return.

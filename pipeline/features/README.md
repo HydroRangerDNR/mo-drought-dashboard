@@ -8,7 +8,7 @@ page shows, and must never edit a notebook-derived section (`pipeline/tests/test
 | Helper | What it adds |
 |---|---|
 | `run_source(key, label, fn, keep_days=0)` | (notebook) downloads with retries; a failure keeps the last good result and shows in the Sources window |
-| `add_view(topic, key, label, kind, file=None, module=None, classes=None, after=None)` | a map view button; kind "polygons", "points" or "counties" |
+| `add_view(topic, key, label, kind, file=None, module=None, classes=None, after=None, rail=None)` | a map view button; kind "polygons", "points" or "counties"; `rail="tall"` gives the numbers panel the chart's space |
 | `add_view_panels(key, numbers, chart_title=None, chart_note=None)` | the right rail for that view, for every place (None = statewide) |
 | `add_legend(key, html)` with `legend_items_html(title, note, items)` | the legend row under the map, in the design K style |
 | `add_file(path, obj)` | any file under `site/data/` (for example `views/<key>.geojson`) |

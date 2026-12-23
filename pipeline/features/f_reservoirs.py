@@ -680,7 +680,8 @@ def reservoirs_latest():
 
 
 # ---------------------------------------------------------------- add the view
-add_view("Streams", "res", "Reservoirs", "points", module="reservoirs", classes=RES_CLASSES)
+add_view("Streams", "res", "Reservoirs", "points", module="reservoirs", classes=RES_CLASSES,
+         rail="tall")   # the lake table and the Missouri River block need the chart's space too
 add_file("views/res.geojson", feature_collection(lake_feature(n) for n in RES_NUMBERS))
 if RES_FIRST_DAY:
     for _n in RES_NUMBERS:

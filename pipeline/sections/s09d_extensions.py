@@ -17,11 +17,12 @@ RAIL_LINES = {}         # fips ("29000" = statewide) -> [html line] shown under 
 VIEW_KINDS = ("polygons", "points", "counties")
 
 
-def add_view(topic, key, label, kind, *, file=None, module=None, classes=None, after=None):
+def add_view(topic, key, label, kind, *, file=None, module=None, classes=None, after=None, rail=None):
     """Adds a map view button to a topic (after `after`, else last in the topic). kind "polygons": the feature writes
     views/<key>.geojson (Polygon features with a `color`); "points": views/<key>.geojson (Point features, see
     pipeline/features/README.md); "counties": views/<key>.json ({"classes": [[color, label]], "fips": {fips: index}}).
-    classes, when given, are the legend classes [(color, label)] (as VIEW_CLASSES)."""
+    classes, when given, are the legend classes [(color, label)] (as VIEW_CLASSES). rail="tall" gives the numbers
+    panel the chart's space too, for views whose numbers are long and whose topic chart is not about them."""
     if kind not in VIEW_KINDS:
         raise ValueError(f"unknown view kind {kind}")
     if key in VIEW_TOPIC:
@@ -33,7 +34,8 @@ def add_view(topic, key, label, kind, *, file=None, module=None, classes=None, a
     if classes:
         VIEW_CLASSES[key] = list(classes)
     default_file = f"views/{key}.json" if kind == "counties" else f"views/{key}.geojson"
-    VIEW_INFO[key] = {"kind": kind, "file": file or default_file, **({"module": module} if module else {})}
+    VIEW_INFO[key] = {"kind": kind, "file": file or default_file, **({"module": module} if module else {}),
+                      **({"rail": rail} if rail else {})}
 
 
 def add_view_panels(key, numbers, chart_title=None, chart_note=None):

@@ -596,7 +596,8 @@ for _g in PLAN_FLOW:
 
 # ---------------------------------------------------------------- the map view, its panels, legend and Sources rows
 PLAN_CLASSES = [(color, f"Phase {i} {name}") for i, (color, name) in enumerate(PLAN_PHASES)]
-add_view("Drought", "plan", "Plan indices", "counties", classes=PLAN_CLASSES, after="rare", module="plan")
+add_view("Drought", "plan", "Plan indices", "counties", classes=PLAN_CLASSES, after="rare", module="plan",
+         rail="tall")   # the scorecard table needs the chart's space too
 add_file("views/plan.json", {"classes": [list(c) for c in PLAN_CLASSES],
                              "fips": {c["fips"]: place_phase(c) for c in COUNTIES},
                              "hover": {c["fips"]: hover_line(c) for c in COUNTIES}})

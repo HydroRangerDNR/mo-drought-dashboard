@@ -338,11 +338,14 @@ def test_phone(c, browser, base, out, forecast, errors):
     u.wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
     u.draw_all_cards(page)
     c.check('phone: the point pop-up has the forecast card', u.js(page, 'return !!document.querySelector(".popup .dcast-chart");'))
-    # A phone's map is too narrow to show the pop-up beside the point; the page then docks it on the side away from
-    # the point (map-select.js dockFor), which is what is checked here.
-    mid = u.js(page, 'const r = window.droughtMap.getCanvas().getBoundingClientRect(); return r.left + r.width / 2;')
-    right = u.js(page, 'return document.querySelector(".ui-top-left").classList.contains("dock-right");')
-    c.check('phone: the pop-up docks on the side away from the tapped point', right == (p['x'] < mid), (p, mid, right))
+    # On a phone the pop-up is a bottom sheet over the lower part of the map (js/map-select.js); if
+        # the tapped point would be under it, the map moves up just enough to show it (the one allowed camera move, never
+        # a zoom).
+    u.wait_until(page, 'return !window.droughtMap.isMoving();', 10, 'the map to settle')
+    now = u.js(page, POINT_XY.format(json.dumps(site_no)))
+    sheet = u.js(page, 'return document.querySelector(".ui-top-left").classList.contains("sheet");')
+    c.check('phone: the pop-up is a bottom sheet that does not cover the tapped point',
+            sheet and not u.js(page, u.POPUP_OVER.format(*[json.dumps(now)] * 4)), (p, now))
     c.check('phone: the open pop-up is above the week slider',
             u.js(page, '''const s = document.querySelector(".dcast-week").getBoundingClientRect();
                           const e = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2);

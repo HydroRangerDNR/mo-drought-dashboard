@@ -1,6 +1,8 @@
 // The map pop-up, docked at the top left of the map as in the Esri dashboard. It can hold more than one feature: a click
 // on a streamgage or well shows the site first and its county second, with "1 of 2" paging. Buttons: previous/next,
 // collapse, close, and the "Zoom to" and "Pan to" actions. Wording of the site and county pop-ups is the web map's.
+// On a narrow map (a phone) it is a bottom sheet instead, across the lower part of the map (dock side 'sheet', chosen
+// by map-select.js): the same pop-up, with its own scroll.
 import { icon, iconButton } from './icons.js';
 import { isMissing } from './text.js';
 
@@ -220,10 +222,13 @@ export function openPopup(features, options = {}) {
   }
   page = 0;
   returnFocus = options.returnFocus || null;
-  // The pop-up and the selection tools above it move together (their container is docked left or right).
+  // The pop-up and the selection tools above it move together (their container is docked left, right, or as a
+  // bottom sheet).
   const dock = options.dock || {};
+  const sheet = dock.side === 'sheet';
   box.parentElement.classList.toggle('dock-right', dock.side === 'right');
-  box.style.width = dock.width ? `${dock.width}px` : '';
+  box.parentElement.classList.toggle('sheet', sheet);
+  box.style.width = dock.width && !sheet ? `${dock.width}px` : '';
   box.classList.remove('collapsed');
   render();
   fadeIn();
@@ -251,7 +256,31 @@ function fadeOut() {
   hideTimer = setTimeout(() => {
     box.hidden = true;
     box.replaceChildren();
+    // The selection tools go back to the top corner once the sheet has faded.
+    box.parentElement.classList.remove('sheet');
   }, FADE_MS);
+}
+
+// The height (px) the open pop-up covers at the bottom of the map when it is a bottom sheet, its selection tools
+// included; 0 when it is docked in a top corner or closed.
+export function sheetHeight() {
+  const container = box && box.parentElement;
+  return open && container.classList.contains('sheet') ? container.getBoundingClientRect().height : 0;
+}
+
+// While the pop-up is a bottom sheet, the map wrapper carries its height as --sheet-height, so map overlays near the
+// bottom of the map (the Compare date labels) can stay above it.
+function followSheetHeight(container) {
+  const wrap = container.parentElement;
+  const update = () => {
+    const height = container.classList.contains('sheet') && !box.hidden ? container.offsetHeight : 0;
+    wrap.style.setProperty('--sheet-height', `${height}px`);
+  };
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(update).observe(container);
+  }
+  new MutationObserver(update).observe(container, { attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(update).observe(box, { attributes: true, attributeFilter: ['hidden'] });
 }
 
 // Closes the pop-up; true when it was open. If the keyboard focus was in the pop-up, it goes back to where the user
@@ -288,4 +317,5 @@ export function setupPopup(container, callbacks) {
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-modal', 'false');
   container.append(box);
+  followSheetHeight(container);
 }

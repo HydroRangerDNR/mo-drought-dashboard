@@ -15,6 +15,7 @@ Usage (from the repository root, with the site served locally):
 Exit code 0 when every check passes, 1 otherwise. Needs pypdf (or the pdftotext and pdfinfo programs) to read PDFs.
 """
 import argparse
+import json
 import os
 import re
 import shutil
@@ -179,7 +180,11 @@ def test_every_view(c, browser, base, out, errors):
         for fips in (None, BOONE):
             hash_ = f'#topic={button["topic"]}&view={button["key"]}' + (f'&county={fips}' if fips else '')
             u.js(page, f'location.hash = {hash_!r}; return 1;')
-            u.wait_until(page, f'return location.hash === {hash_!r};', 10, 'the view')
+            # The page may add its own settings to the address (the DroughtCast week, the Compare date), so the
+            # topic, view and county are compared one by one.
+            u.wait_until(page, f'''const p = new URLSearchParams(location.hash.slice(1));
+              return p.get("topic") === {json.dumps(button["topic"])} && p.get("view") === {json.dumps(button["key"])}
+                && p.get("county") === {json.dumps(fips)};''', 10, 'the view')
             print_from_menu(page)
             expect = screen_texts(page)
             path = os.path.join(out, 'every-view.pdf')

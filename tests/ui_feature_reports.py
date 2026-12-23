@@ -208,17 +208,22 @@ def check_stack_popup(c, page, name, stack, phone, out):
             all(line in first for line in lines) and first.index(lines[0]) < first.index(lines[1]), first[:300])
     description = lines[-1] if len(lines) > 2 else ''
     c.check(f'{name}: the description starts with a capital letter', not description[:1].islower(), description[:60])
-    c.check(f'{name}: the map does not move on the click', u.camera(page) == start)
     c.check(f'{name}: the click selects the county of the report', u.selected_fips(page) == expected[0]['fips'])
-    covered = u.js(page, u.POPUP_OVER.format(*[json.dumps({'x': stack['x'], 'y': stack['y']})] * 4))
     if phone:
-        # On a phone the map is narrower than the pop-up and the point together: the pop-up docks on the side away
-        # from the point (js/map-select.js dockFor), as the streamgage pop-ups do.
-        right = u.js(page, 'return document.querySelector(".ui-top-left").classList.contains("dock-right");')
-        middle = u.js(page, 'return window.droughtMap.getCanvas().getBoundingClientRect().left '
-                            '+ window.droughtMap.getCanvas().clientWidth / 2;')
-        c.check(f'{name}: the pop-up docks on the side away from the tapped point', right == (stack['x'] < middle))
+        # On a phone the pop-up is a bottom sheet over the lower part of the map (js/map-select.js); if
+        # the tapped point would be under it, the map moves up just enough to show it (the one allowed camera move, never
+        # a zoom).
+        now = u.js(page, f'''const m = window.droughtMap; const p = m.project({json.dumps(stack['lngLat'])});
+          const r = m.getCanvas().getBoundingClientRect(); return {{ x: r.left + p.x, y: r.top + p.y }};''')
+        sheet = u.js(page, 'return document.querySelector(".ui-top-left").classList.contains("sheet");')
+        covered = u.js(page, u.POPUP_OVER.format(*[json.dumps(now)] * 4))
+        c.check(f'{name}: the pop-up is a bottom sheet that does not cover the tapped point', sheet and not covered,
+                [stack['x'], stack['y'], now])
+        c.check(f'{name}: the map moves only up to clear the sheet, never sideways or by a zoom',
+                u.camera(page)[2] == start[2] and abs(now['x'] - stack['x']) < 1 and now['y'] <= stack['y'] + 1)
     else:
+        c.check(f'{name}: the map does not move on the click', u.camera(page) == start)
+        covered = u.js(page, u.POPUP_OVER.format(*[json.dumps({'x': stack['x'], 'y': stack['y']})] * 4))
         c.check(f'{name}: the pop-up does not cover the clicked point', not covered)
     return pages
 

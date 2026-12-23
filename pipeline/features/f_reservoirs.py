@@ -383,22 +383,41 @@ def week_change_text(change):
     return f"{'Down' if change < 0 else 'Up'} {abs(change):.1f} ft in 7 days"
 
 
-def storage_shares(record):
-    """(percent of the conservation pool that is full, percent of the flood pool in use) for the newest storage
-    reading. The conservation pool runs from its bottom (top of inactive pool) to its top for the date; flood storage
-    is the storage above that top, as a share of the flood pool. None when the Corps reports no storage."""
-    storage = (record or {}).get("latest_storage")
-    days = (record or {}).get("conservation_days") or {}
-    bottom, flood = (record or {}).get("conservation_bottom"), (record or {}).get("flood_storage")
-    if not is_num(storage) or not days or not is_num(bottom):
-        return None, None
-    top = days[max(days)]
-    if top <= bottom:
+def shares(storage, top, bottom, flood):
+    """(percent of the conservation pool that is full, percent of the flood pool in use) for one storage, in
+    acre-feet. The conservation pool runs from its bottom to its top for the date; flood storage is the storage above
+    that top, as a share of the flood pool (top of flood pool minus top of conservation pool). (None, None) when a
+    number is missing."""
+    if not all(is_num(v) for v in (storage, top, bottom)) or top <= bottom:
         return None, None
     if storage <= top:
         return 100 * (storage - bottom) / (top - bottom), 0.0
     flood_share = 100 * (storage - top) / (flood - top) if is_num(flood) and flood > top else None
     return 100.0, flood_share
+
+
+def storage_shares(record):
+    """shares() for the newest storage reading, with today's top of the conservation pool."""
+    record = record or {}
+    tops = record.get("conservation_days") or {}
+    if not tops:
+        return None, None
+    return shares(record.get("latest_storage"), tops[max(tops)], record.get("conservation_bottom"),
+                  record.get("flood_storage"))
+
+
+def daily_shares(record, first_day):
+    """shares() for each day from first_day to today (the day's storage and the day's top of the conservation pool),
+    as two lists rounded to 0.1 percent, for the pop-up's storage chart."""
+    storages, tops = record.get("storage_days") or {}, record.get("conservation_days") or {}
+    conservation, flood, day = [], [], first_day
+    while day <= TODAY:
+        full, in_flood = shares(storages.get(day.isoformat()), tops.get(day.isoformat()),
+                                record.get("conservation_bottom"), record.get("flood_storage"))
+        conservation.append(round(full, 1) if full is not None else None)
+        flood.append(round(in_flood, 1) if in_flood is not None else None)
+        day += dt.timedelta(days=1)
+    return conservation, flood
 
 
 def storage_text(conservation, flood):
@@ -458,11 +477,11 @@ def normal_line(n):
 
 
 def hover_line(n):
-    """'Table Rock Lake · 6.0 ft below normal pool', or the pool elevation for a lake that is not compared."""
-    name = n["lake"]["name"]
+    """The tooltip's line under the lake's name, as the streamgages' "Streamgage · Below normal for the date":
+    'Reservoir · 6.0 ft below normal pool', or the pool elevation for a lake that is not compared."""
     if n["compared"] or n["pool"] is None:
-        return f"{name} · {vs_normal_text(n['feet'])}"
-    return f"{name} · Pool elevation {n['pool']:.2f} ft"
+        return f"Reservoir · {vs_normal_text(n['feet'])}"
+    return f"Reservoir · Pool elevation {n['pool']:.2f} ft"
 
 
 def popup_lines(n):
@@ -504,12 +523,14 @@ def acre_feet(v):
 
 def lake_file(n):
     """reservoirs/<id>.json: 13 months of daily pool elevation (the last reading of each day, Central time) with the
-    normal pool for each day and the top of the flood pool, plus daily storage when the Corps reports it."""
+    normal pool for each day and the top of the flood pool, plus daily storage (acre-feet, and as percent of the
+    conservation pool full and of the flood pool in use) when the Corps reports it."""
     lake, record = n["lake"], n["record"]
     first_day = dt.date.fromisoformat(RES_FIRST_DAY)
     has_storage = bool(record.get("storage_days"))
+    conservation_percent, flood_percent = daily_shares(record, first_day) if has_storage else (None, None)
     return {"id": lake["id"], "name": lake["name"], "operator": lake["operator"], "compared": lake["compared"],
-            "units": "feet above sea level",
+            "note": None if lake["compared"] else NOT_COMPARED_LINE, "units": "feet above sea level",
             "storage_units": "acre-feet" if has_storage else None,
             "flood_pool": round(record["flood"], 2) if is_num(record.get("flood")) else None,
             "conservation_bottom": acre_feet(record.get("conservation_bottom")) if has_storage else None,
@@ -518,7 +539,8 @@ def lake_file(n):
                       "pool": series_for_days(record.get("pool_days") or {}, first_day, feet_2),
                       "normal_pool": series_for_days(record.get("normal_days") or {}, first_day, feet_2),
                       "storage": series_for_days(record.get("storage_days") or {}, first_day, acre_feet) if has_storage else None,
-                      "conservation_top": series_for_days(record.get("conservation_days") or {}, first_day, acre_feet) if has_storage else None},
+                      "conservation_top": series_for_days(record.get("conservation_days") or {}, first_day, acre_feet) if has_storage else None,
+                      "conservation_percent": conservation_percent, "flood_percent": flood_percent},
             "latest": {"time": n["time"].isoformat() if n["pool"] is not None else None,
                        "pool": round(n["pool"], 2) if n["pool"] is not None else None,
                        "feet_from_normal": n["feet"], "change_7_days": n["change"],
@@ -632,6 +654,23 @@ def reservoir_numbers(place):
     return panel_html(*parts)
 
 
+def diamond_swatch(color):
+    """The map's lake symbol in the legend: a diamond with the navy outline the map draws (map-symbols.js). The hooks'
+    diamond swatch is a plain colored character, which vanishes for the white and light gray classes."""
+    return (f'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="vertical-align:middle">'
+            f'<path d="M7 1.2L12.8 7L7 12.8L1.2 7Z" fill="{color}" stroke="{NAVY}" stroke-width="1"/></svg>')
+
+
+def reservoir_legend_html(title, note):
+    """legend_items_html (section 9d) with diamond_swatch in place of its swatches; same markup otherwise."""
+    cells = "".join(f'<td style="padding:0 8px 0 0;white-space:nowrap;font-size:11.5px;line-height:1.15;'
+                    f'vertical-align:middle">{diamond_swatch(color)}<span style="margin-left:5px;vertical-align:middle">'
+                    f'{esc(label)}</span></td>' for color, label in RES_CLASSES)
+    return (f'<div style="color:{INK};line-height:1.2;white-space:nowrap;overflow:hidden"><span style="font-size:13px;'
+            f'font-weight:600">{esc(title)}</span><span style="font-size:12px;color:{INK2}"> · {esc(note)}</span></div>'
+            f'<table style="border-collapse:collapse;margin-top:4px;color:{INK}"><tr>{cells}</tr></table>')
+
+
 def reservoirs_latest():
     """(newest reading date, days old at a 7 AM run, Latest column text) for the Sources window."""
     if RES_NEWEST is None:
@@ -649,9 +688,8 @@ if RES_FIRST_DAY:
             add_file(f"reservoirs/{_n['lake']['id']}.json", lake_file(_n))
     add_file("reservoirs/mo_river_system.json", system_file())
 add_view_panels("res", reservoir_numbers)
-add_legend("res", legend_items_html(
+add_legend("res", reservoir_legend_html(
     "Reservoir level vs normal pool",
-    f"Corps of Engineers, {day_text(RES_NEWEST.astimezone(CENTRAL))}" if RES_NEWEST else "Corps of Engineers",
-    [(color, label, "diamond") for color, label in RES_CLASSES]))
+    f"Corps of Engineers, {day_text(RES_NEWEST.astimezone(CENTRAL))}" if RES_NEWEST else "Corps of Engineers"))
 add_source(("reservoirs",), "Reservoir levels", "U.S. Army Corps of Engineers", "Hourly; Missouri River system daily",
            reservoirs_latest)

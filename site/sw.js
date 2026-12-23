@@ -9,7 +9,7 @@
 //    stored: they go to the network as without a service worker. Offline, the map draws without its background.
 
 // SHELL START: written by tools/stamp_sw.py from the files of the site; do not edit by hand.
-const VERSION = '45671b9001b7';
+const VERSION = '772189f2fa66';
 const SHELL = [
   'css/controls.css',
   'css/fonts.css',
@@ -19,7 +19,6 @@ const SHELL = [
   'css/print.css',
   'fonts/nunito-sans-latin-400-normal.woff2',
   'fonts/nunito-sans-latin-500-normal.woff2',
-  'fonts/nunito-sans-latin-600-normal.woff2',
   'fonts/nunito-sans-latin-700-normal.woff2',
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
@@ -67,6 +66,7 @@ const SHELL = [
   'js/playback.js',
   'js/popup.js',
   'js/pwa.js',
+  'js/rail-scroll.js',
   'js/scale-bar.js',
   'js/search.js',
   'js/sidebar.js',

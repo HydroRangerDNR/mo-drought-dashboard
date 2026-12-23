@@ -3,13 +3,19 @@
 // and tells the parts of the page that draw it.
 //
 // Address format: #topic=Rain&view=p30&county=29019 (county left out for statewide). Each change the user makes adds a
-// browser history entry, so Back and Forward step through them.
+// browser history entry, so Back and Forward step through them. Feature modules may add a parameter of their own
+// (for example &week=4, the River DroughtCast week), which rides along unchanged (see setExtraParam).
 
 let meta = null;
 let knownPlaces = new Set();
 const listeners = [];
 
 export const state = { topic: null, view: null, fips: null };
+
+// Parameters of the address that the page itself does not use: name -> text. A link that carries one keeps it, so a
+// feature module can read it once it has loaded (ctx.state.param), and a module sets or removes its own.
+const PAGE_PARAMS = ['topic', 'view', 'county'];
+const extraParams = new Map();
 
 function statewideFips() {
   return meta.statewide_fips || '29000';
@@ -49,6 +55,7 @@ function hashFor(s) {
   if (s.fips !== statewideFips()) {
     params.set('county', s.fips);
   }
+  extraParams.forEach((value, name) => params.set(name, value));
   return `#${params.toString()}`;
 }
 
@@ -66,6 +73,34 @@ export function requestedView(buttons) {
 function readHash() {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   return { topic: params.get('topic'), view: params.get('view'), fips: params.get('county') };
+}
+
+// Takes the feature modules' parameters from the address (a shared link, or Back and Forward).
+function readExtraParams() {
+  extraParams.clear();
+  new URLSearchParams(window.location.hash.replace(/^#/, '')).forEach((value, name) => {
+    if (!PAGE_PARAMS.includes(name)) {
+      extraParams.set(name, value);
+    }
+  });
+}
+
+// A feature module's parameter in the address, or null.
+export function extraParam(name) {
+  return extraParams.has(name) ? extraParams.get(name) : null;
+}
+
+// Sets a feature module's parameter in the address (value null or undefined removes it), without a new history entry.
+export function setExtraParam(name, value) {
+  if (PAGE_PARAMS.includes(name)) {
+    return;
+  }
+  if (value === null || value === undefined) {
+    extraParams.delete(name);
+  } else {
+    extraParams.set(name, String(value));
+  }
+  writeAddress('replace');
 }
 
 // patch: any of {topic, view, fips}. A new topic without a view opens the topic's first view.
@@ -106,11 +141,15 @@ function writeAddress(mode) {
 export function initState(metaData, placeCodes) {
   meta = metaData;
   knownPlaces = new Set([statewideFips(), ...placeCodes]);
+  readExtraParams();
   Object.assign(state, cleaned(readHash()));
   // Always show the full state in the address, so it can be copied and shared from the first moment (this also tidies
   // a pasted link that names an unknown topic, view or county), without adding a history entry.
   writeAddress('replace');
-  const followAddress = () => setState(readHash(), { history: 'replace' });
+  const followAddress = () => {
+    readExtraParams();
+    setState(readHash(), { history: 'replace' });
+  };
   window.addEventListener('popstate', followAddress);
   window.addEventListener('hashchange', followAddress);
 }

@@ -3,7 +3,7 @@
 // Each module is loaded on its own after the page has started: a module that fails to load or throws in a hook is
 // skipped with a warning in the console, and the rest of the page (and the other modules) keep working.
 import { FEATURE_MODULES } from './features/index.js';
-import { state, setState, onStateChange, isStatewide } from './state.js';
+import { state, setState, onStateChange, isStatewide, extraParam, setExtraParam } from './state.js';
 import { loadJSON } from './data.js';
 import { iconButton } from './icons.js';
 import { closePopup } from './popup.js';
@@ -48,6 +48,10 @@ function stateFor(meta) {
       if (patch.county !== undefined) next.fips = patch.county;
       setState(next);
     },
+    // The module's own parameter in the page address (#topic=...&week=4), so a shared link keeps it: param(name) is
+    // its text or null; setParam(name, value) sets it, or removes it with null, without a new history entry.
+    param: (name) => extraParam(name),
+    setParam: (name, value) => setExtraParam(name, value),
     // listener({ topic, view, county }, changed: { topic, view, county }) after every change.
     subscribe(listener) {
       onStateChange((s, changed) => listener(

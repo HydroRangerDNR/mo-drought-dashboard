@@ -78,7 +78,7 @@ class DroughtForecast(unittest.TestCase):
                 self.assertEqual(p["fips"], self.gages[p["site_no"]]["fips"])
             self.assertTrue(p["fips"].startswith("29"))
             self.assertTrue(p["link"].startswith("https://water.usgs.gov/"))
-            self.assertEqual(len(p["lines"]), 3)
+            self.assertEqual(len(p["lines"]), 2)                 # issued and observed; the card shows the weeks
 
     def test_point_categories_follow_usgs_breaks(self):
         for f in self.points:
@@ -95,6 +95,7 @@ class DroughtForecast(unittest.TestCase):
         for w in weeks:
             self.assertEqual(dt.date.fromisoformat(w["date"]), issued + dt.timedelta(days=7 * w["week"]))
             self.assertTrue(w["slider_text"].endswith(f"week {w['week']} of 13"))
+            self.assertEqual(w["slider_label"], f"Week {w['week']} · {w['day']}")
 
     def test_site_entries(self):
         for site_no, s in self.forecast["sites"].items():

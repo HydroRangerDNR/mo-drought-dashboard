@@ -5,4 +5,5 @@ export const FEATURE_MODULES = [
   'print',
   'plan',
   'reservoirs',
+  'droughtcast',
 ];

@@ -4,6 +4,9 @@
 // answers again.
 let networkFailed = false;
 const listeners = [];
+
+// What a part of the page says when its data cannot be loaded without a connection.
+export const NEEDS_CONNECTION = 'Needs a connection.';
 // While the network has failed, check now and then whether it answers again (a light request that the service
 // worker lets through to the network), so the offline notice goes away once it does.
 const RECHECK_MS = 10000;

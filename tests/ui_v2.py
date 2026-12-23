@@ -484,6 +484,15 @@ def test_installable_app(c, u, browser, base, out, errors):
                                                            ('meta.json', 'counties.geojson', 'outline.geojson',
                                                             'gages.geojson', 'views/dm.geojson')),
                 json.dumps(stored)[:300])
+        # Round 4 item 5: the feature modules' data is stored after one visit too (Compare weeks stay on demand).
+        lakes = u.js(page, '''return fetch("data/views/res.geojson").then((r) => r.json())
+          .then((d) => d.features.map((f) => `reservoirs/${f.properties.id}.json`));''')
+        meta_files = u.js(page, 'return fetch("data/meta.json").then((r) => r.json()).then((m) => m.chart_files || {});')
+        charts = list(meta_files.values())
+        wanted = ['dcast/sites.json', 'compare/index.json', 'reservoirs/mo_river_system.json'] + charts + lakes
+        missing = [f for f in wanted if f not in stored['data']]
+        c.check(f'v2 app: round 4: the Drought forecast, Compare list, charts and {len(lakes)} lake records are stored '
+                'after one visit', not missing and len(lakes) >= 13 and charts, missing)
         # A streamgage record opened while online is kept for offline use.
         u.js(page, f'return fetch("data/hydro/{u.HINKSON}.json").then((r) => r.ok);')
 
@@ -503,10 +512,17 @@ def test_installable_app(c, u, browser, base, out, errors):
             except Exception:  # the page is reloading right now
                 pass
             time.sleep(0.2)
+        state = u.js(page, '''return navigator.serviceWorker.getRegistration().then((r) => ({
+          active: r.active && r.active.state, waiting: r.waiting && r.waiting.state, old: !!window.__oldPage,
+          ready: document.documentElement.dataset.ready,
+          prompt: !document.getElementById("update-prompt").hidden }));''')
         c.check('v2 app: "Reload" switches to the new version and reloads the page',
-                reloaded and u.js(page, 'return document.getElementById("update-prompt").hidden;'))
+                reloaded and u.js(page, 'return document.getElementById("update-prompt").hidden;'), state)
         u.wait_map_idle(page)
 
+        # One lake record that is not on this device (as if it were new since the visit): offline it needs a connection.
+        u.js(page, '''return caches.open("data").then((c) => c.delete(new URL("data/reservoirs/truman.json",
+          location.href).href));''')
         # Offline: the page opens from storage, with the notice, the map and its colors (no background tiles).
         page.context.set_offline(True)
         page.reload()
@@ -535,6 +551,32 @@ def test_installable_app(c, u, browser, base, out, errors):
         c.check('v2 app: offline, a record opened before draws from storage',
                 daily is not None and daily['datasets'] and daily['datasets'][0] == 'Daily flow', daily)
         page.screenshot(path=f'{out}/v2-offline-gage-popup.png')
+        page.keyboard.press('Escape')
+        u.popup_closed(page)
+        # Round 4 item 5: offline after one visit: the Drought forecast slider, the Compare button, the How rare chart.
+        u.js(page, 'location.hash = "#topic=Streams&view=dcast"; return 1;')
+        u.wait_until(page, 'const w = document.querySelector(".dcast-week"); return !!w && !w.hidden;', 15,
+                     'the week slider')
+        c.check('v2 app: round 4: offline, the Drought forecast view has its week slider', True)
+        u.js(page, 'location.hash = "#topic=Drought&view=dm"; return 1;')
+        compare = json.dumps('.ui-top-right [aria-label="Compare with a past Drought Monitor map"]')
+        u.wait_until(page, f'return !!document.querySelector({compare});', 15, 'the Compare button')
+        c.check('v2 app: round 4: offline, the Compare button is there', True)
+        u.js(page, 'location.hash = "#topic=Drought&view=rare"; return 1;')
+        u.wait_until(page, 'const c = Chart.getChart(document.getElementById("chart"));'
+                           ' return !!c && c.config.type === "line";', 15, 'the How rare chart')
+        c.check('v2 app: round 4: offline, the How rare is this chart draws', True)
+        u.js(page, 'location.hash = "#topic=Streams&view=res"; return 1;')
+        u.wait_until(page, 'return window.droughtMap.queryRenderedFeatures({ layers: ["view-res"] }).length > 0;', 20,
+                     'the lakes')
+        truman = u.js(page, '''return fetch("data/views/res.geojson").then((r) => r.json())
+          .then((d) => d.features.find((f) => f.properties.id === "truman").geometry.coordinates);''')
+        p = u.screen_point(page, truman)
+        page.mouse.click(p['x'], p['y'])
+        u.wait_until(page, 'return [...document.querySelectorAll(".popup .hydro-card")].some((c) => '
+                           'c.innerText.includes("Needs a connection."));', 15, 'the lake card')
+        c.check('v2 app: round 4: offline, a lake record not stored says "Needs a connection." (not "No daily record")',
+                'No daily record' not in u.text_of(page, '.popup'))
         page.keyboard.press('Escape')
         page.context.set_offline(False)
         # (The page checks the network again every 10 seconds while it is failing.)
@@ -773,6 +815,186 @@ def test_phone_sheet(c, u, browser, base, out, errors):
     page.context.close()
 
 
+# ---------------------------------------------------------------------------------------------- checker round 4
+RAIL_FACTS = '''const panel = (id) => { const e = document.getElementById(id);
+    return { scrolls: e.classList.contains('is-scrollable'), more: e.classList.contains('has-more'),
+             tab: e.getAttribute('tabindex'), name: e.getAttribute('aria-label'), height: e.clientHeight,
+             shown: !!e.offsetParent }; };
+  const hero = document.querySelector('#hero .hero-box');
+  return { tall: document.querySelector('.rail').classList.contains('rail-tall'), nums: panel('nums'),
+           take: panel('take'), title: panel('chart-title'), note: panel('chart-note'),
+           chart: !!document.getElementById('chart-box').offsetParent,
+           heroCut: hero.scrollHeight > hero.clientHeight + 1 };'''
+
+
+def rail(u, page):
+    time.sleep(0.3)  # the panels are checked on the next frame after they change
+    return u.js(page, RAIL_FACTS)
+
+
+def test_rail(c, u, browser, base, out, errors):
+    """Round 4 item 1: a "tall" view's numbers take the chart's space; an overflowing rail panel shows it scrolls, can
+    be scrolled with the keyboard and fades at the bottom while more is below; a panel that fits is unchanged."""
+    page = u.new_page(browser, u.DESKTOP, errors)
+    u.open_site(page, base, '#topic=Drought&view=plan')
+    facts = rail(u, page)
+    c.check('round 4: a "tall" view (Plan indices) hides the chart line, chart and note; the numbers get their space',
+            facts['tall'] and not facts['chart'] and not facts['title']['shown'] and not facts['note']['shown']
+            and facts['nums']['height'] > 400, facts)
+    pick_view(u, page, 'dm')
+    facts = rail(u, page)
+    drawn = u.js(page, 'const c = Chart.getChart(document.getElementById("chart")); return !!c && c.width > 100;')
+    c.check('round 4: leaving the tall view brings the chart line, chart and note back, with the chart drawn',
+            not facts['tall'] and facts['chart'] and facts['title']['shown'] and drawn, facts)
+    # Long and short text in the numbers panel (as a view with many rows, and one with few).
+    u.js(page, '''document.getElementById('nums').innerHTML = Array.from({ length: 40 }, (_, i) =>
+      `<div>Row ${i + 1}</div>`).join(''); return 1;''')
+    facts = rail(u, page)
+    c.check('round 4: an overflowing panel gets the keyboard focus and a name ("Numbers, scrolls"), a thin scrollbar '
+            'and the fade at the bottom', facts['nums']['scrolls'] and facts['nums']['tab'] == '0'
+            and facts['nums']['name'] == 'Numbers, scrolls' and facts['nums']['more']
+            and u.js(page, 'return getComputedStyle(document.getElementById("nums")).scrollbarWidth;') == 'thin',
+            facts['nums'])
+    page.focus('#nums')
+    page.keyboard.press('End')
+    time.sleep(0.4)
+    scrolled = u.js(page, 'const e = document.getElementById("nums"); return e.scrollTop;')
+    c.check('round 4: the keyboard scrolls the panel, and the fade goes when the end is reached',
+            scrolled > 0 and not rail(u, page)['nums']['more'], scrolled)
+    u.js(page, 'document.getElementById("nums").innerHTML = "<div>One short row</div>"; return 1;')
+    facts = rail(u, page)
+    c.check('round 4: a panel whose text fits is left as it is (no focus stop, no name, no fade)',
+            not facts['nums']['scrolls'] and facts['nums']['tab'] is None and facts['nums']['name'] is None
+            and not facts['nums']['more'], facts['nums'])
+    page.context.close()
+    # The headline is never cut, also on a laptop screen, in every view.
+    page = u.new_page(browser, {'width': 1280, 'height': 800}, errors)
+    u.open_site(page, base, '#topic=Drought&view=dm')
+    buttons = u.js(page, 'return fetch("data/meta.json").then((r) => r.json()).then((m) => m.view_buttons);')
+    cut, unflagged = [], []
+    for button in buttons:
+        u.js(page, f'location.hash = "#topic={button["topic"]}&view={button["key"]}"; return 1;')
+        time.sleep(0.5)
+        facts = rail(u, page)
+        if facts['heroCut']:
+            cut.append(button['key'])
+        unmarked = u.js(page, '''return ['take', 'nums', 'chart-title', 'chart-note'].filter((id) => {
+          const e = document.getElementById(id);
+          return e.scrollHeight > e.clientHeight + 1 && !e.classList.contains('is-scrollable'); });''')
+        unflagged += [f'{button["key"]} {name}' for name in unmarked]
+    c.check('round 4: 1280x800: the headline is never cut, and every rail panel that overflows is marked scrollable',
+            not cut and not unflagged, [cut, unflagged])
+    page.context.close()
+
+
+COVER_JS = '''const m = window.droughtMap; const box = document.querySelector('.popup').getBoundingClientRect();
+  const r = m.getCanvas().getBoundingClientRect(); const p = m.project({});
+  const x = r.left + p.x; const y = r.top + p.y;
+  return {{ covered: x >= box.left && x <= box.right && y >= box.top && y <= box.bottom, width: box.width,
+           wide: document.querySelector('.popup').classList.contains('popup-wide'),
+           sheet: document.querySelector('.ui-top-left').classList.contains('sheet') }};'''
+
+
+def test_no_cover_laptop(c, u, browser, base, out, errors):
+    """Round 4 item 2: at 1280 x 800 and 1400 x 875 a pop-up never covers the clicked thing: lakes, Drought forecast
+    gages, condition reports, streamgages and wells, clicked across the width of the map."""
+    cases = [('Streams', 'res', 'view-res'), ('Streams', 'dcast', 'view-dcast'), ('Drought', 'reports', 'view-reports'),
+             ('Streams', 'flow', 'gages'), ('Groundwater', 'wlvl', 'wells-level')]
+    for size, viewport in (('1280x800', {'width': 1280, 'height': 800}), ('1400x875', u.DESKTOP)):
+        page = u.new_page(browser, viewport, errors)
+        u.route_live(page)
+        covered, narrowest, squeezed = [], 1000, []
+        for topic, view, layer in cases:
+            u.open_site(page, base, f'#topic={topic}&view={view}')
+            lng_lat = u.js(page, f'''const f = window.droughtMap.queryRenderedFeatures({{ layers: ["{layer}"] }})[0];
+              return f.geometry.coordinates;''')
+            width = u.js(page, 'return window.droughtMap.getContainer().clientWidth;')
+            for x in range(150, width - 120, 80):
+                u.js(page, f'''const m = window.droughtMap; m.jumpTo({{ center: {json.dumps(lng_lat)}, zoom: 8 }});
+                  m.panBy([{width / 2 - x}, 0], {{ duration: 0 }}); return 1;''')
+                # The symbol must be drawn at its new place before the click, or the click would find the county.
+                u.wait_until(page, f'''const m = window.droughtMap; const p = m.project({json.dumps(lng_lat)});
+                  return m.queryRenderedFeatures([p.x, p.y], {{ layers: ["{layer}"] }}).length > 0;''', 10, 'the symbol')
+                p = u.screen_point(page, lng_lat)
+                page.mouse.click(p['x'], p['y'])
+                u.wait_until(page, 'return !!document.querySelector(".popup.is-open .popup-title");', 10, 'the pop-up')
+                u.wait_until(page, 'return !window.droughtMap.isMoving();', 5, 'the map to settle')
+                facts = u.js(page, COVER_JS.format(json.dumps(lng_lat)))
+                narrowest = min(narrowest, facts['width'])
+                if facts['wide'] and facts['width'] < 300:
+                    squeezed.append(round(facts['width']))
+                if facts['covered']:
+                    covered.append(f'{view} x={x}')
+                    page.screenshot(path=f'{out}/round4-cover-{size}-{view}-{x}.png')
+                page.keyboard.press('Escape')
+                u.popup_closed(page)
+        c.check(f'round 4: {size}: no pop-up covers the clicked lake, forecast gage, report, streamgage or well, '
+                f'clicked across the map (narrowest pop-up {narrowest:.0f} px)', not covered and narrowest >= 259,
+                covered)
+        if size == '1280x800':
+            # Where neither side has room for a 300 px site pop-up, it is narrower (260 px or more) beside the point.
+            c.check('round 4: 1280x800: where neither side has 300 px, the pop-up is narrower (260-299 px) beside the '
+                    'point', squeezed and min(squeezed) >= 259, squeezed)
+        page.context.close()
+
+
+def test_sheet_fallback(c, u, browser, base, out, errors):
+    """Round 4 item 2, last resort: a map 600 px or wider where a click falls with less than 260 px on either side (a
+    620 px window) shows the bottom sheet, and a point under it moves up into view (never a zoom)."""
+    page = u.new_page(browser, {'width': 620, 'height': 900}, errors)
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    u.wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+    lng_lat = u.js(page, '''return window.droughtMap.queryRenderedFeatures({ layers: ["gages"] })[0]
+      .geometry.coordinates;''')
+    size = u.js(page, 'const m = window.droughtMap.getContainer(); return [m.clientWidth, m.clientHeight];')
+    # Both sides short of 260 px: the room left of x is x - 35, right of it width - 77 - x.
+    x = (size[0] - 77 + 35) / 2
+    u.js(page, f'''const m = window.droughtMap; m.jumpTo({{ center: {json.dumps(lng_lat)}, zoom: 8 }});
+      m.panBy([{size[0] / 2 - x}, {size[1] / 2 - size[1] * 0.8}], {{ duration: 0 }}); return 1;''')
+    u.wait_until(page, f'''const m = window.droughtMap; const p = m.project({json.dumps(lng_lat)});
+      return m.queryRenderedFeatures([p.x, p.y], {{ layers: ["gages"] }}).length > 0;''', 10, 'the gage')
+    zoom = u.js(page, 'return window.droughtMap.getZoom();')
+    p = u.screen_point(page, lng_lat)
+    page.mouse.click(p['x'], p['y'])
+    u.wait_until(page, 'return !!document.querySelector(".popup.is-open .popup-title");', 10, 'the pop-up')
+    u.wait_until(page, 'return !window.droughtMap.isMoving();', 5, 'the map to settle')
+    time.sleep(0.3)
+    facts = u.js(page, COVER_JS.format(json.dumps(lng_lat)))
+    c.check('round 4: 620 px window, no room on either side: the pop-up is the bottom sheet, the point is moved up '
+            'above it and not covered, and the map does not zoom',
+            facts['sheet'] and not facts['covered'] and u.js(page, 'return window.droughtMap.getZoom();') == zoom,
+            [size, x, facts])
+    page.screenshot(path=f'{out}/round4-sheet-fallback-620.png')
+    page.context.close()
+
+
+def test_preload_and_fonts(c, u, browser, base, out, errors):
+    """Round 4 items 7 and 8: after the first map, the other views and the views' own data are loaded in idle moments
+    (the Drought forecast data among them); the unused weight-600 font file is neither preloaded nor fetched."""
+    page = u.new_page(browser, u.DESKTOP, errors)
+    u.open_site(page, base, '#topic=Drought&view=dm')
+    views = u.js(page, '''return fetch("data/meta.json").then((r) => r.json()).then((m) => m.view_buttons
+      .map((b) => b.key).filter((k) => !["flow", "wlvl", "wtr"].includes(k)));''')
+    ready = False
+    end = time.time() + 60
+    while time.time() < end and not ready:
+        ready = u.js(page, f'return {json.dumps(views)}.every((k) => !!window.droughtMap.getLayer("view-" + k));')
+        time.sleep(0.5)
+    fetched = u.js(page, '''return performance.getEntriesByType("resource").map((e) => e.name)
+      .filter((n) => n.includes("/data/")).map((n) => n.split("/data/")[1]);''')
+    c.check('round 4: every view\'s file is loaded and its layer added in idle moments after the first map',
+            ready, views)
+    c.check('round 4: the Drought forecast data and the Compare list are loaded in idle moments; a chart in a file '
+            'of its own stays on demand', all(f in fetched for f in ('dcast/sites.json', 'compare/index.json'))
+            and not any(f.startswith('charts/') for f in fetched), sorted(fetched)[:12])
+    fonts = u.js(page, '''return { preload: [...document.querySelectorAll('link[rel=preload]')].map((l) => l.href),
+      fetched: performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.includes("/fonts/")) };''')
+    c.check('round 4: the weight-600 font file is neither preloaded nor fetched (weight 600 uses the 700 file)',
+            not any('600-normal' in f for f in fonts['preload'] + fonts['fetched']), fonts)
+    page.context.close()
+
+
 def steps(u, c, browser, base, out, errors):
     return [
         lambda: test_point_view(c, u, browser, base, out, errors),
@@ -785,4 +1007,8 @@ def steps(u, c, browser, base, out, errors):
         lambda: test_diamond(c, u, browser, base, out, errors),
         lambda: test_installable_app(c, u, browser, base, out, errors),
         lambda: test_phone_sheet(c, u, browser, base, out, errors),
+        lambda: test_rail(c, u, browser, base, out, errors),
+        lambda: test_no_cover_laptop(c, u, browser, base, out, errors),
+        lambda: test_sheet_fallback(c, u, browser, base, out, errors),
+        lambda: test_preload_and_fonts(c, u, browser, base, out, errors),
     ]

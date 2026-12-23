@@ -11,7 +11,8 @@ each `.js`/`.mjs` file, a `//# sourceMappingURL=...` comment, was removed, becau
 | `chart.js/` | Chart.js | 4.6.3 | MIT (`chart.js/LICENSE.md`) | `dist/chart.umd.min.js`, `LICENSE.md` |
 
 The font in `../fonts/` is Nunito Sans from the npm package `@fontsource/nunito-sans` 5.3.1 (files
-`nunito-sans-latin-400-normal.woff2`, `-500-`, `-600-`, `-700-`), SIL Open Font License 1.1 (`../fonts/OFL.txt`).
+`nunito-sans-latin-400-normal.woff2`, `-500-`, `-700-`; weight 600 uses the 700 file, see `css/fonts.css`), SIL Open
+Font License 1.1 (`../fonts/OFL.txt`).
 
 To update a library: `npm install maplibre-gl@<version> chart.js@<version>` in an empty temporary folder, copy the
 files listed above over these, remove the `//# sourceMappingURL=` line at the end of each `.js`/`.mjs` file

@@ -24,6 +24,7 @@ let shownView = null;
 let fadeMs = 200;
 let hideTimers = {};
 const loadedSiteSources = new Set();
+const drawnViews = new Set(); // views drawn at least once (shown, or warmed up out of sight): no need to warm them up
 const pointsByView = new Map(); // view key -> Map(point id -> original GeoJSON feature)
 const pendingColors = new Map(); // view key -> {point id: color}, for a points view not loaded yet
 
@@ -220,6 +221,7 @@ function setVisibility(key, visibility) {
 }
 
 function fadeIn(key) {
+  drawnViews.add(key);
   clearTimeout(hideTimers[key]);
   setVisibility(key, 'visible');
   map.setPaintProperty(layerId(key), opacityProperty(key), viewKind(key) === 'points' ? 1 : FILL_OPACITY);
@@ -290,6 +292,7 @@ function idle() {
 
 // Draws a hidden view once at opacity 0, so its map tiles are made now and not when the reader picks the view.
 function warmUp(key) {
+  drawnViews.add(key);
   return new Promise((resolve) => {
     setVisibility(key, 'visible');
     map.once('idle', () => {
@@ -301,25 +304,47 @@ function warmUp(key) {
   });
 }
 
-// keys: the views to get ready (any kind but sites), most likely next first.
-export async function preloadViews(keys) {
+// Loads a view's file and adds its (hidden) layer, if that has not happened yet. Resolves to true when the layer is on
+// the map; a file that cannot be loaded now is tried again, with a message, if the reader picks the view.
+async function prepare(key) {
+  if (map.getLayer(layerId(key))) {
+    return true;
+  }
+  try {
+    const file = await loadJSON(viewFile(key));
+    if (!map.getLayer(layerId(key))) {
+      addViewLayer(key, file);
+    }
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+// keys: the views to get ready (any kind but sites), most likely next first. files: other data files the views use
+// (the feature modules' data, the charts in files of their own), read in the same idle moments.
+// Two rounds: first every file is read and every view's layer added (quick, one per idle moment, so after a few
+// seconds no view needs a download); then each view is drawn once out of sight (slower, as each waits for the map
+// to finish drawing), so it also shows at once.
+export async function preloadViews(keys, files = []) {
   await idle();
-  await Promise.all(Object.keys(siteFiles).map((file) => loadJSON(siteFiles[file]).catch(() => null)));
+  for (const path of [...Object.values(siteFiles), ...files]) {
+    await idle();
+    await loadJSON(path).catch(() => null);
+  }
+  const ready = [];
   for (const key of keys) {
     await idle();
-    let ready = Boolean(map.getLayer(layerId(key)));
-    if (!ready) {
-      try {
-        const file = await loadJSON(viewFile(key));
-        if (!map.getLayer(layerId(key))) {
-          addViewLayer(key, file);
-        }
-        ready = true;
-      } catch (error) {
-        // tried again, with a message, if the reader picks the view
-      }
+    if (await prepare(key)) {
+      ready.push(key);
     }
-    if (ready && shownView !== key && map.getLayoutProperty(layerId(key), 'visibility') === 'none') {
+  }
+  for (const key of ready) {
+    if (drawnViews.has(key)) {
+      continue; // already drawn when the reader looked at it
+    }
+    await idle();
+    if (shownView !== key && map.getLayoutProperty(layerId(key), 'visibility') === 'none') {
       await warmUp(key);
     }
   }

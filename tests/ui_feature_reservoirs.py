@@ -193,8 +193,11 @@ def check_symbols_and_legend(c, page, features):
     c.check('the legend names the six classes, "Not compared (seasonal drawdown)" among them',
             all(w in labels for w in ('More than 5 ft below normal', '2-5 ft below normal', 'Within 2 ft of normal',
                                       'Not compared (seasonal drawdown)', 'Not available')), labels)
+    # (view_info may carry more, such as "rail": "tall" for the long numbers panel.)
+    info = meta['view_info'][VIEW]
     c.check('the Reservoirs view is drawn by the reservoirs module (meta.view_info)',
-            meta['view_info'][VIEW] == {'kind': 'points', 'file': f'views/{VIEW}.geojson', 'module': 'reservoirs'})
+            {k: info.get(k) for k in ('kind', 'file', 'module')}
+            == {'kind': 'points', 'file': f'views/{VIEW}.geojson', 'module': 'reservoirs'}, info)
 
 
 def check_hover(c, page, features):

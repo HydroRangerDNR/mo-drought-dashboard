@@ -50,7 +50,15 @@ function drawPlace() {
   take.classList.toggle('has-lines', Boolean(lines));
 }
 
+// A view whose numbers are long (meta.view_info[view].rail = "tall") gives its numbers panel the space of the chart
+// line, chart and chart note, which are hidden for that view and come back on leaving it (layout.css .rail-tall).
+function setRailHeight() {
+  const info = (data.meta.view_info || {})[state.view] || {};
+  document.querySelector('.rail').classList.toggle('rail-tall', info.rail === 'tall');
+}
+
 function drawView() {
+  setRailHeight();
   const panel = ((data.panels[state.fips] || {})[state.view]) || {};
   document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');
   document.getElementById('chart-title').innerHTML = htmlOr(panel.chart_title_html, 'chart');

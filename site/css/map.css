@@ -232,6 +232,31 @@
   align-items: flex-end;
 }
 
+/* On a narrow map (a phone) the pop-up is a bottom sheet across the lower part of the map, at most 45% of the map's
+   height (map-select.js SHEET_SHARE), and scrolls inside; the selection tools ride on its top edge. It lies over
+   everything else on the map (zoom buttons, attribution, sliders) while it is open. */
+.ui-top-left.sheet {
+  z-index: 6;
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 45%;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.ui-top-left.sheet .sel-tools {
+  align-self: flex-start;
+  margin-left: 8px;
+}
+
+.ui-top-left.sheet .popup,
+.ui-top-left.sheet .popup.popup-wide {
+  width: auto;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.25);
+}
+
 .sel-tools {
   display: flex;
   background: #FFFFFF;

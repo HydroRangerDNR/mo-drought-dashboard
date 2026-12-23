@@ -1053,22 +1053,33 @@ def test_no_camera_moves(c, page, base):
 
 
 def test_phone_gage_popup(c, browser, base, out, errors):
-    """Round 3 item 3 on a phone: the gage pop-up fits beside the map buttons, its charts scroll inside it, and Expand
-    opens them full width."""
+    """Round 3 item 3 on a phone: the gage pop-up is a bottom sheet over the lower part of the map (no side of a phone's
+    map is clear of the tapped gage), the gage stays in view above it, its charts scroll inside it, and Expand opens
+    them full width."""
     page = new_page(browser, PHONE, errors, has_touch=True, is_mobile=True)
     route_live(page)
     open_site(page, base, '#topic=Streams&view=flow')
     wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
     p = site_point(page, 'gages', 'Hinkson Creek at Columbia')
     page.touchscreen.tap(p['x'], p['y'])
-    wait_until(page, 'return !document.querySelector(".popup .hydro-plot.is-loading")'
-                     ' && document.querySelectorAll(".popup canvas").length > 0;', 40, 'the hydrographs')
-    fits = js(page, '''const p = document.querySelector(".popup").getBoundingClientRect();
-                       const s = document.querySelector(".search").getBoundingClientRect();
-                       const b = document.querySelector(".popup-body");
-                       return p.left >= 0 && p.right < s.left && b.scrollHeight > b.clientHeight
-                         && getComputedStyle(b).overflowY === "auto";''')
-    c.check('round 3 item 3: phone: the gage pop-up fits beside the map buttons and scrolls inside', fits)
+    # The charts are below the site's text in the short sheet: each is drawn when scrolled into view.
+    wait_until(page, 'return document.querySelectorAll(".popup .hydro-card").length > 0'
+                     ' && !document.querySelector(".popup .hydro-plot.is-loading");', 40, 'the hydrographs')
+    draw_all_cards(page)
+    c.check('round 3 item 3: phone: the gage\'s charts draw in the sheet as they are scrolled into view',
+            js(page, 'return document.querySelectorAll(".popup canvas").length > 0;'))
+    sheet = js(page, '''const m = window.droughtMap.getCanvas().getBoundingClientRect();
+                        const s = document.querySelector(".ui-top-left").getBoundingClientRect();
+                        const b = document.querySelector(".popup-body");
+                        return document.querySelector(".ui-top-left").classList.contains("sheet")
+                          && Math.abs(s.bottom - m.bottom) < 2 && s.left - m.left < 2 && m.right - s.right < 2
+                          && s.height <= m.height * 0.45 + 1 && b.scrollHeight > b.clientHeight
+                          && getComputedStyle(b).overflowY === "auto";''')
+    c.check('round 3 item 3: phone: the gage pop-up is a bottom sheet (at most 45% of the map) that scrolls inside',
+            sheet)
+    now = site_point(page, 'gages', 'Hinkson Creek at Columbia')
+    c.check('round 3 item 3: phone: the sheet does not cover the tapped gage',
+            not js(page, POPUP_OVER.format(*[json.dumps(now)] * 4)), now)
     page.screenshot(path=f'{out}/15-phone-gage-popup.png')
     page.click('.popup .hydro-expand')
     wait_until(page, 'return document.getElementById("hydro-window").open;', 10, 'the Expand window')

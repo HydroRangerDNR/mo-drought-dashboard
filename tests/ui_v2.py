@@ -646,6 +646,133 @@ def test_diamond(c, u, browser, base, out, errors):
     page.context.close()
 
 
+# ---------------------------------------------------------------------------------------------- phone bottom sheet
+# A gage in the lower part of the phone's map (under where the sheet will be), and one in the upper part, as
+# { name, lngLat, x, y } in page pixels.
+GAGE_AT = '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
+  const all = m.queryRenderedFeatures({ layers: ['gages'] }).map((f) => {
+    const p = m.project(f.geometry.coordinates);
+    return { name: f.properties.site_name, lngLat: f.geometry.coordinates, x: r.left + p.x, y: r.top + p.y, my: p.y };
+  }).filter((g) => g.x > r.left + 70 && g.x < r.right - 70);
+  const low = all.filter((g) => g.my > r.height * 0.6 && g.my < r.height - 40).sort((a, b) => b.my - a.my)[0];
+  const high = all.filter((g) => g.my > 70 && g.my < r.height * 0.35).sort((a, b) => a.my - b.my)[0];
+  return { low, high, mapTop: r.top, mapHeight: r.height };'''
+SHEET_FACTS = '''const m = window.droughtMap.getCanvas().getBoundingClientRect();
+  const box = document.querySelector('.ui-top-left'); const s = box.getBoundingClientRect();
+  return { sheet: box.classList.contains('sheet'), top: s.top, height: s.height, mapBottom: m.bottom,
+           mapHeight: m.height, zoom: window.droughtMap.getZoom(), moving: window.droughtMap.isMoving() };'''
+
+
+def screen_of(u, page, lng_lat):
+    return u.js(page, f'''const m = window.droughtMap; const p = m.project({json.dumps(lng_lat)});
+      const r = m.getCanvas().getBoundingClientRect(); return {{ x: r.left + p.x, y: r.top + p.y }};''')
+
+
+def test_phone_sheet(c, u, browser, base, out, errors):
+    """On a phone (390 x 844) the pop-up is a bottom sheet; a tapped site under it is moved up into view with a short,
+    gentle pan (never a zoom), a site above it does not move the map, and paging, Collapse, Expand and Esc work as in
+    the docked pop-up. A desktop map keeps the docked pop-up."""
+    page = u.new_page(browser, u.PHONE, errors, has_touch=True, is_mobile=True)
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    u.wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+    gages = u.js(page, GAGE_AT)
+    low, high = gages['low'], gages['high']
+    # A gage above the sheet: no camera move.
+    start = u.camera(page)
+    page.touchscreen.tap(high['x'], high['y'])
+    u.wait_until(page, 'return !!document.querySelector(".popup.is-open .popup-title");', 15, 'the pop-up')
+    time.sleep(0.6)
+    facts = u.js(page, SHEET_FACTS)
+    c.check('phone sheet: the pop-up is a bottom sheet across the bottom of the map, at most 45% of its height',
+            facts['sheet'] and abs(facts['top'] + facts['height'] - facts['mapBottom']) < 2
+            and facts['height'] <= facts['mapHeight'] * 0.45 + 1, facts)
+    c.check('phone sheet: a tapped gage above the sheet does not move the map, and is not covered',
+            u.camera(page) == start and not u.js(page, u.POPUP_OVER.format(*[json.dumps(high)] * 4)), high)
+    count = u.text_of(page, '.popup-count')
+    page.click('.popup [aria-label="Next feature"]')
+    title = u.text_of(page, '.popup-title')
+    c.check('phone sheet: paging works ("1 of 2", then the county)', count == '1 of 2' and title.endswith('County'),
+            [count, title])
+    page.click('.popup [aria-label="Previous feature"]')
+    opened = u.js(page, SHEET_FACTS)
+    page.click('.popup-head [aria-label="Collapse"]')
+    collapsed = u.js(page, SHEET_FACTS)
+    page.click('.popup-head [aria-label="Expand"]')
+    # Collapsed: the selection tools, the paging row and the title row are left (about 135 px).
+    c.check('phone sheet: Collapse shrinks the sheet to its title, still at the bottom of the map',
+            collapsed['sheet'] and collapsed['height'] < 150 and collapsed['height'] < opened['height'] - 50
+            and abs(collapsed['top'] + collapsed['height'] - collapsed['mapBottom']) < 2, collapsed)
+    page.click('.popup .hydro-expand')
+    u.wait_until(page, 'return document.getElementById("hydro-window").open;', 10, 'the Expand window')
+    page.keyboard.press('Escape')
+    c.check('phone sheet: Expand opens the charts window from the sheet',
+            not u.js(page, 'return document.getElementById("hydro-window").open;'))
+    page.keyboard.press('Escape')
+    closed = u.popup_closed(page)
+    time.sleep(0.3)
+    c.check('phone sheet: Esc closes the sheet, and the selection tools go back to the top corner',
+            closed and not u.js(page, 'return document.querySelector(".ui-top-left").classList.contains("sheet");'))
+    # A gage under the sheet: the map moves up just enough, gently, without zooming.
+    zoom = u.js(page, 'return window.droughtMap.getZoom();')
+    center = u.js(page, 'return window.droughtMap.getCenter().lng;')
+    u.js(page, '''const m = window.droughtMap; window.__panMs = null;
+      m.once('movestart', () => { const t0 = performance.now();
+        m.once('moveend', () => { window.__panMs = performance.now() - t0; }); }); return 1;''')
+    page.touchscreen.tap(low['x'], low['y'])
+    u.wait_until(page, 'return !!document.querySelector(".popup.is-open .popup-title");', 15, 'the pop-up')
+    u.wait_until(page, 'return window.__panMs !== null;', 10, 'the pan to end')
+    pan_ms = u.js(page, 'return window.__panMs;')
+    facts = u.js(page, SHEET_FACTS)
+    now = screen_of(u, page, low['lngLat'])
+    gap = facts['mapBottom'] - facts['mapHeight'] * 0.45 - now['y']
+    c.check('phone sheet: a tapped gage under the sheet is moved up above it (24 px clear of the sheet\'s full height)',
+            not u.js(page, u.POPUP_OVER.format(*[json.dumps(now)] * 4)) and 20 <= gap <= 30, [low, now, gap])
+    c.check('phone sheet: that move is a short, gentle vertical pan (about 0.3 s), never a zoom',
+            100 < pan_ms < 2000 and abs(facts['zoom'] - zoom) < 1e-9
+            and abs(u.js(page, 'return window.droughtMap.getCenter().lng;') - center) < 1e-9
+            and abs(now['x'] - low['x']) < 1 and 0 < low['y'] - now['y'] < facts['mapHeight'] * 0.45,
+            [low, now, pan_ms])
+    page.screenshot(path=f'{out}/v2-phone-sheet-moved-up.png')
+    page.keyboard.press('Escape')
+    page.context.close()
+
+    # With reduced motion the same move happens at once.
+    page = u.new_page(browser, u.PHONE, errors, has_touch=True, is_mobile=True, reduced_motion='reduce')
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    u.wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
+    low = u.js(page, GAGE_AT)['low']
+    page.touchscreen.tap(low['x'], low['y'])
+    u.wait_until(page, 'return !!document.querySelector(".popup.is-open .popup-title");', 15, 'the pop-up')
+    now = screen_of(u, page, low['lngLat'])
+    c.check('phone sheet: with reduced motion the gage is moved above the sheet at once',
+            not u.js(page, 'return window.droughtMap.isMoving();') and now['y'] < low['y'] - 1
+            and not u.js(page, u.POPUP_OVER.format(*[json.dumps(now)] * 4)), [low, now])
+    page.keyboard.press('Escape')
+    # A search pick in the south: one pan brings it above where the sheet opens.
+    u.popup_closed(page)
+    page.click('.search [aria-label="Search"]')
+    page.keyboard.type(low['name'][:18])
+    u.wait_until(page, f'return document.querySelector(".search-list").innerText.includes({json.dumps(low["name"])});',
+                 10, 'the search result')
+    page.click(f'.search-list li:has-text({json.dumps(low["name"])})')
+    u.wait_until(page, 'return !!document.querySelector(".popup.is-open .popup-title");', 15, 'the pop-up')
+    now = screen_of(u, page, low['lngLat'])
+    c.check('phone sheet: a site picked by search shows above the sheet',
+            not u.js(page, u.POPUP_OVER.format(*[json.dumps(now)] * 4)), now)
+    page.context.close()
+
+    # A desktop map keeps the docked pop-up.
+    page = u.new_page(browser, u.DESKTOP, errors)
+    u.route_live(page)
+    u.open_site(page, base, '#topic=Streams&view=flow')
+    u.open_site_popup(page, 'gages', u.HINKSON)
+    c.check('phone sheet: a desktop map keeps the pop-up docked in a top corner (no sheet)',
+            not u.js(page, 'return document.querySelector(".ui-top-left").classList.contains("sheet");'))
+    page.context.close()
+
+
 def steps(u, c, browser, base, out, errors):
     return [
         lambda: test_point_view(c, u, browser, base, out, errors),
@@ -657,4 +784,5 @@ def steps(u, c, browser, base, out, errors):
         lambda: test_module_context(c, u, browser, base, out, errors),
         lambda: test_diamond(c, u, browser, base, out, errors),
         lambda: test_installable_app(c, u, browser, base, out, errors),
+        lambda: test_phone_sheet(c, u, browser, base, out, errors),
     ]

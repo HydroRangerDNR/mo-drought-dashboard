@@ -266,27 +266,26 @@ def check_view_size(c, browser, base, out, errors, viewport, name, features):
     u.draw_all_cards(page)
     facts = u.js(page, CHART_FACTS)
     c.check(f'{name}: Table Rock pop-up draws its three charts', all(f['datasets'] for f in facts), [f['title'] for f in facts])
-    c.check(f'{name}: the click did not move the map', u.camera(page) == before)
+    if viewport != u.PHONE:
+        c.check(f'{name}: the click did not move the map', u.camera(page) == before)
     width = u.js(page, 'return document.querySelector(".popup").getBoundingClientRect().width;')
     c.check(f'{name}: the pop-up fits the screen', width <= viewport['width'], width)
     bad = u.bad_text(page)
     c.check(f'{name}: no NaN, null, None or undefined on screen', not bad, bad[:5])
     shot(page, f'{out}/res-{name}.png')
-    covered = u.js(page, u.POPUP_OVER.format(*[json.dumps(p)] * 4))
     if viewport != u.PHONE:
+        covered = u.js(page, u.POPUP_OVER.format(*[json.dumps(p)] * 4))
         c.check(f'{name}: the pop-up does not cover Table Rock', not covered, p)
     else:
-        # On a phone the map (about 330 px) is narrower than a pop-up beside any point, so the framework docks it on
-        # the side away from the point (map-select.js dockFor); Collapse then shows the lake again.
-        away_js = ('const pop = document.querySelector(".popup").getBoundingClientRect();'
-                   f' return {p["x"]} < window.innerWidth / 2 ? pop.right > {p["x"]} : pop.left < {p["x"]};')
-        away = u.js(page, away_js)
-        page.click('.popup-head [aria-label="Collapse"]')
-        time.sleep(0.4)
-        uncovered = not u.js(page, u.POPUP_OVER.format(*[json.dumps(p)] * 4))
-        c.check(f'{name}: the pop-up docks on the side away from Table Rock, and Collapse uncovers it',
-                away and uncovered, [covered, away, uncovered])
-        shot(page, f'{out}/res-{name}-collapsed.png')
+        # On a phone the pop-up is a bottom sheet over the lower part of the map (js/map-select.js); if
+        # the tapped point would be under it, the map moves up just enough to show it (the one allowed camera move, never
+        # a zoom).
+        now = u.screen_point(page, feature['geometry']['coordinates'])
+        sheet = u.js(page, 'return document.querySelector(".ui-top-left").classList.contains("sheet");')
+        covered = u.js(page, u.POPUP_OVER.format(*[json.dumps(now)] * 4))
+        c.check(f'{name}: the pop-up is a bottom sheet that does not cover Table Rock', sheet and not covered, [p, now])
+        c.check(f'{name}: the map moves only up to clear the sheet, never sideways or by a zoom',
+                u.camera(page)[2] == before[2] and abs(now['x'] - p['x']) < 1 and now['y'] <= p['y'] + 1, [p, now])
     page.context.close()
 
 

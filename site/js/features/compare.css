@@ -76,10 +76,11 @@
   background: #F3F3F3;
 }
 
-/* The date of each side, beside the divider, above the picker bar. */
+/* The date of each side, beside the divider, above the picker bar, and above the pop-up when it is a bottom sheet on a
+   phone (popup.js sets --sheet-height on the map). */
 .compare-label {
   position: absolute;
-  bottom: 116px;
+  bottom: max(116px, calc(var(--sheet-height, 0px) + 10px));
   z-index: 3;
   padding: 2px 8px;
   background: rgba(255, 255, 255, 0.92);
@@ -162,6 +163,6 @@
   }
 
   .compare-label {
-    bottom: 98px;
+    bottom: max(98px, calc(var(--sheet-height, 0px) + 10px));
   }
 }

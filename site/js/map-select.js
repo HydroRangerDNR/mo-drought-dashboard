@@ -8,9 +8,13 @@
 // the click, a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything
 // outside the selected county. Only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons,
 // the Zoom to selection button, and a gentle pan after a search or "Use my location" when the place is not on screen.
+// On a narrow map (a phone, under 600 px wide) no side of the map is clear of the tapped point, so the pop-up is a
+// bottom sheet over the lower part of the map instead (at most 45% of its height). That brings the one exception to
+// "the map never moves": when the tapped point would be under the sheet, the map moves up just far enough to show it
+// above the sheet (a short, gentle pan, at once with reduced motion; never a zoom).
 import { state, setState, isStatewide, onStateChange } from './state.js';
 import {
-  openPopup, closePopup, popupFips, siteContent, countyContent, pointContent,
+  openPopup, closePopup, popupFips, siteContent, countyContent, pointContent, sheetHeight,
 } from './popup.js';
 import { pointsAt, pickedKind } from './map-hover.js';
 import { pointFeature } from './map-views.js';
@@ -20,6 +24,10 @@ import { isMissing } from './text.js';
 import { CardGroup, addSpecCards } from './cards.js';
 
 const MASK_OPACITY = 0.2;
+const SHEET_BELOW_WIDTH = 600; // px: a map narrower than this shows the pop-up as a bottom sheet
+const SHEET_SHARE = 0.45; // the sheet's greatest height, as a share of the map's height (map.css .sheet)
+const SHEET_GAP = 24; // px kept clear between a tapped point and the top of the sheet
+const SHEET_PAN_MS = 300;
 
 let map = null;
 let meta = null;
@@ -92,11 +100,18 @@ function countyFeature(fips) {
   return countyByFips.get(fips) || null;
 }
 
+function isNarrowMap() {
+  return map.getContainer().clientWidth < SHEET_BELOW_WIDTH;
+}
+
 // Where the pop-up docks, so that it does not cover the clicked or chosen point (in map pixels): the top corner on the
 // side with room for it beside the point. A site's pop-up (wide) is 400 px, or narrower (down to 300 px) when that
-// is what fits beside the point; a county's is 272 px. On a map too narrow for either, the side away from the point.
-// Returns { side: 'left' | 'right', width (px, or null for the usual width) }.
+// is what fits beside the point; a county's is 272 px. On a narrow map, a bottom sheet (see keepAboveSheet).
+// Returns { side: 'left' | 'right' | 'sheet', width (px, or null for the usual width) }.
 function dockFor(point, wide) {
+  if (isNarrowMap()) {
+    return { side: 'sheet', width: null };
+  }
   const mapWidth = map.getContainer().clientWidth;
   const usual = Math.min(wide ? 400 : 272, mapWidth - 80);
   const least = Math.min(wide ? 300 : 272, usual);
@@ -114,6 +129,26 @@ function dockFor(point, wide) {
   return { side: point.x < mapWidth / 2 ? 'right' : 'left', width: null };
 }
 
+// The height the bottom sheet takes (px): a pop-up with charts or cards grows to the sheet's full height as they load,
+// so that height is kept clear for it from the start; a short one (a county) covers only its own height.
+function sheetCover(item) {
+  const full = map.getContainer().clientHeight * SHEET_SHARE;
+  return item && (item.mount || item.wide) ? full : Math.min(full, sheetHeight());
+}
+
+// After a pop-up opens as a bottom sheet: if the tapped point (map pixels) is under the sheet, or too close to its
+// top, move the map up just enough to show the point above it.
+function keepAboveSheet(point, item) {
+  if (!isNarrowMap() || !point) {
+    return;
+  }
+  const clearBottom = map.getContainer().clientHeight - sheetCover(item) - SHEET_GAP;
+  const below = point.y - clearBottom;
+  if (below > 0) {
+    map.panBy([0, below], { duration: duration(SHEET_PAN_MS) });
+  }
+}
+
 function onMapClick(event) {
   const picked = pointsAt(event.point)[0];
   const hit = map.queryRenderedFeatures(event.point, { layers: ['counties-fill'] })[0];
@@ -128,6 +163,7 @@ function onMapClick(event) {
     const fips = picked.properties.fips || (hit && hit.properties.fips);
     const county = isMissing(fips) ? null : countyFeature(String(fips));
     openPopup([item, county && countyItem(county)], { returnFocus: map.getCanvas(), dock: dockFor(event.point, true) });
+    keepAboveSheet(event.point, item);
     ringSite(item.lngLat);
     if (county) {
       setState({ fips: county.properties.fips });
@@ -147,8 +183,11 @@ function onMapClick(event) {
     setState({ fips: meta.statewide_fips });
     return;
   }
-  openPopup([countyItem(countyFeature(fips) || hit)], { returnFocus: map.getCanvas(), dock: dockFor(event.point) });
+  const item = countyItem(countyFeature(fips) || hit);
+  openPopup([item], { returnFocus: map.getCanvas(), dock: dockFor(event.point) });
   setState({ fips });
+  // After the selection tools have appeared on the sheet's top edge, so the sheet's height is final.
+  keepAboveSheet(event.point, item);
 }
 
 // Points of a points view can sit on one spot (a station that reports every week from the same place): the pop-up
@@ -182,6 +221,7 @@ function openPoints(event, picked) {
   if (county) {
     setState({ fips: county.properties.fips });
   }
+  keepAboveSheet(event.point, top);
 }
 
 // ------------------------------------------------------------------ highlight and veil
@@ -234,16 +274,20 @@ function bringIntoView([w, s, e, n]) {
     if (high > max - margin) return max - margin - high;
     return 0;
   };
+  // On a narrow map the pop-up will be a bottom sheet: the place must show in the part above it.
+  const clearHeight = isNarrowMap() ? box.clientHeight * (1 - SHEET_SHARE) : box.clientHeight;
   const dx = shift(a.x, b.x, box.clientWidth);
-  const dy = shift(a.y, b.y, box.clientHeight);
+  const dy = shift(a.y, b.y, clearHeight);
   if (dx || dy) {
     map.panBy([-dx, -dy], { duration: duration(600) });
   }
   return { x: (a.x + b.x) / 2 + dx, y: (a.y + b.y) / 2 + dy };
 }
 
+// Fits a county on the map; on a narrow map, in the part above the bottom sheet when the pop-up is open.
 function fitCounty(bounds) {
-  map.fitBounds(bounds, { padding: 40, maxZoom: 9, duration: duration(800) });
+  const padding = { top: 40, right: 40, left: 40, bottom: 40 + sheetHeight() };
+  map.fitBounds(bounds, { padding, maxZoom: 9, duration: duration(800) });
 }
 
 // Selects a county as a click on it would, with its pop-up (used by search and "Use my location").
@@ -277,6 +321,7 @@ export function selectSite(feature, kind, options = {}) {
 // A pop-up page that a feature module asks for (features.js, ctx.popup.open): { title, content (an element or text),
 // cards (card descriptions, see features/README.md), lngLat (optional: the place it is about, ringed on the map and
 // kept clear of the pop-up) }. Like every other pop-up it never moves the map.
+// (On a narrow map, the place moves up above the bottom sheet if the sheet would hide it, as after a tap.)
 export function openModulePopup(page) {
   const cards = Array.isArray(page.cards) ? page.cards : [];
   const item = {
@@ -298,6 +343,9 @@ export function openModulePopup(page) {
   const point = item.lngLat ? map.project(item.lngLat) : { x: map.getContainer().clientWidth, y: 0 };
   openPopup([item], { focus: Boolean(page.focus), returnFocus: page.returnFocus, dock: dockFor(point, item.wide) });
   ringSite(item.lngLat);
+  if (item.lngLat) {
+    keepAboveSheet(point, item);
+  }
 }
 
 // The selection toolbar's "Zoom to selection" button.
@@ -308,10 +356,16 @@ export function zoomToSelection() {
   }
 }
 
-// Pop-up actions.
+// Pop-up actions. With a bottom sheet open, the place goes to the middle of the part of the map above the sheet.
+function clearCenterOffset() {
+  return [0, -sheetHeight() / 2];
+}
+
 export function zoomToItem(item) {
   if (item.lngLat) {
-    map.flyTo({ center: item.lngLat, zoom: Math.max(map.getZoom(), 10), duration: duration(800) });
+    map.flyTo({
+      center: item.lngLat, zoom: Math.max(map.getZoom(), 10), offset: clearCenterOffset(), duration: duration(800),
+    });
   } else if (item.bounds) {
     fitCounty(item.bounds);
   }
@@ -321,7 +375,7 @@ export function panToItem(item) {
   const center = item.lngLat
     || (item.bounds && [(item.bounds[0] + item.bounds[2]) / 2, (item.bounds[1] + item.bounds[3]) / 2]);
   if (center) {
-    map.panTo(center, { duration: duration(600) });
+    map.panTo(center, { offset: clearCenterOffset(), duration: duration(600) });
   }
 }
 

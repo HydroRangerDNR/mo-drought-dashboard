@@ -295,14 +295,11 @@ def test_click_left(c, page, size, out, phone):
     pop = rect(page, '.popup')
     covered = pop and pop['left'] <= target['x'] <= pop['right'] and pop['top'] <= target['y'] <= pop['bottom']
     if phone:
-        # On a 390 px phone a 272 px pop-up cannot sit beside a click in the middle of the map; the page docks it on
-        # the side away from the click (map-select.js dockFor). Checked here; the cover itself is reported, not failed.
-        right = js(page, 'return document.querySelector(".ui-top-left").classList.contains("dock-right");')
-        box = map_box(page)
-        c.check(f'{size}: the pop-up docks on the side away from the click',
-                right == (target['x'] < (box['left'] + box['right']) / 2), [right, target])
-        if covered:
-            print(f'NOTE  {size}: the docked pop-up covers the clicked spot (the phone map is too narrow for both)')
+        # On a phone the pop-up is a bottom sheet over the lower part of the map (js/map-select.js), clear of a click
+        # in the upper part, as here.
+        sheet = js(page, 'return document.querySelector(".ui-top-left").classList.contains("sheet");')
+        c.check(f'{size}: the pop-up is a bottom sheet that does not cover the clicked spot', sheet and not covered,
+                [pop, target])
     else:
         c.check(f'{size}: the pop-up does not cover the clicked spot', not covered, [pop, target])
     label_rects = js(page, '''return [...document.querySelectorAll('.compare-label')].filter((e) => !e.hidden)

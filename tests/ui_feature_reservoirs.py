@@ -256,6 +256,10 @@ def check_view_size(c, browser, base, out, errors, viewport, name, features):
     u.open_site(page, base, HASH)
     drawn = u.rendered_count(page, [f'view-{VIEW}'])
     c.check(f'{name}: the Reservoirs view draws its lakes on the opening map ({drawn} of 13 in view)', drawn >= 10, drawn)
+    # The statewide rail (lake table and Missouri River block) scrolls down but never runs past the rail's width
+    # (Dec 23: "Carryover multiple use zone ..." on one line pushed the panel 92 px wider at 1280 px).
+    widths = u.js(page, "const n = document.querySelector('#nums'); return [n.scrollWidth, n.clientWidth];")
+    c.check(f'{name}: the rail numbers fit the rail width (no sideways overflow)', widths[0] <= widths[1] + 1, widths)
     feature = next(f for f in features if f['properties']['id'] == 'table_rock')
     p = lake_point(page, feature['geometry']['coordinates'])
     before = u.camera(page)

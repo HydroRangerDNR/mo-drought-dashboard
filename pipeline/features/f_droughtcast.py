@@ -294,10 +294,13 @@ def dcast_count_table_html(rows):
     """[(label, {key: count})] -> a table with a column per category, styled like rows_html."""
     order = ["moderate", "severe", "extreme", "none"]
     heads = [DCAST_CLASSES[key]["short"] for key in order]
-    cell = f"padding:1px 0 1px 8px;border-bottom:1px solid {LINE};text-align:right;white-space:nowrap"
-    first = f"padding:1px 0;border-bottom:1px solid {LINE};white-space:nowrap"
+    # Labels and headings may wrap and the number columns are a little narrower, so the table fits the rail at
+    # 1280 px (on one line each, "Observed, Dec 21" and "No drought" pushed it 32 px past the rail, Dec 23).
+    cell = f"padding:1px 0 1px 6px;border-bottom:1px solid {LINE};text-align:right;white-space:nowrap"
+    head_cell = f"padding:1px 0 1px 6px;border-bottom:1px solid {LINE};text-align:right;vertical-align:bottom"
+    first = f"padding:1px 0;border-bottom:1px solid {LINE};vertical-align:top"
     head = (f'<tr><td style="{first}"></td>'
-            + "".join(f'<td style="{cell};color:{INK2};font-weight:600">{esc(h)}</td>' for h in heads) + "</tr>")
+            + "".join(f'<td style="{head_cell};color:{INK2};font-weight:600">{esc(h)}</td>' for h in heads) + "</tr>")
     body = ""
     for label, counts in rows:
         body += f'<tr><td style="{first}">{esc(label)}</td>' + "".join(f'<td style="{cell}">{counts[k]}</td>' for k in order) + "</tr>"

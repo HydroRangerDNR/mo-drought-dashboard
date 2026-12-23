@@ -596,6 +596,16 @@ def system_rows():
     return rows
 
 
+def system_rows_html(rows):
+    """The system rows in the design K row style, except that values wrap: the notebook's rows_html keeps values on
+    one line, and "Carryover multiple use zone (water held for drought years)" then ran past the rail's width."""
+    line = f"border-bottom:1px solid {LINE};vertical-align:top;line-height:1.3"
+    cells = "".join(f'<tr><td style="padding:1px 0;width:42%;{line}">{esc(label)}</td>'
+                    f'<td style="padding:1px 0 1px 8px;text-align:right;{line}">{esc(value)}</td></tr>'
+                    for label, value, _red in rows)
+    return f'<table style="border-collapse:collapse;width:100%;font-size:12px;color:{INK}">{cells}</table>'
+
+
 def system_file():
     """reservoirs/mo_river_system.json: daily storage of the six dams together (million acre-feet) and the zones."""
     first_day = dt.date.fromisoformat(RES_FIRST_DAY)
@@ -650,7 +660,7 @@ def reservoir_numbers(place):
                         "conservation pool). Storage: share of the conservation pool that is full.")]
     if place is None:
         parts += [group_html("Missouri River reservoirs upstream (six dams, Montana to South Dakota)"),
-                  rows_html(system_rows())]
+                  system_rows_html(system_rows())]
     return panel_html(*parts)
 
 

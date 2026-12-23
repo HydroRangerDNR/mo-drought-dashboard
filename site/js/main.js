@@ -26,6 +26,7 @@ import { setupPopup, closePopup } from './popup.js';
 import { setupSearch, openSearch, closeSearch } from './search.js';
 import { setupLocate } from './locate.js';
 import { setupPlayback, showPlaybackFor, stopPlayback } from './playback.js';
+import { endTakeover } from './exclusive.js';
 import { setupKeyboard } from './keyboard.js';
 import { EMPTY } from './geo.js';
 
@@ -136,7 +137,9 @@ async function start() {
     topics: data.meta.topics,
     openSearch,
     windowOpen: () => Boolean(document.querySelector('dialog[open]')),
-    closeOverlays: () => closeMenu(true) || closeSearch() || closePopup() || stopPlayback(),
+    // Esc closes the menu, the search box or the pop-up first, then ends a takeover of the map (the playback, or a
+    // feature module's such as the Compare swipe), and only then returns to statewide.
+    closeOverlays: () => closeMenu(true) || closeSearch() || closePopup() || stopPlayback() || endTakeover(),
     goStatewide: () => setState({ fips: data.meta.statewide_fips }),
   });
   let built = { map: null, controls: null };

@@ -24,3 +24,15 @@ export function releaseMap(name) {
 export function mapHolder() {
   return holder ? holder.name : null;
 }
+
+// Ends whoever holds the map, as Esc does once no pop-up, menu or search box is left to close; true when something
+// was ended (so Esc does not also return the page to statewide).
+export function endTakeover() {
+  if (!holder) {
+    return false;
+  }
+  const previous = holder;
+  holder = null;
+  previous.stop();
+  return true;
+}

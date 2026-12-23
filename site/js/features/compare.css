@@ -135,6 +135,12 @@
   background: #F3F3F3;
 }
 
+/* The playback button is hidden while the comparison is open: it would sit under the divider, and the playback and the
+   comparison take over the map one at a time. Closing the comparison shows it again. */
+.map-wrap.comparing .playback {
+  display: none;
+}
+
 /* The Compare map button while the comparison is open. */
 .compare-button[aria-pressed="true"] {
   background: #E3EEF7;
@@ -148,13 +154,13 @@
   display: none;
 }
 
-/* Phones and narrow windows: the playback button sits at the left above the scale bar, so the bar starts right of it
-   and stops short of the zoom buttons. */
+/* Phones and narrow windows: the bar takes the playback button's place at the left above the scale bar (the button is
+   hidden while comparing) and stops short of the zoom buttons. */
 @media (max-width: 1000px) {
   .compare-bar {
-    left: 55px;
+    left: 15px;
     bottom: 54px;
-    max-width: calc(100% - 112px);
+    max-width: calc(100% - 72px);
   }
 
   .compare-picker {

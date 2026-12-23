@@ -8,6 +8,8 @@ views); the picker changes the week and the page link (compare=YYYY-MM-DD); the 
 map and copies the selected county; on the left the tooltip names the county only; a click there selects the county
 without moving the map and its pop-up covers neither the click nor the date labels; Esc closes the pop-up first, then
 Compare; Compare and the Drought Monitor playback end each other; a shared link opens Compare at its week.
+Round 4 fixes: the swipe follows a compare= link pasted into the open tab and Back/Forward; compare= is dropped
+whenever the swipe is not open; every picker choice reads whole; the playback button is hidden while comparing.
 Statements: the statewide line names 4 offices, each a link that opens weather.gov in a new tab and stays on one line;
 a county gets its office's line; a county of an office with no current statement gets none.
 
@@ -166,6 +168,32 @@ def test_open(c, page, base, size, out, index):
     page.screenshot(path=f'{out}/{size}-1-open.png')
 
 
+PICKER_OVERFLOW = r"""const s = document.querySelector('.compare-picker'); const cs = getComputedStyle(s);
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22;   // 22 px: the arrow
+  return [...s.options].filter((o) => pen.measureText(o.textContent).width > room).map((o) => o.textContent);"""
+
+FIRST_CHOICES = """return [...document.querySelectorAll('.compare-picker optgroup')].map((g) =>
+  [g.label, g.querySelector('option').textContent]);"""
+
+
+def test_bar(c, page, size, out):
+    """Round 4 item 6: every picker choice reads whole in the closed picker; the playback button is hidden while
+    Compare is open (it sat under the divider) and comes back on close."""
+    cut = js(page, PICKER_OVERFLOW)
+    c.check(f'{size}: round 4 item 6: every picker choice reads whole in the closed picker', not cut, cut[:5])
+    texts = js(page, FIRST_CHOICES)
+    c.check(f'{size}: round 4 item 6: short choices ("1 year ago, Dec 16, 2025", "2000: May 23, 76%", "December 2026")',
+            [t[1] for t in texts] == ['1 year ago, Dec 16, 2025', '2000: May 23, 76%', 'December 2026'], texts)
+    bar, box = rect(page, '.compare-bar'), map_box(page)
+    c.check(f'{size}: round 4 item 6: the picker bar lies inside the map',
+            bar['left'] >= box['left'] and bar['right'] <= box['right'], [bar, box])
+    c.check(f'{size}: round 4 item 6: the playback button is hidden while Compare is open',
+            not page.locator('.playback').is_visible())
+    page.locator('.compare-bar').screenshot(path=f'{out}/{size}-0-picker-bar.png')
+
+
 def test_past_week_on_left_only(c, page, size, out):
     """2012-08-21 had all of Missouri in severe drought or worse; today Adair County has none. With the divider at the
     right edge Adair shows the 2012 colors; at the left edge, this week's."""
@@ -320,22 +348,28 @@ def test_click_left(c, page, size, out, phone):
             not compare_open(page) and selected_fips(page) == target['fips'] and param(page) is None,
             [compare_open(page), selected_fips(page), param(page)])
     c.check(f'{size}: closing Compare takes compare= out of the page link', param(page) is None)
+    c.check(f'{size}: round 4 item 6: the playback button is back once Compare is closed',
+            page.locator('.playback').is_visible())
+
+
+PLAYING = 'return document.querySelector(".playback").classList.contains("playing");'
 
 
 def test_playback(c, page, base, size):
+    """Compare and the playback take over the map one at a time: opening Compare ends a running playback, and the
+    playback button is hidden while Compare is open (round 4 item 6), so it cannot start under the swipe."""
     load_fresh(page, base, DM)
-    open_compare(page)
     page.locator('.playback button').first.click()
     time.sleep(0.5)
-    playing = js(page, 'return document.querySelector(".playback").classList.contains("playing");')
-    c.check(f'{size}: the playback ends Compare', playing and not compare_open(page), [playing, compare_open(page)])
-    page.click('.compare-button')
-    wait_until(page, 'return !document.querySelector(".compare-map").hidden;', 10, 'Compare again')
-    playing = js(page, 'return document.querySelector(".playback").classList.contains("playing");')
-    c.check(f'{size}: Compare ends the playback', not playing and compare_open(page))
+    c.check(f'{size}: the playback runs before Compare opens', js(page, PLAYING))
+    open_compare(page)
+    c.check(f'{size}: Compare ends the playback', not js(page, PLAYING) and compare_open(page))
+    c.check(f'{size}: round 4 item 6: no playback button under the swipe', not page.locator('.playback').is_visible())
     page.click('.compare-close')
     c.check(f'{size}: Close ends Compare and gives the focus back to the button',
             not compare_open(page) and js(page, 'return document.activeElement.classList.contains("compare-button");'))
+    c.check(f'{size}: round 4 item 6: the playback button is back after Close, not playing',
+            page.locator('.playback').is_visible() and not js(page, PLAYING))
 
 
 def test_link(c, page, base, size, out):
@@ -356,12 +390,98 @@ def test_link(c, page, base, size, out):
             param(page) == js(page, 'return document.querySelector(".compare-picker option").value;'), param(page))
 
 
+def set_hash(page, hash_):
+    """Changes the address in the open tab, as pasting a link there does (a new history entry and a hashchange)."""
+    js(page, f'location.hash = {json.dumps(hash_)}; return true;')
+
+
+def shown_week(page):
+    """The week the swipe shows (picker value and left label), or None when it is closed."""
+    if not compare_open(page):
+        return None
+    return [page.input_value('.compare-picker'), page.locator('.compare-label').first.inner_text()]
+
+
+def wait_week(page, date, timeout=20):
+    """True once the swipe is open at the week."""
+    body = ('const o = document.querySelector(".compare-map"); return !!o && !o.hidden && '
+            f'document.querySelector(".compare-picker").value === {json.dumps(date)};')
+    try:
+        wait_until(page, body, timeout, date)
+        return True
+    except TimeoutError:
+        return False
+
+
+def wait_true(page, body, timeout=15):
+    try:
+        wait_until(page, body, timeout, 'condition')
+        return True
+    except TimeoutError:
+        return False
+
+
+NO_COMPARE = 'return !new URLSearchParams(location.hash.slice(1)).has("compare");'
+D4_DRAWN = 'return window.droughtCompareMap.querySourceFeatures("compare-dm").some((f) => f.properties.cls === 4);'
+
+
+def test_follow_address(c, page, base, size, index):
+    """Round 4 item 3: a compare= link pasted into the open tab, and Back and Forward, change the swipe's week; a bad
+    value falls back to "1 year ago" as on load; an address without compare= closes the swipe."""
+    first = index['groups'][0]['weeks'][0]['date']
+    dm = DM[1:]
+    load_fresh(page, base, DM)
+    open_compare(page)
+    set_hash(page, f'{dm}&compare=2012-08-21')
+    ok = wait_week(page, '2012-08-21')
+    c.check(f'{size}: round 4 item 3: a compare=2012-08-21 link pasted into the tab shows Aug 21, 2012',
+            ok and shown_week(page) == ['2012-08-21', 'Aug 21, 2012'], shown_week(page))
+    c.check(f'{size}: round 4 item 3: the past map then draws the 2012 shapes (exceptional drought included)',
+            wait_true(page, D4_DRAWN, 20))
+    set_hash(page, f'{dm}&compare=2025-10-14')
+    wait_week(page, '2025-10-14')
+    js(page, 'history.back(); return true;')
+    c.check(f'{size}: round 4 item 3: Back shows the week of the earlier address (Aug 21, 2012)',
+            wait_week(page, '2012-08-21') and param(page) == '2012-08-21', [shown_week(page), param(page)])
+    js(page, 'history.forward(); return true;')
+    c.check(f'{size}: round 4 item 3: Forward shows Oct 14, 2025 again',
+            wait_week(page, '2025-10-14') and param(page) == '2025-10-14', [shown_week(page), param(page)])
+    set_hash(page, f'{dm}&compare=garbage')
+    c.check(f'{size}: round 4 item 3: a bad compare= value falls back to "1 year ago" and the address says so',
+            wait_week(page, first) and wait_true(page, f'return new URLSearchParams(location.hash.slice(1))'
+                                                       f'.get("compare") === {json.dumps(first)};'),
+            [shown_week(page), param(page)])
+    set_hash(page, dm)
+    closed = wait_true(page, 'return document.querySelector(".compare-map").hidden;', 10)
+    c.check(f'{size}: round 4 item 3: an address without compare= closes the swipe', closed and param(page) is None,
+            [shown_week(page), param(page)])
+    set_hash(page, f'{dm}&compare=2012-08-21')
+    c.check(f'{size}: round 4 item 3: an address with compare= opens the swipe at its week',
+            wait_week(page, '2012-08-21'), shown_week(page))
+
+
+def test_other_view_link(c, page, base, size):
+    """Round 4 item 4: compare= stays in the address only while the swipe is open."""
+    load_fresh(page, base, '#topic=Rain&view=p30&compare=2025-10-14')
+    dropped = wait_true(page, NO_COMPARE)
+    c.check(f'{size}: round 4 item 4: a compare= link to another view opens no swipe and drops compare=',
+            dropped and not compare_open(page), js(page, 'return location.hash;'))
+    set_hash(page, 'topic=Rain&view=r7&compare=2012-08-21')
+    dropped = wait_true(page, NO_COMPARE)
+    c.check(f'{size}: round 4 item 4: compare= pasted with another view is dropped too',
+            dropped and not compare_open(page), js(page, 'return location.hash;'))
+    set_hash(page, f'{DM[1:]}&compare=2012-08-21')
+    c.check(f'{size}: round 4 item 4: the same link in the Drought Monitor view opens the swipe',
+            wait_week(page, '2012-08-21'), shown_week(page))
+
+
 def test_compare(c, browser, base, size, viewport, out, errors, index):
     phone = viewport['width'] < 500
     page = new_page(browser, viewport, errors, **({'has_touch': True, 'is_mobile': True} if phone else {}))
     page.set_default_timeout(120000)   # software map drawing on a busy test machine can be slow
     for step in (lambda: test_button_follows_view(c, page, base, size),
                  lambda: test_open(c, page, base, size, out, index),
+                 lambda: test_bar(c, page, size, out),
                  lambda: test_past_week_on_left_only(c, page, size, out),
                  lambda: test_divider(c, page, size, phone),
                  lambda: None if phone else test_keyboard_reach(c, page, size),
@@ -369,7 +489,9 @@ def test_compare(c, browser, base, size, viewport, out, errors, index):
                  lambda: c.check(f'{size}: no NaN, null or undefined on the page', not bad_text(page), bad_text(page)),
                  lambda: test_click_left(c, page, size, out, phone),
                  lambda: test_playback(c, page, base, size),
-                 lambda: test_link(c, page, base, size, out)):
+                 lambda: test_link(c, page, base, size, out),
+                 lambda: test_follow_address(c, page, base, size, index),
+                 lambda: test_other_view_link(c, page, base, size)):
         try:
             step()
         except Exception as error:  # a step that crashes counts as a failure; the others still run

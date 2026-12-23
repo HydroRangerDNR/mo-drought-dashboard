@@ -8,10 +8,11 @@
 // of the divider with CSS clip-path. It takes no clicks or touches, so the page map keeps every hover, click and pop-up
 // on both sides; every move of the page map is copied to it, and so are the selected county and the county outline
 // under the pointer. On the left the tooltip names the county only, because the page's tooltip gives this week's
-// category. The swipe takes over the map (ctx.exclusive): opening it ends the playback, and the playback or Esc (after
-// any open pop-up) ends it. The chosen week is kept in the page link (compare=YYYY-MM-DD). The date labels sit at the
-// bottom beside the divider, because the county pop-up docks at the top.
-import { dayText } from '../text.js';
+// category. The swipe takes over the map (ctx.exclusive): opening it ends the playback (whose button is hidden while
+// the swipe is open), and Esc (after any open pop-up) ends it. The week shown is the one in the page link
+// (compare=YYYY-MM-DD), which the swipe follows; the link has compare= only while the swipe is open. The date labels
+// sit at the bottom beside the divider, because the county pop-up docks at the top.
+import { dayText, parseDay, monthName } from '../text.js';
 
 const VIEW = 'dm';
 const PARAM = 'compare';
@@ -30,7 +31,8 @@ let parts = null;      // the swipe's elements once built: { overlay, divider, b
 let pastMap = null;    // the second map, made on first use
 let percent = 50;      // the divider's place, in percent of the map width from the left
 let open = false;
-let opening = null;    // an opening in progress (a promise), so two clicks never build two maps
+let opening = null;    // the building of the swipe (a promise), so two clicks never build two maps
+let starting = false;  // an opening is under way (between the click and the swipe showing)
 let pointerX = null;   // the pointer's distance from the map's left edge, for the tooltip
 
 // ------------------------------------------------------------------ weeks
@@ -49,16 +51,30 @@ function firstWeek() {
   return group ? group.weeks[0] : null;
 }
 
-// The picker's words for a week: "1 year ago (Dec 16, 2025)", "Aug 21, 2012: 100% in severe drought or worse",
-// "December 2026".
+const DROUGHT_YEARS = 'Worst week of each drought year';   // the group's label in compare/index.json
+
+// "Aug 21".
+function monthDay(date) {
+  const d = parseDay(date);
+  return `${monthName(d.month)} ${d.day}`;
+}
+
+// The picker's words for a week, short enough to read whole in the closed picker on a phone: "1 year ago, Dec 16,
+// 2025", "2012: Aug 21, 100%" (the share of Missouri in severe drought or worse, which the group's label names, from
+// the week's note "Aug 21, 2012: 100% in severe drought or worse"), "December 2026".
 function optionText(group, week) {
   if (group.label === 'Recent') {
-    return `${week.label} (${week.note})`;
+    return `${week.label}, ${dayText(week.date)}`;
   }
-  if (group.label === 'Pick a month') {
-    return week.label;
+  if (group.label === DROUGHT_YEARS) {
+    const share = /(\d+)%/.exec(week.note);
+    return `${week.label}: ${monthDay(week.date)}${share ? `, ${share[1]}%` : ''}`;
   }
-  return week.note;
+  return week.label;
+}
+
+function groupLabel(group) {
+  return group.label === DROUGHT_YEARS ? `${group.label} (share in severe drought or worse)` : group.label;
 }
 
 // ------------------------------------------------------------------ the swipe's elements
@@ -86,11 +102,12 @@ function makePicker() {
   picker.setAttribute('aria-label', 'Past Drought Monitor map, shown left of the divider');
   index.groups.filter((g) => g.weeks.length).forEach((group) => {
     const optgroup = document.createElement('optgroup');
-    optgroup.label = group.label;
+    optgroup.label = groupLabel(group);
     group.weeks.forEach((week) => {
       const option = document.createElement('option');
       option.value = week.date;
       option.textContent = optionText(group, week);
+      option.title = week.note;   // the week in full on hover: "Aug 21, 2012: 100% in severe drought or worse"
       optgroup.append(option);
     });
     picker.append(optgroup);
@@ -325,13 +342,19 @@ async function build() {
 
 // date: the week to show first (from the page link); otherwise the one shown last, else "1 year ago".
 async function openCompare(date) {
-  if (open || !ctx.map || ctx.state.view !== VIEW) {
+  if (open || starting || !ctx.map || ctx.state.view !== VIEW) {
     return;
   }
+  starting = true;
   if (!opening) {
     opening = build();
   }
   await opening;
+  starting = false;
+  if (ctx.state.view !== VIEW) {
+    dropParam();   // the view changed while the past map was being made
+    return;
+  }
   ctx.exclusive.claim(closeCompare);   // ends the playback, if it is running
   open = true;
   ctx.map.getContainer().parentElement.classList.add('comparing');
@@ -361,6 +384,30 @@ function closeCompare() {
   return true;
 }
 
+// The page link names a week only while the swipe is open.
+function dropParam() {
+  if (ctx.state.param(PARAM) !== null) {
+    ctx.state.setParam(PARAM, null);
+  }
+}
+
+// The swipe follows the address, so it always shows the week the address names: a compare= link pasted into the open
+// tab, and Back and Forward. An address without compare=, or in another view, closes it; a week the picker does not
+// offer shows "1 year ago" (and the address says so), as a link does when the page opens.
+function followAddress() {
+  const wanted = ctx.state.param(PARAM);
+  if (!wanted || ctx.state.view !== VIEW) {
+    closeCompare();
+    dropParam();
+    return;
+  }
+  if (!open) {
+    openCompare(wanted);
+  } else if (wanted !== parts.picker.value) {
+    showWeek(wanted);
+  }
+}
+
 function toggle() {
   if (open) {
     closeCompare();
@@ -373,11 +420,13 @@ function toggle() {
 export async function setup(theCtx) {
   ctx = theCtx;
   if (!ctx.map) {
+    dropParam();
     return;
   }
   index = await ctx.data.optional('compare/index.json');
   if (!index || !firstWeek()) {
     index = null;
+    dropParam();
     return;
   }
   addStyleSheet();
@@ -396,9 +445,13 @@ export async function setup(theCtx) {
     pointerX = event.clientX - map.getContainer().getBoundingClientRect().left;
   });
   map.getContainer().addEventListener('pointerleave', () => { pointerX = null; });
+  // state.js reads the address first (it listened first), so ctx.state.param already has the new week.
+  window.addEventListener('hashchange', followAddress);
+  window.addEventListener('popstate', followAddress);
   ctx.state.subscribe((state, changed) => {
     if (changed.view && state.view !== VIEW) {
       closeCompare();
+      dropParam();
     }
     if (changed.view) {
       setButton();
@@ -411,7 +464,7 @@ export async function setup(theCtx) {
 }
 
 // The Compare button joins the map's top-right tools. A page link with compare=YYYY-MM-DD in the Drought Monitor view
-// opens the swipe at that week once the button is there.
+// opens the swipe at that week once the button is there; in another view the parameter is dropped.
 export function mapControls(theCtx) {
   if (!index) {
     return [];
@@ -424,6 +477,8 @@ export function mapControls(theCtx) {
   const linked = ctx.state.param(PARAM);
   if (linked && ctx.state.view === VIEW) {
     openCompare(linked);
+  } else {
+    dropParam();
   }
   return [];
 }

@@ -118,10 +118,13 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Install the test browser
+      - name: Install the test browser and the tests' tools
         run: |
-          pip install playwright==1.62.0
+          # Pillow reads screenshot pixels (Compare, Condition reports); poppler-utils (pdfinfo, pdftotext, pdftoppm)
+          # reads the printed PDFs (Print).
+          pip install -r pipeline/requirements.txt playwright==1.62.0
           python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends poppler-utils
 
       - name: Open the website and run ${{ matrix.test }}
         run: |

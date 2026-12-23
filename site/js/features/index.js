@@ -7,4 +7,5 @@ export const FEATURE_MODULES = [
   'reservoirs',
   'droughtcast',
   'compare',
+  'rare',
 ];

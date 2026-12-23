@@ -224,13 +224,6 @@ def month_name(key):
     return f"{MONTHS[int(key[5:7]) - 1]} {key[:4]}"
 
 
-def span_text(key, months):
-    """'Sep-Nov 2026' or 'Dec 2025-Nov 2026' for the months ending in key."""
-    first = month_after(key, 1 - months)
-    start, end = dt.date(int(first[:4]), int(first[5:7]), 1), dt.date(int(key[:4]), int(key[5:7]), 1)
-    return f"{start:%b}-{end:%b %Y}" if start.year == end.year else f"{start:%b %Y}-{end:%b %Y}"
-
-
 def driest_on_record(s, key):
     """(year, value) of the lowest value for the calendar month of key; the earliest year wins a tie."""
     by_year = same_month_values(s, key)
@@ -293,43 +286,50 @@ def run_text(longest):
 
 
 # ---------------------------------------------------------------- the right rail
+def short_month(key):
+    """'Nov 2026'."""
+    return f"{dt.date(int(key[:4]), int(key[5:7]), 1):%b %Y}"
+
+
 def rare_numbers(place):
+    """One table short enough to fit the rail without scrolling at 1280x800 (measured on the page): the Palmer value
+    with its rank, the driest year on record, the 3- and 12-month precipitation ranks (the months ending in the
+    latest month), and the Drought Monitor weeks since 2000."""
     fips, name = place_fips(place), place_name(place)
     head = head_html(f"How rare is this {'for' if place is None else 'in'} {name}")
     pdsi = series_of(fips, "pdsi")
     if not RARE_MONTH or not pdsi:
         return panel_html(head, empty_html("No history from NOAA for this place yet. See Sources."))
-    month = MONTHS[int(RARE_MONTH[5:7]) - 1]
     v = value_in(pdsi, RARE_MONTH)
     rank = rank_in_history(pdsi, RARE_MONTH)
     record = driest_on_record(pdsi, RARE_MONTH)
-    # NOAA's statewide index weights its climate divisions by area, so it is not the plain county average the Palmer
-    # view shows statewide; the label says which one this is.
-    which = " (NOAA statewide)" if place is None else ""
-    rows = [(f"Palmer index, {month_name(RARE_MONTH)}{which}",
-             f"{v:+.2f}, {palmer_words(v)}" if is_num(v) else NA, False),
-            (f"Rank among {month}s since {RARE_FIRST_YEAR}", rank_text(rank), is_rare_dry(rank)),
-            (f"Driest {month} on record", f"{record[0]} ({record[1]:+.2f})" if record else NA, False)]
+    month = f"{dt.date(2000, int(RARE_MONTH[5:7]), 1):%b}"
+    # Statewide this is NOAA's statewide index (its divisions weighted by area), not the plain county average of the
+    # Palmer view; the chart line under it says "Missouri (NOAA statewide)".
+    rows = [(f"Palmer index, {short_month(RARE_MONTH)}", f"{v:+.2f}, {rank_text(rank)}" if is_num(v) else NA,
+             is_rare_dry(rank)),
+            (f"Driest {month} since {RARE_FIRST_YEAR}", f"{record[0]} ({record[1]:+.2f})" if record else NA, False)]
     for series, months in (("pcp3", 3), ("pcp12", 12)):
         s = series_of(fips, series)
         total, total_rank = value_in(s, RARE_MONTH), rank_in_history(s, RARE_MONTH)
-        rows.append((f"Precipitation, {span_text(RARE_MONTH, months)}",
-                     f"{inches(total)}, {rank_text(total_rank)}" if is_num(total) else NA, is_rare_dry(total_rank)))
-    dm_rows = drought_monitor_rows(fips)
+        text = f"{inches(total)}, {rank_text(total_rank)}" if is_num(total) else NA
+        rows.append((f"{months}-month precipitation", text, is_rare_dry(total_rank)))
+    rows += drought_monitor_rows(fips)
     rule = small_html(RED_RULE) if any(r[2] for r in rows) else ""
-    return panel_html(head, rows_html(rows), group_html(f"U.S. Drought Monitor since {RARE_DM_START.year}"),
-                      rows_html(dm_rows), rule)
+    return panel_html(head, rows_html(rows), rule)
 
 
 def drought_monitor_rows(fips):
+    """Drought Monitor weeks since 2000. Statewide counts the weeks with drought in any county, and leaves out the
+    current run so the statewide panel (shorter, under a longer takeaway) fits too."""
     weeks = dm_worst_by_week(fips)
-    label = "Weeks with a county in drought" if fips == STATE_FIPS else "Weeks in drought"
+    label = "Any drought since 2000" if fips == STATE_FIPS else "In drought since 2000"
     if not weeks:
         return [(label, NA, False)]
     in_drought_weeks, total, longest, current = drought_runs(weeks)
-    rows = [(label, f"{round(100 * in_drought_weeks / total)}% ({in_drought_weeks:,} of {total:,})", False),
+    rows = [(label, f"{round(100 * in_drought_weeks / total)}% of {total:,} weeks", False),
             ("Longest run", run_text(longest), False)]
-    if current:
+    if current and fips != STATE_FIPS:
         rows.append(("Current run", f"{current} weeks" if current > 1 else "1 week", False))
     return rows
 
@@ -356,28 +356,36 @@ def dry_spells(s):
     return spells
 
 
-def spell_marks(spells):
+def lowest_between(s, first, last):
+    """The lowest value of a series from month first to month last."""
+    values = s["values"][months_apart(s["first"], first):months_apart(s["first"], last) + 1]
+    return min(v for v in values if v is not None)
+
+
+def spell_marks(s, spells):
     """Chart marks for the statewide dry spells. Spells less than a year apart are one drought: the first one carries
-    the label with all its years (for example "1953-1957") and the others none, so labels do not pile up."""
+    the label with all its years (for example "1953-1957") and the others none, so labels do not pile up. Where two
+    labels would collide on the narrow chart, the page keeps the one with the lower "priority": the drought with the
+    lowest statewide value gets 1, so 1953-1957, 1934, 1901-1902, 1980-1981 and 2012 win over their neighbors."""
     groups = []
     for spell in spells:
         if groups and months_apart(groups[-1][-1][1], spell[0]) < RARE_SAME_DROUGHT_MONTHS:
             groups[-1].append(spell)
         else:
             groups.append([spell])
+    lowest = [min(lowest_between(s, a, b) for a, b in group) for group in groups]
+    by_severity = sorted(range(len(groups)), key=lambda g: lowest[g])
     marks = []
-    for group in groups:
+    for g, group in enumerate(groups):
         first_year, last_year = group[0][0][:4], group[-1][1][:4]
         label = first_year if first_year == last_year else f"{first_year}-{last_year}"
         for i, (start, end) in enumerate(group):
-            marks.append({"from": f"{start}-01", "to": f"{end}-01", "label": label if i == 0 else ""})
+            # months as "YYYY-MM": the page shades from the start of the first month to the end of the last
+            mark = {"from": start, "to": end, "label": label if i == 0 else ""}
+            if i == 0:
+                mark["priority"] = by_severity.index(g) + 1
+            marks.append(mark)
     return marks
-
-
-def chart_value(v):
-    """One decimal is plenty for a 132-year line in the rail; the chart file is then 0.85 MB (190 KB compressed)
-    instead of 1 MB (310 KB)."""
-    return None if v is None else round(v, 1)
 
 
 def rare_chart():
@@ -387,21 +395,32 @@ def rare_chart():
     for fips in [STATE_FIPS] + county_fips():
         s = series_of(fips, "pdsi")
         if s:
-            places[fips] = {"Palmer index": [chart_value(value_in(s, m)) for m in months]}
+            places[fips] = {"Palmer index": [value_in(s, m) for m in months]}
     statewide = series_of(STATE_FIPS, "pdsi")
-    marks = spell_marks(dry_spells(statewide)) if statewide else []
+    marks = spell_marks(statewide, dry_spells(statewide)) if statewide else []
+    # NOAA's two decimals, so the tooltip ("Nov 1953", "Palmer index: -6.29") reads as the rail does; the file is
+    # 1 MB (310 KB compressed) and the page loads it only when the view opens.
     return {"weeks": [f"{m}-01" for m in months], "series": [{"name": "Palmer index", "color": "#2F73B3"}],
-            "places": places, "type": "line", "x": "month", "marks": marks}
+            "places": places, "type": "line", "x": "month", "marks": marks, "decimals": 2}
 
 
 # ---------------------------------------------------------------- the map view, legend and Sources rows
+def hover_line(rank):
+    """The county tooltip's line in this view (site/js/features/rare.js): '3rd driest November since 1895'."""
+    if rank is None or not RARE_MONTH:
+        return NA
+    return f"{rank_text(rank)} {MONTHS[int(RARE_MONTH[5:7]) - 1]} since {RARE_FIRST_YEAR}"
+
+
 def rare_view_file():
-    """{"classes": [[color, label]], "fips": {fips: class index or None}} for the counties view."""
-    by_fips = {}
+    """{"classes": [[color, label]], "fips": {fips: class index or None}, "hover": {fips: tooltip line}} for the
+    counties view."""
+    by_fips, hover = {}, {}
     for fips in county_fips():
         s = series_of(fips, "pdsi")
-        by_fips[fips] = rare_class(rank_in_history(s, RARE_MONTH)) if s and RARE_MONTH else None
-    return {"classes": [[c, l] for c, l in RARE_CLASSES], "fips": by_fips}
+        rank = rank_in_history(s, RARE_MONTH) if s and RARE_MONTH else None
+        by_fips[fips], hover[fips] = rare_class(rank), hover_line(rank)
+    return {"classes": [[c, l] for c, l in RARE_CLASSES], "fips": by_fips, "hover": hover}
 
 
 def rare_legend():
@@ -425,7 +444,7 @@ def rare_dm_latest():
     return (weeks[-1], 9, f"Weeks since 2000 to {day_text(weeks[-1])}") if weeks else (None, 9, NA)
 
 
-add_view("Drought", RARE_VIEW, "How rare is this", "counties", classes=RARE_CLASSES, after="eddi")
+add_view("Drought", RARE_VIEW, "How rare is this", "counties", classes=RARE_CLASSES, after="eddi", module="rare")
 add_file(f"views/{RARE_VIEW}.json", rare_view_file())
 # Without NOAA's history there is no chart of its own, so the view keeps the Drought topic's chart and its lines.
 add_view_panels(RARE_VIEW, rare_numbers, chart_title=rare_chart_title if RARE_MONTH else None,

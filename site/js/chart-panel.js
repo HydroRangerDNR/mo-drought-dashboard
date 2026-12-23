@@ -89,7 +89,18 @@ export function currentChartSeries() {
     type: entry.type === 'line' ? 'line' : 'bar',
     x: PERIODS.includes(entry.x) ? entry.x : 'week',
     marks: Array.isArray(entry.marks) ? entry.marks : [],
+    // Feature F5 (How rare is this): a chart may ask for a fixed number of decimals in its tooltip (the Palmer index
+    // has two, as in the rail); otherwise the tooltip shows at most one, as the Dashboards chart did.
+    decimals: Number.isInteger(entry.decimals) ? entry.decimals : null,
   };
+}
+
+// A tooltip value: with the chart's own decimals when it names them, else numberText's.
+function tooltipNumber(value, decimals) {
+  if (decimals === null || !Number.isFinite(value)) {
+    return numberText(value);
+  }
+  return value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 // A "nice" step (1, 2 or 5 times a power of ten) of at least a sixth of the range, so the axis shows about five labels
@@ -277,9 +288,13 @@ const cursorLine = {
 };
 
 // Shaded periods behind the bars or lines (at least 2 px wide, so a short spell still shows on a long record), each
-// with a small label just above the plot. A label that would run into the one before it is left out; a mark with no
+// with a small label just above the plot. A label that would run into one already placed is left out; a mark with no
 // label continues the labeled spell before it (it is shaded, not labeled).
+// Feature F5 (How rare is this): labels are placed in the order of their mark's "priority" (1 first; marks without
+// one follow in list order), so on a narrow chart the worst droughts keep their labels (1953-1957, 1980-1981, 2012)
+// instead of whichever comes first from the left. Marks listed by time with no priority are labeled as before.
 const MARK_MIN_PX = 2;
+const LABEL_GAP_PX = 4;
 
 function periodMarks(marks) {
   return {
@@ -292,8 +307,8 @@ function periodMarks(marks) {
       ctx.font = `10px ${AXIS_FONT.family}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      let lastLabelEnd = -Infinity;
-      marks.forEach((mark) => {
+      const wanted = []; // { label, center, width, priority, order }
+      marks.forEach((mark, order) => {
         let a = Math.max(left, scale.getPixelForValue(mark.from));
         let b = Math.min(right, scale.getPixelForValue(mark.to));
         if (!(b > a - MARK_MIN_PX) || a > right || b < left) {
@@ -306,17 +321,22 @@ function periodMarks(marks) {
         }
         ctx.fillStyle = 'rgba(76, 88, 104, 0.13)';
         ctx.fillRect(a, top, b - a, bottom - top);
-        if (!mark.label) {
+        if (mark.label) {
+          const width = ctx.measureText(mark.label).width;
+          const center = Math.min(Math.max((a + b) / 2, width / 2 + 1), c.width - width / 2 - 1);
+          wanted.push({ label: mark.label, center, width, priority: mark.priority, order });
+        }
+      });
+      const placed = []; // [left, right] of each label drawn
+      wanted.sort((p, q) => p.priority - q.priority || p.order - q.order).forEach((w) => {
+        const l = w.center - w.width / 2;
+        const r = w.center + w.width / 2;
+        if (placed.some(([pl, pr]) => l < pr + LABEL_GAP_PX && r > pl - LABEL_GAP_PX)) {
           return;
         }
-        const width = ctx.measureText(mark.label).width;
-        const center = Math.min(Math.max((a + b) / 2, width / 2 + 1), c.width - width / 2 - 1);
-        if (center - width / 2 < lastLabelEnd + 4) {
-          return;
-        }
-        lastLabelEnd = center + width / 2;
+        placed.push([l, r]);
         ctx.fillStyle = '#4C5868';
-        ctx.fillText(mark.label, center, top - 2);
+        ctx.fillText(w.label, w.center, top - 2);
       });
       ctx.restore();
     },
@@ -333,7 +353,12 @@ function chartConfig(data) {
   const { low, high, step } = isLine ? lineRange(data.series) : stackRange(data.series, data.weeks.length);
   const valueCount = data.series.length * data.weeks.length;
   const marks = data.marks
-    .map((m) => ({ from: markDay(m.from, false), to: markDay(m.to, true), label: m.label ? String(m.label) : '' }))
+    .map((m) => ({
+      from: markDay(m.from, false),
+      to: markDay(m.to, true),
+      label: m.label ? String(m.label) : '',
+      priority: Number.isFinite(m.priority) ? m.priority : Infinity,
+    }))
     .filter((m) => Number.isFinite(m.from) && Number.isFinite(m.to));
   // Each value sits in the middle of its period. `i` is its place in the list (the line thinning drops points, so the
   // tooltip cannot count on the position of the point it shows).
@@ -391,7 +416,7 @@ function chartConfig(data) {
           filter: (item) => Number.isFinite(item.raw.y),
           callbacks: {
             title: (items) => (items.length ? periodText(data.weeks[items[0].raw.i], data.x) : ''),
-            label: (item) => `${item.dataset.label}: ${numberText(item.raw.y)}`,
+            label: (item) => `${item.dataset.label}: ${tooltipNumber(item.raw.y, data.decimals)}`,
           },
         },
       },

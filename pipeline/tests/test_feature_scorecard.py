@@ -113,7 +113,8 @@ class PlanFiles(unittest.TestCase):
         drought = [b["key"] for b in self.meta["view_buttons"] if b["topic"] == "Drought"]
         self.assertIn("plan", drought)
         self.assertEqual(next(b["label"] for b in self.meta["view_buttons"] if b["key"] == "plan"), "Plan indices")
-        self.assertEqual(self.meta["view_info"]["plan"], {"kind": "counties", "file": "views/plan.json", "module": "plan"})
+        self.assertEqual(self.meta["view_info"]["plan"], {"kind": "counties", "file": "views/plan.json", "module": "plan",
+                                                      "rail": "tall"})
 
     def test_counties_file(self):
         self.assertEqual([label for _, label in self.view["classes"]], PHASES)

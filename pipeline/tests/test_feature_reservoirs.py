@@ -43,7 +43,8 @@ class ReservoirFiles(unittest.TestCase):
     def test_view_button_and_info(self):
         buttons = [(b["topic"], b["key"], b["label"]) for b in self.meta["view_buttons"]]
         self.assertIn(("Streams", VIEW, "Reservoirs"), buttons)
-        self.assertEqual(self.meta["view_info"][VIEW], {"kind": "points", "file": f"views/{VIEW}.geojson", "module": "reservoirs"})
+        self.assertEqual(self.meta["view_info"][VIEW], {"kind": "points", "file": f"views/{VIEW}.geojson", "module": "reservoirs",
+                                                     "rail": "tall"})
 
     def test_every_lake_is_a_point_with_the_page_properties(self):
         self.assertEqual(set(self.by_id), LAKES)

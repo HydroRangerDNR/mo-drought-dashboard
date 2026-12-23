@@ -6,7 +6,7 @@
 // Each answer is kept for the rest of the visit, so reopening a pop-up does not ask again. A failure is not kept, so
 // the next try asks again. Failures come back as a HydroError whose `message` is the sentence to show.
 import { loadJSON } from './data.js';
-import { isOffline } from './connection.js';
+import { isOffline, NEEDS_CONNECTION } from './connection.js';
 
 const USGS = 'https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items';
 const NWPS = 'https://api.water.noaa.gov/nwps/v1/gauges';
@@ -16,7 +16,7 @@ const STAGE = '00065';
 export class HydroError extends Error {}
 
 // Without a connection (the installed app, offline) the live charts say so instead of trying.
-export const OFFLINE = 'Needs a connection.';
+export const OFFLINE = NEEDS_CONNECTION;
 
 // What to say when a service cannot answer, per service.
 const SAY = {

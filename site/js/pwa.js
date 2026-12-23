@@ -27,6 +27,10 @@ function showOffline(offline) {
 }
 
 // ------------------------------------------------------------------ "Updated. Reload"
+// How long "Reload" waits for the new version to take over before it reloads the page anyway (the new version then
+// takes over on that load).
+const RELOAD_FALLBACK_MS = 4000;
+
 function showUpdate(worker) {
   const prompt = document.getElementById('update-prompt');
   const reload = document.getElementById('update-reload');
@@ -35,6 +39,7 @@ function showUpdate(worker) {
     reload.disabled = true;
     reloadAsked = true;
     worker.postMessage('skip-waiting');
+    setTimeout(() => window.location.reload(), RELOAD_FALLBACK_MS);
   };
 }
 

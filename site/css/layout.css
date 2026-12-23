@@ -359,12 +359,19 @@ html:not([data-shell]) .sidebar {
   padding: 10px 11px 4px 11px;
 }
 
-.rail-hero   { flex: 0 0 10%;  padding: 0 0 4.5px 0; overflow: hidden; }
-.rail-take   { flex: 0 0 24.5%; }
+/* The headline is never cut: on a short screen it grows past its 10% (the takeaway gives up the room), and its colored
+   box fills it (display flex). */
+.rail-hero   { flex: 0 0 auto; min-height: 10%; padding: 0 0 4.5px 0; overflow: hidden; }
+.rail-take   { flex: 0 1 24.5%; }
 .rail-nums   { flex: 0 0 35%; }
 .rail-ctitle { flex: 0 0 8.5%; }
 .rail-chart  { flex: 0 0 16%; position: relative; overflow: hidden; padding: 0 11px 0 5px; }
 .rail-note   { flex: 0 0 6%; }
+
+.rail-hero {
+  display: flex;
+  flex-direction: column;
+}
 
 /* With extra lines under the takeaway (rail_lines.json), the takeaway grows to show them (up to 36% of the rail) and
    the numbers panel below takes what is left, so the lines are seen without scrolling. (On a phone every panel is
@@ -377,9 +384,44 @@ html:not([data-shell]) .sidebar {
 /* The headline box: its color comes from the data (hero_bg), so it is set from script. */
 .hero-box {
   box-sizing: border-box;
-  height: 100%;
+  flex: 1 1 auto;
   overflow: auto;
   padding: 10px 11px 6px 11px;
+}
+
+/* A view whose numbers are long (meta.view_info[view].rail = "tall": Plan indices, Reservoirs) gives its numbers panel
+   the space of the chart line, chart and chart note, which are not shown for that view (panels.js). */
+.rail.rail-tall .rail-ctitle,
+.rail.rail-tall .rail-chart,
+.rail.rail-tall .rail-note {
+  display: none;
+}
+
+.rail.rail-tall .rail-nums {
+  flex: 1 1 0;
+}
+
+/* A rail panel whose text is longer than its space (rail-scroll.js): a thin scrollbar that shows, the keyboard focus,
+   and a soft white fade along the bottom edge while more text is below. */
+.rail-panel.is-scrollable {
+  scrollbar-width: thin;
+  scrollbar-color: #B5BDC7 transparent;
+}
+
+.rail-panel.is-scrollable:focus-visible {
+  outline: 2px solid var(--esri-blue);
+  outline-offset: -2px;
+}
+
+.rail-panel.has-more::after {
+  content: "";
+  position: sticky;
+  bottom: -4px; /* down over the panel's bottom padding, to its edge */
+  display: block;
+  height: 22px;
+  margin-top: -22px;
+  background: linear-gradient(rgba(255, 255, 255, 0), #FFFFFF);
+  pointer-events: none;
 }
 
 .rail-chart canvas {

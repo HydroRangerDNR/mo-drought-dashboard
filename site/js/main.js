@@ -8,6 +8,7 @@ import { setupHeader, drawHeader } from './header.js';
 import { setupSidebar, drawSidebar } from './sidebar.js';
 import { FALLBACK_META } from './fallback-meta.js';
 import { setupPanels } from './panels.js';
+import { setupRailScroll } from './rail-scroll.js';
 import { setupChart } from './chart-panel.js';
 import { setupSources, openSources } from './sources.js';
 import { createMap } from './map-setup.js';
@@ -35,6 +36,14 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
 // The FIPS codes the data files know (a shared link to any other county opens statewide).
 function placeCodes(data) {
   return [...Object.keys(data.places), ...Object.keys(data.panels)];
+}
+
+// Data files that views read besides their shapes, loaded in idle moments after the first map so that the first
+// switch to such a view does not wait for them: the feature modules' data (the Drought forecast weeks, the Compare
+// weeks list). The charts in files of their own (meta.chart_files) stay on demand, loaded when their view opens. The
+// service worker (sw.js START_DATA) stores all of these for offline use.
+function viewDataFiles() {
+  return ['dcast/sites.json', 'compare/index.json'];
 }
 
 // Shown in place of the map when its county shapes cannot be loaded or the browser cannot draw maps (no WebGL).
@@ -101,7 +110,7 @@ async function setupMap(data) {
   map.once('idle', () => {
     const views = data.meta.view_buttons.map((b) => b.key).filter((key) => !isSiteView(key));
     const mine = views.filter((key) => data.meta.view_buttons.find((b) => b.key === key).topic === state.topic);
-    preloadViews([...mine, ...views.filter((key) => !mine.includes(key))]);
+    preloadViews([...mine, ...views.filter((key) => !mine.includes(key))], viewDataFiles());
   });
   onStateChange((s, changed) => {
     if (changed.view) {
@@ -130,6 +139,7 @@ async function start() {
   setupMenu(openSources, featureMenuItems);
   setupSidebar(data.meta);
   setupPanels(data);
+  setupRailScroll();
   setupSources(data.meta, data.places);
   setupChart(data.meta);
   // The shortcuts work without the map too; the map's own actions do nothing until the map exists.

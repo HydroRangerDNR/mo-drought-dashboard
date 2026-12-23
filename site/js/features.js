@@ -4,7 +4,8 @@
 // skipped with a warning in the console, and the rest of the page (and the other modules) keep working.
 import { FEATURE_MODULES } from './features/index.js';
 import { state, setState, onStateChange, isStatewide, extraParam, setExtraParam } from './state.js';
-import { loadJSON } from './data.js';
+import { loadJSON, isConnectionError } from './data.js';
+import { NEEDS_CONNECTION } from './connection.js';
 import { iconButton } from './icons.js';
 import { closePopup } from './popup.js';
 import { Card, CardGroup, addSpecCards, element } from './cards.js';
@@ -62,8 +63,19 @@ function stateFor(meta) {
   };
 }
 
-// What every hook gets as `ctx` (features/README.md lists each part).
-function contextFor(name) {
+// A module's data loads, counting each one that fails for want of a connection (see offlineCards).
+function loaderFor(net) {
+  return (path) => loadJSON(path).catch((error) => {
+    if (isConnectionError(error)) {
+      net.connectionFailures += 1;
+    }
+    throw error;
+  });
+}
+
+// What every hook gets as `ctx` (features/README.md lists each part). net: the module's count of failed loads.
+function contextFor(name, net) {
+  const load = loaderFor(net);
   return {
     name,
     map: base.map,
@@ -72,12 +84,12 @@ function contextFor(name) {
     state: stateFor(base.meta),
     data: {
       // data/<path>, fetched once per page visit and shared with the rest of the page. Rejects when it cannot load.
-      load: (path) => loadJSON(path),
+      load: (path) => load(path),
       // The same, but resolves to null when the file cannot be loaded.
-      optional: (path) => loadJSON(path).catch(() => null),
+      optional: (path) => load(path).catch(() => null),
     },
     // Short forms: ctx.loadJSON(path) is ctx.data.load(path); ctx.currentView() is ctx.state.view.
-    loadJSON: (path) => loadJSON(path),
+    loadJSON: (path) => load(path),
     currentView: () => state.view,
     // Recolors points of a "points" view in place ({point id: color}), without loading its file again.
     setPointColors: (viewKey, colors) => (base.map ? setPointColors(viewKey, colors) : undefined),
@@ -152,6 +164,32 @@ export function viewHasCards(viewKey) {
   return Boolean(module && typeof module.hooks.popupCards === 'function');
 }
 
+// Without a connection a module's data file may never have been stored on this device; the module then answers with
+// its "no data" sentence ("No daily record is available for this lake yet."), which would be wrong. So when one of the
+// module's loads failed for want of a connection while it made its cards, a card's sentence becomes "Needs a
+// connection.", and so does a card chart's or picture's sentence when its own load fails that way.
+function offlineCards(specs, module, failuresBefore) {
+  const lost = () => module.net.connectionFailures > failuresBefore;
+  return specs.filter(Boolean).map((spec) => {
+    if (spec.message) {
+      return lost() ? { ...spec, message: NEEDS_CONNECTION } : spec;
+    }
+    if (typeof spec.chart === 'function') {
+      return { ...spec, chart: () => watched(spec.chart, module) };
+    }
+    return spec;
+  });
+}
+
+// Runs a card's chart function; a sentence it returns after one of its loads failed for want of a connection becomes
+// "Needs a connection.".
+async function watched(makeChart, module) {
+  const before = module.net.connectionFailures;
+  const made = await makeChart();
+  const lost = module.net.connectionFailures > before;
+  return lost && (!made || typeof made === 'string') ? NEEDS_CONNECTION : made;
+}
+
 // Adds the cards every module has for a site or point pop-up, under what is already in `parent`; returns a function
 // that removes them again. feature: { kind: 'gage' | 'well' | 'point', view, properties, lngLat }.
 export function mountFeatureCards(parent, feature) {
@@ -162,9 +200,12 @@ export function mountFeatureCards(parent, feature) {
     // One slot per module, so the cards keep the module order even when one module answers later than another.
     const slot = element('div', 'feature-slot');
     box.append(slot);
+    const failuresBefore = module.net.connectionFailures;
     Promise.resolve(run(module, 'popupCards', feature, module.ctx))
       .then((specs) => {
-        if (group.alive && Array.isArray(specs)) addSpecCards(slot, specs, group);
+        if (group.alive && Array.isArray(specs)) {
+          addSpecCards(slot, offlineCards(specs, module, failuresBefore), group);
+        }
       })
       .catch((error) => console.warn(`Feature module "${module.name}": popupCards() failed.`, error));
   });
@@ -199,7 +240,8 @@ export async function startFeatures(pageParts) {
   const loaded = await Promise.all(FEATURE_MODULES.map(load));
   loaded.forEach((hooks, i) => {
     if (hooks) {
-      modules.push({ name: FEATURE_MODULES[i], hooks, ctx: contextFor(FEATURE_MODULES[i]) });
+      const net = { connectionFailures: 0 };
+      modules.push({ name: FEATURE_MODULES[i], hooks, net, ctx: contextFor(FEATURE_MODULES[i], net) });
     }
   });
   for (const module of modules) {

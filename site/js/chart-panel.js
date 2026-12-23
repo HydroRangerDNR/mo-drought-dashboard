@@ -10,7 +10,8 @@
 // at all shows the "no history" sentence instead of empty axes.
 import { state, onStateChange } from './state.js';
 import { dayText, parseDay, monthName, numberText } from './text.js';
-import { loadJSON } from './data.js';
+import { loadJSON, isConnectionError } from './data.js';
+import { NEEDS_CONNECTION } from './connection.js';
 
 let meta = null;
 let chartData = null;
@@ -18,7 +19,7 @@ let chart = null;
 let drawnKey = null;
 // Charts in files of their own (meta.chart_files): chart key -> the file's chart, once loaded.
 const fileCharts = new Map();
-const failedFiles = new Set();
+const failedFiles = new Map(); // chart key -> true when the file could not be fetched for want of a connection
 
 const AXIS_FONT = { family: getComputedStyle(document.body).fontFamily, size: 11 };
 const PERIODS = ['week', 'month', 'year'];
@@ -49,7 +50,7 @@ function loadChartFile(key) {
     .then((entry) => fileCharts.set(key, entry))
     .catch((error) => {
       console.warn(`The chart file ${chartFile(key)} could not be loaded.`, error);
-      failedFiles.add(key);
+      failedFiles.set(key, isConnectionError(error));
     })
     .then(() => {
       if (chartKey() === key) draw();
@@ -495,7 +496,9 @@ function draw() {
   if (!data) {
     canvas.hidden = true;
     empty.hidden = false;
-    empty.textContent = chartData && !loading ? (meta.no_data || {}).chart || '' : '';
+    // Offline, a chart file that was never stored on this device says so, not that there is no history.
+    const noHistory = failedFiles.get(key) ? NEEDS_CONNECTION : (meta.no_data || {}).chart || '';
+    empty.textContent = chartData && !loading ? noHistory : '';
     return;
   }
   canvas.hidden = false;

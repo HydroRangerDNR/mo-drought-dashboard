@@ -9,7 +9,7 @@
 //    stored: they go to the network as without a service worker. Offline, the map draws without its background.
 
 // SHELL START: written by tools/stamp_sw.py from the files of the site; do not edit by hand.
-const VERSION = '3ff4ae0128b1';
+const VERSION = 'f0aec950673f';
 const SHELL = [
   'css/controls.css',
   'css/fonts.css',
@@ -19,7 +19,6 @@ const SHELL = [
   'css/print.css',
   'fonts/nunito-sans-latin-400-normal.woff2',
   'fonts/nunito-sans-latin-500-normal.woff2',
-  'fonts/nunito-sans-latin-600-normal.woff2',
   'fonts/nunito-sans-latin-700-normal.woff2',
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
@@ -67,6 +66,7 @@ const SHELL = [
   'js/playback.js',
   'js/popup.js',
   'js/pwa.js',
+  'js/rail-scroll.js',
   'js/scale-bar.js',
   'js/search.js',
   'js/sidebar.js',
@@ -85,11 +85,16 @@ const SHELL = [
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = 'data';
 // The data the page needs to start, stored at install so the app opens offline after a single visit. The map views'
-// files are added from meta.json; streamgage and well records (data/hydro/) are stored as they are opened.
+// files and the charts in files of their own are added from meta.json, and each lake's record from the Reservoirs
+// view; streamgage and well records (data/hydro/) and the Compare weeks (data/compare/<date>.geojson) are stored as
+// they are opened.
 const START_DATA = [
   'meta.json', 'places.json', 'panels.json', 'legend.json', 'chart.json', 'counties.geojson', 'outline.geojson',
   'gages.geojson', 'wells.geojson', 'dm_weekly.json', 'rail_lines.json',
+  // The feature modules' own data: the Drought forecast weeks, the Compare week list, the Missouri River system.
+  'dcast/sites.json', 'compare/index.json', 'reservoirs/mo_river_system.json',
 ];
+const LAKES_VIEW = 'views/res.geojson'; // its points' ids name the lake records, reservoirs/<id>.json
 // A data answer slower than this is replaced by the stored copy, when there is one (a weak connection should not
 // leave the page waiting); the network answer still updates the stored copy when it arrives.
 const DATA_TIMEOUT_MS = 6000;
@@ -97,16 +102,27 @@ const SITE_VIEWS = new Set(['flow', 'wlvl', 'wtr']);
 
 const DATA_PATH = new URL('data/', self.registration.scope).pathname;
 
-// The data files a meta.json names: each map view's shapes (the same names map-views.js asks for).
+// The data files a meta.json names: each map view's shapes (the same names map-views.js asks for) and each chart
+// that has a file of its own (meta.chart_files).
 function viewFiles(meta) {
   const info = meta.view_info || {};
-  return (meta.view_buttons || [])
+  const views = (meta.view_buttons || [])
     .map((button) => button.key)
     .filter((key) => !SITE_VIEWS.has(key))
     .map((key) => {
       const view = info[key] || {};
       return view.file || `views/${key}.${view.kind === 'counties' ? 'json' : 'geojson'}`;
     });
+  return views.concat(Object.values(meta.chart_files || {}));
+}
+
+// The lake records the Reservoirs pop-ups read (reservoirs.js), one per point of the Reservoirs view.
+async function lakeFiles(lakesAnswer) {
+  const lakes = lakesAnswer ? await lakesAnswer.json().catch(() => null) : null;
+  return ((lakes && lakes.features) || [])
+    .map((f) => f.properties && f.properties.id)
+    .filter(Boolean)
+    .map((id) => `reservoirs/${encodeURIComponent(id)}.json`);
 }
 
 // Stores the start data, one file at a time, skipping any that cannot be loaded (rail_lines.json is optional, and a
@@ -128,7 +144,10 @@ async function storeStartData() {
   const answers = await Promise.all(START_DATA.map(store));
   const meta = answers[0] ? await answers[0].json().catch(() => null) : null;
   if (meta) {
-    await Promise.all(viewFiles(meta).map(store));
+    const files = viewFiles(meta);
+    const viewAnswers = await Promise.all(files.map(store));
+    const lakes = viewAnswers[files.indexOf(LAKES_VIEW)] || null;
+    await Promise.all((await lakeFiles(lakes)).map(store));
   }
 }
 

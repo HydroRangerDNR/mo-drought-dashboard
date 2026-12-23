@@ -21,6 +21,12 @@ export function loadJSON(path) {
   return loaded.get(path);
 }
 
+// True for a failed load that never reached the site (no connection, or the network failed), as opposed to an answer
+// such as "404 not found": fetch() rejects with a TypeError only in the first case.
+export function isConnectionError(error) {
+  return error instanceof TypeError;
+}
+
 // Loads a file, or resolves to null (with a warning in the console) when it cannot be loaded, so that one missing file
 // never stops the rest of the page from working.
 export async function loadOptional(path) {

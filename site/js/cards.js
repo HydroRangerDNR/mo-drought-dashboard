@@ -5,6 +5,8 @@
 // Speed: a card draws its chart only once it is scrolled into view, so a pop-up with four charts draws the one or two
 // on screen at once and the others as the reader scrolls to them. (The data itself may load earlier.)
 import { HydroError } from './hydro-data.js';
+import { isConnectionError } from './data.js';
+import { isOffline, NEEDS_CONNECTION } from './connection.js';
 
 export const UNKNOWN_FAILURE = 'This chart could not be drawn right now. Try again later.';
 
@@ -15,9 +17,13 @@ export function element(tag, className, text) {
   return el;
 }
 
-// The sentence for a failed load: the data loader's own wording when it has one.
+// The sentence for a failed load: the data loader's own wording when it has one, and "Needs a connection." when the
+// load never reached the site for want of a connection.
 export function failText(error) {
-  return error instanceof HydroError ? error.message : UNKNOWN_FAILURE;
+  if (error instanceof HydroError) {
+    return error.message;
+  }
+  return isConnectionError(error) && isOffline() ? NEEDS_CONNECTION : UNKNOWN_FAILURE;
 }
 
 // A key entry: a short line ('line'), dashed line ('dash') or shaded box ('band') in the series' color, then its name.

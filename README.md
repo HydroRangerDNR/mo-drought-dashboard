@@ -68,26 +68,44 @@ python tests/ui_smoke.py --base http://127.0.0.1:8765/ --out ui-shots
 
 ## What is new compared with ArcGIS Dashboards
 
-- Clicking a county flies the map to it and fades the rest; clicking it again returns to statewide.
-- Hovering a county shows its name and Drought Monitor category.
-- Links keep the topic, map view and county (for example `#topic=Rain&view=p30&county=29019`), and Back and Forward
-  work.
-- Keyboard: 1 to 5 pick a topic, Left and Right arrows step through map views, `/` searches for a county, Esc closes a
-  pop-up or returns to statewide.
-- County search finds partial names ("st louis", "dekalb").
-- A play button in the Drought Monitor view replays the last 12 months of Drought Monitor categories week by week.
-- "Use my location" selects the county you are in.
-- The chart data for the current place and topic downloads as a CSV file (in the Sources window).
-- The page also works on tablets and phones.
+Map and page:
+- Clicking a county or site never moves the map; the county is outlined in cyan and the rest fades slightly. The
+  pop-up's "Zoom to" button zooms when you ask it to.
+- Hovering a county, streamgage, well, reservoir or report shows its name and status.
+- Links keep the topic, map view, county and feature settings (for example `#topic=Streams&view=dcast&week=4`), and
+  Back and Forward work.
+- Keyboard: 1 to 5 pick a topic, Left and Right arrows step through map views, `/` searches for a county, streamgage or
+  well, Esc closes a pop-up or window, then returns to statewide.
+- The page works on tablets and phones, can be installed as an app from the browser menu ("Install app"), and opens
+  offline with the last data it downloaded.
+- The header menu has "Print this view" (one US Letter page, or Save as PDF) and "Copy link to this view".
+
+Data and views added on GitHub (Dec 2026):
+- **Every hydrograph in the site pop-ups:** the last 7 days of 15-minute flow and gage height, a year of daily flow
+  against the normal range for each date, and the NWS river forecast with flood stages; for wells, a year of levels
+  against normal and the weekly record since 2015.
+- **Drought tab:** "How rare is this" (this month's Palmer index ranked against every year since 1895, with the
+  history chart), "Plan indices" (where the 2023 Missouri Drought Mitigation and Response Plan's trigger indices point
+  for each county), and "Condition reports" (CMOR and CoCoRaHS observers' reports from the last 60 days).
+- **Streams tab:** "Drought forecast" (USGS River DroughtCast, 1 to 13 weeks ahead, with a week slider, also in each
+  forecast gage's pop-up) and "Reservoirs" (lake levels against normal pool with pool hydrographs, and the Missouri
+  River mainstem reservoir system).
+- **Compare:** in the Drought Monitor view, a swipe between today's map and a past week (1 or 2 years ago, past
+  drought years, or any month since 2000).
+- **NWS drought statements:** one line under the takeaway when a current statement covers the place.
+- The Drought Monitor playback replays the last 12 months week by week.
 
 ## Folders
 
 | Folder | What it holds |
 |---|---|
-| `pipeline/sections/` | The notebook's code, one file per notebook section (see the table in `pipeline/run.py`) |
+| `pipeline/sections/` | The notebook's code, one file per notebook section (see the table in `pipeline/run.py`), plus the GitHub sections 9c, 9d and 10-11 |
+| `pipeline/features/` | One file per feature added on GitHub; see its README for the hooks they use |
 | `pipeline/tests/` | Checks that the code matches the notebook, and checks on the data files |
 | `site/` | The web page; `site/data/` is written by the pipeline and never saved in the repository |
-| `tests/ui_smoke.py` | The browser test |
+| `tests/ui_smoke.py`, `tests/ui_feature_*.py` | The browser tests (the whole page, and one per feature) |
+| `site/js/features/` | The page module of each feature; see its README for the hooks |
+| `tools/stamp_sw.py` | Rewrites the offline app's file list after any change to the site's code |
 | `reference/` | The ArcGIS notebook this site came from (its USGS key removed) |
 | `DECISIONS.md` | Why things are the way they are |
 

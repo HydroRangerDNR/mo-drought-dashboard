@@ -141,7 +141,8 @@ jobs:
   deploy:
     # Publishes only when the data were built and every browser test passed. Off while the repository is private
     # (see "Going public" in README.md).
-    if: vars.PUBLISH_PAGES == 'true'
+    # Only the main branch publishes; a test run on another branch builds and tests but never goes live.
+    if: vars.PUBLISH_PAGES == 'true' && github.ref == 'refs/heads/main'
     needs: [build, browser-tests]
     runs-on: ubuntu-latest
     permissions:

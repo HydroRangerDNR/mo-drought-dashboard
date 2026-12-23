@@ -62,7 +62,7 @@ class HowRareIsThis(unittest.TestCase):
             text = plain(row["nums_html"])
             self.assertIn("How rare is this", text, fips)
             self.assertIsNone(BAD_TEXT.search(text), f"{fips}: {BAD_TEXT.search(text)}")
-        self.assertIn("Missouri (NOAA statewide)", plain(self.panels[STATEWIDE][VIEW]["chart_title_html"]))
+        self.assertIn("NOAA statewide Palmer index", plain(self.panels[STATEWIDE][VIEW]["chart_title_html"]))
 
     def test_legend_and_sources(self):
         legend = plain(load("legend.json")[VIEW])

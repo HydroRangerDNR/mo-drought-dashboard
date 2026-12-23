@@ -305,7 +305,7 @@ def rare_numbers(place):
     record = driest_on_record(pdsi, RARE_MONTH)
     month = f"{dt.date(2000, int(RARE_MONTH[5:7]), 1):%b}"
     # Statewide this is NOAA's statewide index (its divisions weighted by area), not the plain county average of the
-    # Palmer view; the chart line under it says "Missouri (NOAA statewide)".
+    # Palmer view; the chart line under it says "NOAA statewide Palmer index".
     rows = [(f"Palmer index, {short_month(RARE_MONTH)}", f"{v:+.2f}, {rank_text(rank)}" if is_num(v) else NA,
              is_rare_dry(rank)),
             (f"Driest {month} since {RARE_FIRST_YEAR}", f"{record[0]} ({record[1]:+.2f})" if record else NA, False)]
@@ -335,8 +335,9 @@ def drought_monitor_rows(fips):
 
 
 def rare_chart_title(place):
-    name = "Missouri (NOAA statewide)" if place is None else place["county_name"]
-    title = f"{name}: Palmer index since {RARE_FIRST_YEAR}"
+    # statewide: NOAA's own statewide series (see the rail); short enough for one line at 1280 px
+    title = (f"NOAA statewide Palmer index since {RARE_FIRST_YEAR}" if place is None
+             else f"{place['county_name']}: Palmer index since {RARE_FIRST_YEAR}")
     return f'<div style="font-size:12px;font-weight:600;line-height:1.3;color:{INK}">{esc(title)}</div>'
 
 

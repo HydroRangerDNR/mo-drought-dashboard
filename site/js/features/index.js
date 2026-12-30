@@ -8,4 +8,5 @@ export const FEATURE_MODULES = [
   'droughtcast',
   'compare',
   'rare',
+  'tour',
 ];

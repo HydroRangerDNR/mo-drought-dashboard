@@ -41,6 +41,16 @@ EDITS = [
      '    def one(c):\n        url = f"{CAG}/MO-{c[\'fips\'][2:]}/pdsi/1/0/{{}}/data.json"\n        try:\n            j = http_get(url.format(f"{TODAY.year - 1}-{TODAY.year}"), timeout=60)\n        except ValueError:\n            # The service answers 404 while the newest year has no data yet (January until early February); then ask\n            # for the two years before it.\n            j = http_get(url.format(f"{TODAY.year - 2}-{TODAY.year - 1}"), timeout=60)',
      "bug fix (found Dec 22, 2026): NOAA answers 404 for a year range ending in a year with no data yet, so "
      "every January the notebook's Palmer download failed until early February"),
+    ("s04_rain.py",
+     "    results = parallel(identify, points, workers=10)\n",
+     "    results = parallel(identify, points, workers=10)\n"
+     "    # GitHub version: a point whose request failed is asked once more, more slowly, so a few busy-server errors do\n"
+     "    # not leave counties blank (15 were blank on Dec 29, 2026). The time budget still applies.\n"
+     "    failed = [p for p, r in results if isinstance(r, Exception)]\n"
+     "    if failed and time.time() < deadline:\n"
+     "        retried = dict(parallel(identify, failed, workers=3))\n"
+     "        results = [(p, retried.get(p, r)) if isinstance(r, Exception) else (p, r) for p, r in results]\n",
+     "bug fix (found Dec 29, 2026): counties whose rain requests failed were silently left blank"),
 ]
 
 

@@ -10,7 +10,7 @@ without moving the map and its pop-up covers neither the click nor the date labe
 Compare; Compare and the Drought Monitor playback end each other; a shared link opens Compare at its week.
 Round 4 fixes: the swipe follows a compare= link pasted into the open tab and Back/Forward; compare= is dropped
 whenever the swipe is not open; every picker choice reads whole; the playback button is hidden while comparing.
-Statements: the statewide line names 4 offices, each a link that opens weather.gov in a new tab and stays on one line;
+Statements: the statewide line names each office with a current statement, each a link that opens weather.gov in a new tab and stays on one line;
 a county gets its office's line; a county of an office with no current statement gets none.
 
 Usage (from the repository root, with the site served locally):
@@ -19,6 +19,7 @@ Usage (from the repository root, with the site served locally):
 
 Exit code 0 when every check passes, 1 otherwise.
 """
+import re
 import argparse
 import io
 import json
@@ -184,8 +185,10 @@ def test_bar(c, page, size, out):
     cut = js(page, PICKER_OVERFLOW)
     c.check(f'{size}: round 4 item 6: every picker choice reads whole in the closed picker', not cut, cut[:5])
     texts = js(page, FIRST_CHOICES)
-    c.check(f'{size}: round 4 item 6: short choices ("1 year ago, Dec 16, 2025", "2000: May 23, 76%", "December 2026")',
-            [t[1] for t in texts] == ['1 year ago, Dec 16, 2025', '2000: May 23, 76%', 'December 2026'], texts)
+    # The choices move with each week's data, so check their shape rather than fixed dates.
+    shapes = [r'1 year ago, [A-Z][a-z]{2} \d{1,2}, \d{4}', r'\d{4}: [A-Z][a-z]{2} \d{1,2}, \d{1,3}%', r'[A-Z][a-z]+ \d{4}']
+    c.check(f'{size}: round 4 item 6: short choices (like "1 year ago, Dec 16, 2025", "2000: May 23, 76%", "December 2026")',
+            len(texts) == 3 and all(re.fullmatch(p, t[1]) for p, t in zip(shapes, texts)), texts)
     bar, box = rect(page, '.compare-bar'), map_box(page)
     c.check(f'{size}: round 4 item 6: the picker bar lies inside the map',
             bar['left'] >= box['left'] and bar['right'] <= box['right'], [bar, box])
@@ -513,8 +516,11 @@ def test_statements(c, browser, base, size, viewport, out, errors):
     load_fresh(page, base, DM)
     links = [link for link in statement_links(page) if 'weather.gov' in link['href']]
     names = [link['text'].split(',')[0] for link in links]
-    c.check(f'{size}: the statewide line links 4 NWS offices', names == ['Memphis', 'Paducah', 'Springfield', 'St. Louis'],
-            names)
+    # How many offices have a current statement changes day to day; check the links are real offices, in order.
+    offices = {'Des Moines', 'Kansas City/Pleasant Hill', 'Kansas City', 'Pleasant Hill', 'Memphis', 'Omaha', 'Paducah',
+               'Quad Cities', 'Davenport', 'Springfield', 'St. Louis', 'Topeka', 'Tulsa', 'Little Rock', 'Lincoln'}
+    c.check(f'{size}: the statewide line links each NWS office with a current statement, in order',
+            names == sorted(set(names)) and all(n in offices for n in names), names)
     c.check(f'{size}: every statement link opens in a new tab (target _blank, rel noopener)',
             links and all(l['target'] == '_blank' and 'noopener' in l['rel'] for l in links))
     c.check(f'{size}: no office link breaks across two lines', links and all(l['rects'] == 1 for l in links),

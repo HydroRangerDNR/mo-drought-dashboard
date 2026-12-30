@@ -73,6 +73,12 @@ def fetch_observed_rain(counties):
     identify(points[0])
     sums = {}
     results = parallel(identify, points, workers=10)
+    # GitHub version: a point whose request failed is asked once more, more slowly, so a few busy-server errors do
+    # not leave counties blank (15 were blank on Dec 29, 2026). The time budget still applies.
+    failed = [p for p, r in results if isinstance(r, Exception)]
+    if failed and time.time() < deadline:
+        retried = dict(parallel(identify, failed, workers=3))
+        results = [(p, retried.get(p, r)) if isinstance(r, Exception) else (p, r) for p, r in results]
     for p, r in results:
         if not isinstance(r, Exception):
             for k, v in r.items():

@@ -430,6 +430,9 @@ def test_paragraph(c, page, data):
     for fips in PLACES:
         take = html.unescape(re.sub(r'<[^>]+>', ' ', data['places'][fips]['take_html']))
         take = re.sub(r'\s+', ' ', take).strip()
+        # v4 shortens the look-back labels in the story card ("12 weeks ago" reads "12 wks ago", full words in a
+        # tooltip, site/js/panels.js shortenWeeks); every other word is the pipeline's.
+        take = re.sub(r'\b(\d+) weeks ago\b', r'\1 wks ago', take)
         heads, subs = {}, {}
         for view in ('p30', 'flow', 'wlvl'):
             go(page, hash_for(meta, view, fips))
@@ -441,6 +444,11 @@ def test_paragraph(c, page, data):
             squeeze = lambda t: re.sub(r'\s+', '', t)
             c.check(f'{fips} {view}: the paragraph is the pipeline\'s, unchanged', squeeze(shown).startswith(squeeze(take)),
                     shown[:120])
+            # The shortened labels keep the pipeline's full words as their tooltip.
+            tips = js(page, 'return [...document.querySelectorAll("#take span[title]")].map((s) => s.title);')
+            c.check(f'{fips} {view}: shortened look-back labels keep the pipeline\'s words as a tooltip',
+                    all(re.fullmatch(r'\d+ weeks ago', t) for t in tips) and len(tips) == len(re.findall(r'wks ago', take)),
+                    tips)
         rain = re.search(r'last 30 days was (\d+)% of normal', take)
         if rain:
             c.check(f'{fips}: 30-day rain in the headline matches the paragraph ({rain.group(1)}%)',

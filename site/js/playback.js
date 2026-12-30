@@ -39,7 +39,15 @@ function describe(index) {
   const words = Number.isFinite(share) ? `${Math.round(share)}% of Missouri in drought` : 'Not available';
   const strong = document.createElement('b');
   strong.textContent = date;
-  label.replaceChildren(strong, `: ${words}`);
+  if (Number.isFinite(share)) {
+    // " of Missouri in drought" in a span of its own, so a phone can show the short form "Dec 22, 2026: 33%".
+    const rest = document.createElement('span');
+    rest.className = 'playback-long';
+    rest.textContent = ' of Missouri in drought';
+    label.replaceChildren(strong, `: ${Math.round(share)}%`, rest);
+  } else {
+    label.replaceChildren(strong, `: ${words}`);
+  }
   range.value = String(index);
   range.setAttribute('aria-valuetext', `${date}: ${words}`);
 }

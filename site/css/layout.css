@@ -26,7 +26,7 @@
   --cards-top: 134px;   /* top of the story and data cards, under the map view row */
   --story-w: 304px;
   --data-w: 348px;
-  --data-w-tall: max(var(--data-w), 372px); /* the data card of a view without a chart (layout.css .rail-tall) */
+  --data-w-tall: var(--data-w); /* the data card keeps one width in every view, so the map's buttons stay put */
   --dock-h: 172px;
   --dock-bottom: 20px;
   --open-gap: 14px;     /* between a card and the open area of the map */
@@ -41,7 +41,6 @@
 @media (max-width: 1380px) {
   :root {
     --story-w: 268px;
-    --data-w: 288px;
   }
 }
 
@@ -80,15 +79,21 @@ h1, h2, h3, p {
 
 /* The topic and map view buttons stay invisible (but keep their place) until main.js has drawn them with their fonts,
    so they appear at once in their final place instead of shifting the page. */
-html:not([data-shell]) .hdr-topic,
-html:not([data-shell]) .views-row {
+html:not([data-shell]) .hdr-topic {
   visibility: hidden;
 }
 
-/* The dock's line of mode buttons and chart title is shown once the page is ready: the playback button arrives with
-   the map and would otherwise push the title sideways while the page loads. */
-html:not([data-ready="true"]) .dock-bar {
+/* The map view row is shown once the feature modules have started (main.js sets data-features), so a button a feature
+   adds to it ("Better or worse") does not re-center the row under the reader's eyes. */
+html:not([data-features]) .views-row {
   visibility: hidden;
+}
+
+/* The dock's line of mode buttons and chart title is shown once the feature modules have started (main.js sets
+   data-features): the playback and Compare buttons arrive late and would otherwise push the title sideways. (Clear,
+   not hidden: the title's words are in the page for screen readers and tests from the start.) */
+html:not([data-features]) .dock-bar > * {
+  opacity: 0;
 }
 
 /* The cards show once the data has filled them (main.js sets data-panels), so the notes drawn from the built-in copy
@@ -182,38 +187,39 @@ html:not([data-panels]) .data-card {
   color: var(--ink);
 }
 
+/* The title never gives way: the "Data refreshed" line sits under it in small type, and the search, the small header
+   buttons and the topics share what is left. */
 .hdr-titles {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
   display: flex;
-  align-items: baseline;
-  gap: 22px;
+  flex-direction: column;
+  justify-content: center;
   white-space: nowrap;
-  overflow: hidden;
 }
 
 .hdr-title {
   font-size: 19px;
-  line-height: 24px;
+  line-height: 22px;
   font-weight: 750;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hdr-sub {
+  min-height: 15px; /* its line is kept before the data arrives, so the title does not move */
   color: var(--soft);
-  font-size: 13.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 15px;
 }
 
-/* Small header buttons that feature modules add (for example "Walk me through it"). */
+/* Small header buttons that feature modules add (for example "Walk me through it"): compact outlined pills left of
+   the search, which keeps its place when they arrive (no layout shift). (#topbar-actions makes these win over the
+   modules' own button styles.) */
 .topbar-actions {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  margin-right: -8px;
 }
 
 .topbar-actions:empty {
@@ -221,12 +227,27 @@ html:not([data-panels]) .data-card {
 }
 
 .topbar-search {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.topbar-actions:empty + .topbar-search {
   margin-left: auto;
 }
 
-.topbar-actions:not(:empty) + .topbar-search {
-  margin-left: 0;
+#topbar-actions > button {
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: #FFFFFF;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+#topbar-actions > button:hover,
+#topbar-actions > button[aria-expanded="true"] {
+  background: var(--tint);
 }
 
 .hdr-topic {
@@ -510,31 +531,38 @@ body:has(.rail-tall) .map-open {
   margin-top: 10px;
 }
 
-.story-actions:empty {
+.story-actions:empty,
+.story-actions:not(:has(> :not([hidden]))) {
   display: none;
 }
 
-/* The short text under the headline. */
+/* The short text under the legend, set off by a rule. Card type sizes follow one scale: 11.5, 13.5, 15, 17 and 28 px. */
 .story-card .rail-take {
-  margin-top: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
 }
 
 .story-card .rail-take > div {
-  font-size: 14.5px !important;
+  font-size: 15px !important;
   line-height: 1.45 !important;
   color: var(--ink) !important;
 }
 
-/* The small "12 weeks ago" labels under the then-and-now numbers wrap in the narrow card instead of running over. */
+/* The small "12 weeks ago" labels under the then-and-now numbers stay on one line each. */
 .story-card .rail-take span[style*="nowrap"] {
-  white-space: normal !important;
+  font-size: 11.5px !important;
+  letter-spacing: -0.01em;
+  white-space: nowrap !important;
 }
 
-/* The legend, one class per line, as the mockup's list. */
+.story-card .rail-take td {
+  padding-right: 2px !important;
+}
+
+/* The legend, right under the headline: one class per line, as the mockup's list. */
 .legend-panel {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--edge);
+  margin-top: 12px;
   line-height: 1.25;
 }
 
@@ -550,7 +578,7 @@ body:has(.rail-tall) .map-open {
 }
 
 .legend-panel > div:first-child > span + span {
-  font-size: 12.5px !important;
+  font-size: 11.5px !important;
 }
 
 .legend-panel table,
@@ -565,12 +593,14 @@ body:has(.rail-tall) .map-open {
 .legend-panel tr {
   display: flex;
   flex-direction: column;
-  row-gap: 5px;
 }
 
 .legend-panel td {
-  font-size: 14px !important;
-  line-height: 1.25 !important;
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  font-size: 15px !important;
+  line-height: 1.2 !important;
   white-space: normal !important;
 }
 
@@ -580,10 +610,43 @@ body:has(.rail-tall) .map-open {
   height: 14px !important;
 }
 
+/* The legend with shares (story-legend.js): swatch, class, and its share at the right in even-width figures. */
+.legend-swatch {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  box-sizing: border-box;
+  border: 1px solid rgba(20, 30, 40, 0.35);
+  border-radius: 3px;
+}
+
+.legend-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.legend-share {
+  flex: 0 0 auto;
+  margin-left: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* The same shares listed again in the data card are hidden there while the legend shows them. */
+.data-card .shares-in-legend {
+  display: none !important;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
 /* "Click a county for details ...": a quiet hint under the legend. */
 .map-title {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.35;
   color: var(--soft);
 }
@@ -594,12 +657,12 @@ body:has(.rail-tall) .map-open {
 }
 
 .data-card .rail-nums > div {
-  font-size: 14px !important;
+  font-size: 15px !important;
   line-height: 1.4;
 }
 
 .data-card .rail-nums > div > div:first-child {
-  font-size: 16px !important;
+  font-size: 17px !important;
   font-weight: 750 !important;
   line-height: 1.25;
   margin-bottom: 8px !important;
@@ -668,6 +731,16 @@ body:has(.rail-tall) .map-open {
   margin-top: 0;
 }
 
+/* Charts in the cards keep room under their date labels, so the labels are never cut by the card's edge. */
+.data-card canvas,
+.story-card canvas {
+  margin-bottom: 6px;
+}
+
+.data-card {
+  padding-bottom: 20px;
+}
+
 /* "About this map": the pipeline's short help notes (meta.sidebar_note_html, word for word), folded into one line at
    the foot of the card so the numbers keep the room; a click opens them. */
 .sb-about {
@@ -697,7 +770,7 @@ body:has(.rail-tall) .map-open {
 }
 
 .sb-note p {
-  font-size: 12.5px !important;
+  font-size: 11.5px !important;
   color: var(--soft) !important;
   margin-bottom: 4px !important;
 }
@@ -766,14 +839,42 @@ body:has(.rail-tall) .map-open {
   overflow: hidden;
 }
 
+/* The chart title may take two lines beside the mode buttons rather than be cut off. */
 .dock .rail-ctitle > div {
-  font-size: 15px !important;
+  font-size: 14.5px !important;
   font-weight: 650 !important;
-  line-height: 1.3 !important;
+  line-height: 1.25 !important;
   color: var(--ink) !important;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: balance;
+}
+
+/* The look-back row in the dock (playback.js): play button, week slider, the week and its share, then Compare.
+   (#dock-modes makes these win over playback.css.) */
+#dock-modes .playback.lookback {
+  gap: 10px;
+  padding-right: 4px;
+}
+
+#dock-modes .playback-range {
+  flex: 0 0 120px;
+  width: 120px;
+  min-width: 0;
+}
+
+#dock-modes .playback-label {
+  flex: 0 0 auto;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+#dock #dock-modes .compare-button {
+  margin-left: 4px;
+  border: 1px solid var(--edge);
+  background: #FFFFFF;
 }
 
 .dock .rail-note {
@@ -826,6 +927,25 @@ body:has(.rail-tall) .map-open {
 .legend-panel a,
 .sources-body a {
   color: #00619B;
+}
+
+/* Narrower desktop windows: the note beside the chart title gives its room to the title (it is a one-line hint,
+   "Blank weeks = no drought."); at 1380 px and less the play button says just "Play" and the week reads
+   "Dec 22, 2026: 33%". */
+@media (max-width: 1500px) {
+  .dock .rail-note {
+    display: none;
+  }
+}
+
+@media (max-width: 1380px) {
+  #dock-modes .playback:not(.playing) > .map-btn:first-child::after {
+    content: "Play";
+  }
+
+  #dock-modes .playback-long {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------ county search in the top bar (search.js) */
@@ -901,10 +1021,6 @@ body:has(.rail-tall) .map-open {
 }
 
 @media (max-width: 1380px) {
-  .hdr-sub {
-    display: none;
-  }
-
   .topbar-search .search-box,
   .topbar-search .search-box[hidden] {
     width: 200px;

@@ -564,7 +564,8 @@ def test_installable_app(c, u, browser, base, out, errors):
                      'the week slider')
         c.check('v2 app: round 4: offline, the Drought forecast view has its week slider', True)
         u.js(page, 'location.hash = "#topic=Drought&view=dm"; return 1;')
-        compare = json.dumps('.ui-top-right [aria-label="Compare with a past Drought Monitor map"]')
+        # The Compare button sits in the dock's mode row (layout 1A), or with the map's tools without that row.
+        compare = json.dumps('#dock-modes .compare-button, .ui-top-right [aria-label="Compare with a past Drought Monitor map"]')
         u.wait_until(page, f'return !!document.querySelector({compare});', 15, 'the Compare button')
         c.check('v2 app: round 4: offline, the Compare button is there', True)
         u.js(page, 'location.hash = "#topic=Drought&view=rare"; return 1;')
@@ -860,6 +861,9 @@ def test_rail(c, u, browser, base, out, errors):
     u.js(page, '''document.getElementById('nums').innerHTML = Array.from({ length: 40 }, (_, i) =>
       `<div>Row ${i + 1}</div>`).join(''); return 1;''')
     facts = rail(u, page)
+    end = time.time() + 3  # the marks are updated on the next frame, which a busy machine may delay
+    while time.time() < end and not facts['card']['scrolls']:
+        facts = rail(u, page)
     # Layout 1A (Dec 30): the numbers sit in the floating data card, which scrolls as a whole; the card gets the
     # scroll marks and keeps its own name when its text fits.
     c.check('round 4: an overflowing card gets the keyboard focus and a name ("Numbers, scrolls"), a thin scrollbar '

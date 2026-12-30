@@ -142,22 +142,65 @@
   color: var(--ink);
 }
 
-/* ------------------------------------------------------------------ bottom right: zoom */
-.ui-zoom {
-  right: var(--open-right);
-  bottom: var(--open-bottom);
+/* ------------------------------------------------------------------ the tool card (top right) */
+/* "Zoom in", "Zoom out", "Whole state", the picked county's "Zoom to ..." and "Clear selection", and "My location":
+   one white card of labeled 34 px rows, as in the mockup. */
+.map-card {
   display: flex;
   flex-direction: column;
+  padding: 4px;
+  background: #FFFFFF;
 }
 
-.ui-zoom .map-btn + .map-btn {
+.map-card .sel-tools {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  padding-top: 4px;
   border-top: 1px solid var(--tint);
 }
 
-.ui-zoom .map-btn svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.4;
+.map-card .sel-tools[hidden] {
+  display: none;
+}
+
+.map-row.map-btn {
+  justify-content: flex-start;
+  gap: 8px;
+  width: auto;
+  height: 34px;
+  padding: 0 12px 0 9px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.map-row.map-btn svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+
+/* Narrower desktop windows: the open area is narrow, so the card is a column of icon buttons (their names show as
+   tooltips and are read out) and covers less of the state. */
+@media (min-width: 901px) and (max-width: 1380px) {
+  .map-card .map-row-text {
+    display: none;
+  }
+
+  .map-row.map-btn {
+    justify-content: center;
+    width: 34px;
+    padding: 0;
+  }
+}
+
+.map-card .locate-msg {
+  max-width: 180px;
+  margin: 4px;
+  box-shadow: none;
 }
 
 /* ------------------------------------------------------------------ bottom left: scale bar (js/scale-bar.js) */
@@ -267,14 +310,6 @@
   box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.25);
 }
 
-.sel-tools {
-  display: flex;
-  background: #FFFFFF;
-}
-
-.sel-tools .map-btn + .map-btn {
-  border-left: 1px solid var(--tint);
-}
 
 .popup {
   width: 272px;

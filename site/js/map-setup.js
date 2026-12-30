@@ -246,10 +246,15 @@ function homeCamera(map, bbox) {
   return { center: fit.center, zoom: fit.zoom };
 }
 
-// Fits the opening view again, for when the cards around the open area changed size before the reader touched the map
-// (on a phone the chart dock grows once its mode buttons are in).
-export function fitHome(map, bbox) {
-  map.jumpTo(homeCamera(map, bbox));
+// Fits the opening view again: when the cards around the open area changed size before the reader touched the map
+// (on a phone the chart dock grows once its mode buttons are in), and for the "Whole state" button.
+// duration: ms of a smooth move ("Whole state"), or none for a jump.
+export function fitHome(map, bbox, duration = 0) {
+  if (duration) {
+    map.easeTo({ ...homeCamera(map, bbox), duration });
+  } else {
+    map.jumpTo(homeCamera(map, bbox));
+  }
 }
 
 // The page's data the map is built from, kept for a second map (buildMapStyle, createSecondMap).

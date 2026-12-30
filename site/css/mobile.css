@@ -125,17 +125,15 @@
     right: 16px;
   }
 
-  /* Feature buttons of the top bar ("Walk me through it") sit at the bottom right of the map on a phone. */
+  /* The top bar's small feature buttons ("Walk me through it") are menu items on a phone, so nothing floats over the
+     map beside the "Numbers" button. */
   .topbar-actions {
-    grid-area: map;
-    z-index: 3;
-    align-self: end;
-    justify-self: end;
-    margin: 0 10px 28px 0;
+    display: none !important;
   }
 
   /* ---------- the story: headline and legend ---------- */
-  .story-card {
+  .story-card,
+  body:has(.rail-tall) .story-card {
     grid-area: story;
     position: relative;
     z-index: 2;
@@ -176,22 +174,42 @@
 
   .legend-panel {
     margin-top: 8px;
-    padding-top: 8px;
   }
 
   .legend-panel > div:first-child > span + span {
     display: none;
   }
 
-  /* Two classes per line. */
-  .legend-panel tr {
+  /* Two classes per line: the pipeline's legend row, or the legend with shares (story-legend.js). */
+  .legend-panel.has-shares tbody {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 3px 10px;
+    column-gap: 14px;
+  }
+
+  .legend-panel:not(.has-shares) tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 10px;
   }
 
   .legend-panel td {
-    font-size: 13px !important;
+    min-height: 21px;
+    font-size: 13.5px !important;
+  }
+
+  .legend-share {
+    margin-left: 6px;
+  }
+
+  .legend-tail {
+    display: none;
+  }
+
+  .legend-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* ---------- the button for the numbers, in the open corner below the state ---------- */
@@ -280,8 +298,10 @@
     border-radius: 14px 14px 0 0;
   }
 
+  /* A view without a chart of its own on the desktop (its long numbers take the chart's room there) keeps the dock on
+     a phone, where the numbers wait in their sheet. */
   body:has(.rail-tall) .dock {
-    display: none;
+    display: flex;
   }
 
   .dock-bar {
@@ -311,33 +331,74 @@
 
   .mode-btn,
   .playback .map-btn {
-    height: 40px;
+    height: 38px;
     font-size: 14.5px;
   }
 
-  /* Playing, the week's date and share get a line of their own, so they are never cut off. */
+  /* The look-back in one compact row: the play button (its icon only), the week slider, the short week text
+     ("Dec 22, 2026: 33%") and a small Compare button; the chart below. (#dock-modes wins over playback.css.) */
   .dock-modes {
-    max-width: 100%;
-  }
-
-  .playback.playing {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-
-  .playback-range {
-    flex: 1 1 auto;
-    width: auto;
-    min-width: 80px;
-  }
-
-  .playback-label {
     flex: 1 1 100%;
-    order: 5;
-    padding: 0 4px 2px;
-    white-space: normal;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  #dock-modes .playback.lookback {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-right: 2px;
+  }
+
+  #dock-modes .playback.lookback.playing {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  #dock-modes .playback > .map-btn:first-child {
+    flex: 0 0 auto;
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  #dock-modes .playback > .map-btn:first-child::after,
+  #dock-modes .playback:not(.playing) > .map-btn:first-child::after {
+    content: none;
+  }
+
+  #dock-modes .playback-range {
+    flex: 1 1 60px;
+    width: auto;
+    min-width: 50px;
+    height: 28px;
+  }
+
+  #dock-modes .playback-label {
+    flex: 0 0 auto;
+    order: 0;
+    padding: 0;
+    white-space: nowrap;
     font-size: 13px;
-    line-height: 1.25;
+    line-height: 1.2;
+  }
+
+  #dock-modes .playback-long {
+    display: none;
+  }
+
+  #dock-modes .playback-stop {
+    height: 32px;
+    font-size: 12.5px;
+  }
+
+  #dock #dock-modes .compare-button {
+    flex: 0 0 auto;
+    height: 34px;
+    margin-left: 0;
+    padding: 0 10px;
+    font-size: 13px;
   }
 
   /* ---------- map views and topics ---------- */
@@ -356,6 +417,26 @@
     background: none;
     border-radius: 0;
     box-shadow: none;
+    /* The whole row scrolls sideways (the map view buttons and any button a feature adds after them), with a fade at
+       the right edge to show there is more. */
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+
+  .views-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .views-row > * {
+    flex: 0 0 auto;
+  }
+
+  .views-row .pills-view {
+    overflow: visible;
+    padding-right: 28px;
   }
 
   .pills {
@@ -374,7 +455,8 @@
     gap: 6px;
   }
 
-  .pills-view .pill {
+  .pills-view .pill,
+  .views-row > .pill {
     flex: 0 0 auto;
     height: 44px;
     padding: 0 13px;
@@ -383,7 +465,8 @@
     background: #FFFFFF;
   }
 
-  .pills-view .pill[aria-checked="true"] {
+  .pills-view .pill[aria-checked="true"],
+  .views-row > .pill[aria-pressed="true"] {
     border-color: var(--accent);
   }
 
@@ -414,8 +497,23 @@
     top: calc(var(--open-top) + 10px);
   }
 
-  .ui-zoom {
+  /* On a phone the tool card is a column of 44 px icon buttons (fingers zoom the map, so zoom in and out are left
+     out); their names are still read out and shown as tooltips. */
+  .map-card .map-row-zoom,
+  .map-card .map-row-text {
     display: none;
+  }
+
+  .map-row.map-btn {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .map-btn {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .scale-bar {
@@ -424,8 +522,9 @@
     bottom: auto;
   }
 
+  /* Right of the "Numbers" button, never under it. */
   .attribution {
-    left: calc(var(--open-left) + 8px);
+    left: calc(var(--open-left) + 130px);
     right: calc(var(--open-right) + 8px);
     bottom: calc(var(--open-bottom) + 4px);
     font-size: 10.5px;

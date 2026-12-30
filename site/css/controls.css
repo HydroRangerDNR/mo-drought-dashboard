@@ -62,7 +62,8 @@
   gap: 2px;
 }
 
-.pills-view .pill {
+.pills-view .pill,
+.views-row > .pill {
   height: 36px;
   padding: 0 12px;
   border-radius: 6px;
@@ -70,12 +71,21 @@
   font-weight: 550;
 }
 
-.pills-view .pill:hover {
+.pills-view .pill:hover,
+.views-row > .pill:hover {
   background: var(--tint);
 }
 
+/* A feature's button in the row (features/change.js "Better or worse") looks like the map view buttons: it is pressed
+   rather than checked. */
+.views-row > .pill {
+  margin-left: 2px;
+}
+
 .pills-view .pill[aria-checked="true"],
-.pills-view .pill[aria-checked="true"]:hover {
+.pills-view .pill[aria-checked="true"]:hover,
+.views-row > .pill[aria-pressed="true"],
+.views-row > .pill[aria-pressed="true"]:hover {
   background: var(--accent);
   color: #FFFFFF;
 }

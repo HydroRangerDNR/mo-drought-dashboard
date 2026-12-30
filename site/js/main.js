@@ -66,6 +66,8 @@ async function setupMap(data) {
       closePopup();
       setState({ fips: data.meta.statewide_fips });
     },
+    // "Whole state": back to the opening view of Missouri in the open area between the cards.
+    wholeState: () => fitHome(map, data.meta.bbox, reducedMotion ? 0 : 500),
   }, { reducedMotion });
   setupScaleBar(map, wrap);
 
@@ -91,7 +93,7 @@ async function setupMap(data) {
       selectSite(feature, kind, { patch, returnFocus: from });
     },
   });
-  setupLocate(controls.topRight, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
+  setupLocate(controls.card, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
   setupViews(map, data.meta, reducedMotion);
   setupHover(map, controls.tooltip, { reducedMotion });
   setupSelection(map, data.meta, counties, {
@@ -117,7 +119,10 @@ async function setupMap(data) {
     showPlaybackFor(state.view);
     showView(state.view);
   };
-  const followPlace = () => controls.showSelectionTools(state.fips !== data.meta.statewide_fips);
+  const followPlace = () => {
+    const place = data.places[state.fips];
+    controls.showSelectionTools(state.fips !== data.meta.statewide_fips, place && place.county_name);
+  };
   followView();
   followPlace();
   // Once the first map is drawn, get the other views ready in idle moments: this topic's views first.

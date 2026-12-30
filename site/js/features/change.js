@@ -1,0 +1,514 @@
+// Better or worse (Drought topic): a map of how each county's Drought Monitor category changed since a past week the
+// reader picks in the last 12 months (4 weeks ago at first). Each county is colored by how many categories its worst
+// category (the dashboard's 10% rule: the worst category that, with anything worse, covers 10% or more of the county)
+// moved between that week and the latest map. The weekly categories come from data/dm_weekly.json, the file the
+// Drought Monitor playback uses, so the module needs nothing new from the daily job.
+//
+// The pipeline lists the page's map views, so a module cannot add a view of its own without it. "Better or worse" is
+// therefore a mode of the Drought Monitor view: its own button sits with the map view buttons, it takes over the map
+// (ctx.exclusive, like the playback and Compare), and the page link says so with change=YYYY-MM-DD (the start week).
+// Picking any other view, Play, Compare or Esc ends it.
+//
+// Where it mounts (the page layout may or may not have these yet): the button in #views-row, else beside the
+// sidebar's view buttons, else a fixed bar on the page; the card in #story-card, else a fixed card on the page; the
+// "changed most" lists in #data-extra, else at the end of the card.
+import { dayText } from '../text.js';
+
+const VIEW = 'dm';
+const TOPIC = 'Drought';
+const PARAM = 'change';
+const LAYER = 'change-fill';
+const DM_LAYER = 'view-dm';          // the Drought Monitor view's shapes (map-views.js), hidden under the change map
+const DEFAULT_WEEKS_BACK = 4;
+const LIST_LENGTH = 5;
+
+// ColorBrewer BrBG (colorblind safe): blue-green for better, brown for worse, light gray for no change. A step is one
+// category, counting "no drought" -> D0 -> D1 ... D4.
+const CLASSES = [
+  { key: 'much-better', label: 'Better by 2 or more', color: '#01665E', fits: (steps) => steps <= -2 },
+  { key: 'better', label: 'Better by 1', color: '#80CDC1', fits: (steps) => steps === -1 },
+  { key: 'same', label: 'No change', color: '#D9D9D9', fits: (steps) => steps === 0 },
+  { key: 'worse', label: 'Worse by 1', color: '#DFC27D', fits: (steps) => steps === 1 },
+  { key: 'much-worse', label: 'Worse by 2 or more', color: '#A6611A', fits: (steps) => steps >= 2 },
+];
+const QUICK_PICKS = [['4 weeks', 4], ['12 weeks', 12], ['12 months', null]];   // null: the first week of the file
+
+let ctx = null;
+let weekly = null;      // dm_weekly.json: { weeks, county_worst: {fips: [category index or -1 per week]}, words }
+let names = {};         // fips -> "Boone County"
+let on = false;
+let startIndex = 0;     // the picked start week, an index into weekly.weeks
+let parts = null;       // { button, card, lists, picker, quick }
+let hiddenDmLayer = false;
+
+// ------------------------------------------------------------------ the numbers
+function latestIndex() {
+  return weekly.weeks.length - 1;
+}
+
+// A county's worst category in a week: -1 for no drought (not even abnormally dry), 0 to 4 for D0 to D4.
+function categoryAt(fips, index) {
+  const value = weekly.county_worst[fips][index];
+  return Number.isInteger(value) ? value : -1;
+}
+
+// Categories moved from the start week to the latest map: negative is better, positive is worse.
+function stepsFor(fips) {
+  return categoryAt(fips, latestIndex()) - categoryAt(fips, startIndex);
+}
+
+function classFor(steps) {
+  return CLASSES.find((c) => c.fits(steps));
+}
+
+function allChanges() {
+  return Object.keys(weekly.county_worst).map((fips) => ({ fips, name: names[fips] || fips, steps: stepsFor(fips) }));
+}
+
+function shortCode(category) {
+  return category >= 0 ? `D${category}` : 'none';
+}
+
+function categoryWords(category) {
+  if (category < 0) {
+    return 'No drought';
+  }
+  return `D${category} ${weekly.words[category]}`;
+}
+
+function countiesText(n) {
+  return n === 1 ? '1 county' : `${n} counties`;
+}
+
+// "In the last 4 weeks", "In the last 12 months", or "Since Mar 3, 2026" for any other start.
+function periodText() {
+  const back = latestIndex() - startIndex;
+  if (startIndex === 0) {
+    return 'In the last 12 months';
+  }
+  if (back === 1) {
+    return 'In the last week';
+  }
+  if (back <= 12) {
+    return `In the last ${back} weeks`;
+  }
+  return `Since ${dayText(weekly.weeks[startIndex])}`;
+}
+
+// "In the last 4 weeks, 77 counties improved and none got worse".
+function summaryText(improved, worse, period) {
+  if (!improved && !worse) {
+    return `${period}, no county changed category`;
+  }
+  const better = improved ? `${countiesText(improved)} improved` : 'no county improved';
+  return `${period}, ${better} and ${worse ? worse : 'none'} got worse`;
+}
+
+function stepWords(steps) {
+  if (!steps) {
+    return 'No change';
+  }
+  const n = Math.abs(steps);
+  return `${n} ${n === 1 ? 'category' : 'categories'} ${steps < 0 ? 'better' : 'worse'}`;
+}
+
+// ------------------------------------------------------------------ small element helpers
+function element(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) {
+    el.className = className;
+  }
+  if (text !== undefined) {
+    el.textContent = text;
+  }
+  return el;
+}
+
+function swatch(color) {
+  const mark = element('span', 'change-swatch');
+  mark.style.background = color;
+  return mark;
+}
+
+function addStyleSheet() {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = new URL('./change.css', import.meta.url).href;
+  document.head.append(link);
+}
+
+// A fixed-position wrapper on the page, for a slot the page layout does not have.
+function fixedWrapper(className) {
+  const wrap = element('div', `change-fixed ${className}`);
+  document.body.append(wrap);
+  return wrap;
+}
+
+// ------------------------------------------------------------------ the button
+function makeButton() {
+  const button = element('button', 'pill change-toggle', 'Better or worse');
+  button.type = 'button';
+  button.setAttribute('aria-pressed', 'false');
+  button.title = 'Which counties got better or worse since a past week';
+  button.addEventListener('click', () => (on ? turnOff() : turnOn()));
+  return button;
+}
+
+// The button joins the map view buttons. The page may draw that row anew, so the button is put back whenever it is
+// found missing (after every change of the page state).
+function mountButton() {
+  if (parts.button.isConnected && !parts.button.closest('.change-fixed')) {
+    return;
+  }
+  const row = document.getElementById('views-row');
+  const pills = document.getElementById('view-pills');
+  if (row) {
+    row.append(parts.button);
+  } else if (pills) {
+    let holder = document.getElementById('change-pill-row');
+    if (!holder) {
+      holder = element('div', 'pills pills-light change-pill-row');
+      holder.id = 'change-pill-row';
+      pills.after(holder);
+    }
+    holder.append(parts.button);
+  } else if (!parts.button.isConnected) {
+    fixedWrapper('change-fixed-button').append(parts.button);
+  }
+}
+
+function showButton() {
+  mountButton();
+  parts.button.hidden = ctx.state.topic !== TOPIC;
+  parts.button.setAttribute('aria-pressed', String(on));
+}
+
+// Another view button (or the Drought Monitor button itself) ends the mode. Capture phase, so it runs before the
+// button's own click changes the view.
+function watchOtherViewButtons() {
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('#views-row button, #view-pills button');
+    if (on && button && button !== parts.button) {
+      turnOff();
+    }
+  }, true);
+}
+
+// ------------------------------------------------------------------ the card
+function makeCard() {
+  const card = element('section', 'change-card');
+  card.setAttribute('aria-label', 'Better or worse');
+  card.setAttribute('aria-live', 'polite');
+  card.hidden = true;
+  return card;
+}
+
+// The card goes in the story card; without one, under the button in the sidebar (on a phone it floats over the map,
+// change.css); without either, fixed on the page.
+function mountCard() {
+  const story = document.getElementById('story-card');
+  const pillRow = document.getElementById('change-pill-row');
+  if (story) {
+    story.append(parts.card);
+  } else if (pillRow) {
+    const slot = element('div', 'change-slot');
+    slot.append(parts.card);
+    pillRow.after(slot);
+  } else {
+    fixedWrapper('change-fixed-card').append(parts.card);
+  }
+  const extra = document.getElementById('data-extra');
+  parts.lists = element('div', 'change-lists');
+  if (extra) {
+    extra.append(parts.lists);
+  }
+  parts.listsInCard = !extra;
+}
+
+// The legend row under the map: the change classes in place of the Drought Monitor categories (change.css hides the
+// page's own legend while the mode is on). Put back after each redraw, because the page rewrites that row.
+function drawMapLegend() {
+  const row = document.getElementById('legend');
+  if (!row) {
+    return;
+  }
+  let legend = row.querySelector('.change-map-legend');
+  if (!legend) {
+    legend = element('div', 'change-map-legend');
+    row.append(legend);
+  }
+  const span = `${dayText(weekly.weeks[startIndex])} to ${dayText(weekly.weeks[latestIndex()])}`;
+  const title = element('b', 'change-map-legend-title', `Better or worse, ${span}`);
+  const keys = CLASSES.map((c) => {
+    const key = element('span', 'change-map-legend-key');
+    key.append(swatch(c.color), c.label);
+    return key;
+  });
+  legend.replaceChildren(title, element('span', 'change-map-legend-what', 'Change in Drought Monitor category'), ...keys);
+}
+
+function removeMapLegend() {
+  const legend = document.querySelector('#legend .change-map-legend');
+  if (legend) {
+    legend.remove();
+  }
+}
+
+function makePicker() {
+  const picker = element('select', 'change-picker');
+  picker.setAttribute('aria-label', 'Start week of the comparison');
+  for (let i = latestIndex() - 1; i >= 0; i -= 1) {
+    const back = latestIndex() - i;
+    const option = element('option', '', `${dayText(weekly.weeks[i])} (${back} week${back === 1 ? '' : 's'} ago)`);
+    option.value = weekly.weeks[i];
+    picker.append(option);
+  }
+  picker.addEventListener('change', () => pickStart(weekly.weeks.indexOf(picker.value)));
+  return picker;
+}
+
+function makeQuickPicks() {
+  const group = element('div', 'change-quick');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'How far back');
+  QUICK_PICKS.forEach(([label, back]) => {
+    const button = element('button', 'change-quick-btn', label);
+    button.type = 'button';
+    button.dataset.index = String(back === null ? 0 : Math.max(0, latestIndex() - back));
+    button.addEventListener('click', () => pickStart(Number(button.dataset.index)));
+    group.append(button);
+  });
+  return group;
+}
+
+function legendBlock(changes) {
+  const list = element('ul', 'change-legend');
+  list.setAttribute('aria-label', 'Counties by change in Drought Monitor category');
+  CLASSES.forEach((c) => {
+    const row = element('li', 'change-legend-row');
+    row.dataset.class = c.key;
+    const n = changes.filter((x) => classFor(x.steps) === c).length;
+    row.append(swatch(c.color), element('span', 'change-legend-label', c.label), element('b', 'change-count', String(n)));
+    list.append(row);
+  });
+  return list;
+}
+
+function countyBlock(fips) {
+  const block = element('div', 'change-county');
+  const then = categoryAt(fips, startIndex);
+  const now = categoryAt(fips, latestIndex());
+  block.append(
+    element('h3', 'change-county-name', `${names[fips] || fips}: ${stepWords(now - then).toLowerCase()}`),
+    element('p', 'change-county-line', `${dayText(weekly.weeks[startIndex])}: ${categoryWords(then)}`),
+    element('p', 'change-county-line', `${dayText(weekly.weeks[latestIndex()])}: ${categoryWords(now)}`),
+  );
+  return block;
+}
+
+// The counties that improved most and worsened most, each a button that picks the county.
+function drawLists(changes) {
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const better = changes.filter((x) => x.steps < 0).sort((a, b) => a.steps - b.steps || byName(a, b));
+  const worse = changes.filter((x) => x.steps > 0).sort((a, b) => b.steps - a.steps || byName(a, b));
+  const since = dayText(weekly.weeks[startIndex]);
+  const blocks = [['Improved most', better], ['Worsened most', worse]].filter(([, list]) => list.length);
+  parts.lists.replaceChildren(...blocks.flatMap(([title, list]) => {
+    const items = list.slice(0, LIST_LENGTH).map((x) => {
+      const button = element('button', 'change-rank');
+      button.type = 'button';
+      button.dataset.fips = x.fips;
+      const codes = `${shortCode(categoryAt(x.fips, startIndex))} to ${shortCode(categoryAt(x.fips, latestIndex()))}`;
+      button.append(element('span', '', x.name), element('span', 'change-rank-codes', codes));
+      button.addEventListener('click', () => ctx.state.set({ county: x.fips }));
+      return button;
+    });
+    return [element('h3', 'change-list-title', `${title} since ${since}`), ...items];
+  }));
+}
+
+function drawCard() {
+  const changes = allChanges();
+  const improved = changes.filter((x) => x.steps < 0).length;
+  const worse = changes.filter((x) => x.steps > 0).length;
+  const latest = dayText(weekly.weeks[latestIndex()]);
+  const headline = element('h2', 'change-headline', summaryText(improved, worse, periodText()));
+  const sub = element('p', 'change-sub',
+    `Change in each county's Drought Monitor category from ${dayText(weekly.weeks[startIndex])} to ${latest}.`);
+  parts.picker.value = weekly.weeks[startIndex];
+  [...parts.quick.children].forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.index) === startIndex)));
+  const since = element('label', 'change-since');
+  since.append(element('span', '', 'Since'), parts.picker);
+  const picked = !ctx.state.statewide && weekly.county_worst[ctx.state.county];
+  const county = picked ? [countyBlock(ctx.state.county)] : [];
+  const note = element('p', 'change-note',
+    'A county counts at the worst category covering 10% or more of it. A step is one category (no drought, then D0 to D4). ' +
+    'The "Counties worse / better" row also counts smaller changes in coverage, so its numbers can differ.');
+  drawLists(changes);
+  const lists = parts.listsInCard ? [parts.lists] : [];
+  parts.card.replaceChildren(headline, sub, since, parts.quick, ...county, legendBlock(changes), ...lists, note);
+  drawMapLegend();
+}
+
+// ------------------------------------------------------------------ the map
+function colorExpression() {
+  const pairs = Object.keys(weekly.county_worst).flatMap((fips) => [fips, classFor(stepsFor(fips)).color]);
+  return ['match', ['get', 'fips'], ...pairs, 'rgba(0,0,0,0)'];
+}
+
+function drawMap() {
+  const map = ctx.map;
+  if (!map.getLayer(LAYER)) {
+    // Over the view shapes and the playback, under the rivers, roads, county lines and labels.
+    map.addLayer({ id: LAYER, type: 'fill', source: 'counties', paint: { 'fill-color': colorExpression(), 'fill-opacity': 0.9 } },
+      map.getLayer('rivers') ? 'rivers' : undefined);
+  } else {
+    map.setPaintProperty(LAYER, 'fill-color', colorExpression());
+    map.setLayoutProperty(LAYER, 'visibility', 'visible');
+  }
+  hideDmLayer();
+}
+
+// The Drought Monitor shapes reach into the neighboring states; hidden, so only the change colors show. Also run when
+// the map settles, because on a shared link the page may add or show those shapes after the mode has started.
+function hideDmLayer() {
+  const map = ctx.map;
+  if (on && map.getLayer(DM_LAYER) && map.getLayoutProperty(DM_LAYER, 'visibility') !== 'none') {
+    map.setLayoutProperty(DM_LAYER, 'visibility', 'none');
+    hiddenDmLayer = true;
+  }
+}
+
+function clearMap() {
+  const map = ctx.map;
+  if (map.getLayer(LAYER)) {
+    map.setLayoutProperty(LAYER, 'visibility', 'none');
+  }
+  // Shown again only while the Drought Monitor view is still on screen (otherwise the page hides it itself).
+  if (hiddenDmLayer && map.getLayer(DM_LAYER) && ctx.state.view === VIEW) {
+    map.setLayoutProperty(DM_LAYER, 'visibility', 'visible');
+  }
+  hiddenDmLayer = false;
+}
+
+function hoverText({ kind, properties }) {
+  if (kind !== 'county' || !properties || !weekly.county_worst[properties.fips]) {
+    return null;
+  }
+  const fips = properties.fips;
+  const then = categoryAt(fips, startIndex);
+  const now = categoryAt(fips, latestIndex());
+  return { title: properties.county_name || names[fips], line: `${stepWords(now - then)}: ${shortCode(then)} then, ${shortCode(now)} now` };
+}
+
+// ------------------------------------------------------------------ on and off
+function draw() {
+  drawMap();
+  drawCard();
+  showButton();
+}
+
+function indexOfDate(date) {
+  const i = weekly.weeks.indexOf(date);
+  return i >= 0 && i < latestIndex() ? i : Math.max(0, latestIndex() - DEFAULT_WEEKS_BACK);
+}
+
+function turnOn(date) {
+  if (ctx.state.topic !== TOPIC || ctx.state.view !== VIEW) {
+    ctx.state.set({ topic: TOPIC, view: VIEW });
+  }
+  ctx.exclusive.claim(turnOff);   // ends the playback or Compare
+  on = true;
+  startIndex = indexOfDate(date);
+  ctx.state.setParam(PARAM, weekly.weeks[startIndex]);
+  ctx.setHoverText(hoverText);
+  document.documentElement.classList.add('change-on');
+  parts.card.hidden = false;
+  parts.lists.hidden = false;
+  const story = document.getElementById('story-card');
+  if (story) {
+    story.classList.add('change-on');
+  }
+  draw();
+}
+
+function turnOff() {
+  if (!on) {
+    return;
+  }
+  on = false;
+  clearMap();
+  ctx.setHoverText(null);
+  ctx.exclusive.release();
+  if (ctx.state.param(PARAM) !== null) {
+    ctx.state.setParam(PARAM, null);
+  }
+  document.documentElement.classList.remove('change-on');
+  removeMapLegend();
+  parts.card.hidden = true;
+  parts.lists.hidden = true;
+  const story = document.getElementById('story-card');
+  if (story) {
+    story.classList.remove('change-on');
+  }
+  showButton();
+}
+
+function pickStart(index) {
+  if (index < 0 || index >= latestIndex()) {
+    return;
+  }
+  startIndex = index;
+  ctx.state.setParam(PARAM, weekly.weeks[startIndex]);
+  draw();
+}
+
+// A link with change= opens the mode; Back, Forward and a pasted link follow the address.
+function followAddress() {
+  const wanted = ctx.state.param(PARAM);
+  if (!wanted || ctx.state.view !== VIEW) {
+    turnOff();
+    if (wanted) {
+      ctx.state.setParam(PARAM, null);
+    }
+  } else if (!on || wanted !== weekly.weeks[startIndex]) {
+    turnOn(wanted);
+  }
+  showButton();
+}
+
+// ------------------------------------------------------------------ page hooks
+export async function setup(theCtx) {
+  ctx = theCtx;
+  weekly = await ctx.data.optional('dm_weekly.json');
+  if (!ctx.map || !weekly || !weekly.weeks || weekly.weeks.length < 2 || !weekly.county_worst) {
+    weekly = null;
+    if (ctx.state.param(PARAM) !== null) {
+      ctx.state.setParam(PARAM, null);
+    }
+    return;
+  }
+  const counties = await ctx.data.optional('counties.geojson');
+  ((counties && counties.features) || []).forEach((f) => { names[f.properties.fips] = f.properties.county_name; });
+  addStyleSheet();
+  parts = { button: makeButton(), card: makeCard() };
+  parts.picker = makePicker();
+  parts.quick = makeQuickPicks();
+  showButton();   // first, so the card can go under the button when the page has no story card
+  mountCard();
+  watchOtherViewButtons();
+  ctx.map.on('idle', hideDmLayer);
+  // state.js reads the address first (it listened first), so ctx.state.param already has the new week.
+  window.addEventListener('hashchange', followAddress);
+  window.addEventListener('popstate', followAddress);
+  ctx.state.subscribe((state, changed) => {
+    if (changed.view && state.view !== VIEW) {
+      turnOff();
+    }
+    if (on && changed.county) {
+      drawCard();
+    }
+    showButton();
+  });
+  followAddress();
+}

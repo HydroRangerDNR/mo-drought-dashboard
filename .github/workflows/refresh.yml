@@ -103,7 +103,7 @@ jobs:
       matrix:
         test: [ui_smoke, ui_feature_plan, ui_feature_rare, ui_feature_reports, ui_feature_droughtcast,
                ui_feature_reservoirs, ui_feature_compare, ui_feature_print, ui_feature_change,
-               ui_feature_glance, ui_feature_tour, ui_feature_headline]
+               ui_feature_glance, ui_feature_tour, ui_feature_headline, ui_feature_dmcard]
     steps:
       - name: Get the repository files (for the tests)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

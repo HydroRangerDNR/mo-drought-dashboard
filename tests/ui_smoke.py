@@ -437,6 +437,55 @@ def test_playback(c, page, base, out):
     c.check('play control hidden in other views', not page.locator('.playback').is_visible())
 
 
+DOCK_CHART = '''const c = window.Chart.getChart(document.getElementById("chart"));
+  const t = document.querySelector("#chart-title > div");
+  if (!c) { return null; }
+  return { stack: c.data.datasets.map((d) => d.label), y: c.scales.y.ticks.map((k) => k.label),
+           yMin: c.scales.y.min, yMax: c.scales.y.max, x: c.scales.x.ticks.map((k) => k.label),
+           title: t ? t.textContent : "", cut: t ? t.scrollWidth > t.clientWidth + 1 : true,
+           drawn: !document.getElementById("chart").hidden };'''
+
+
+def test_dock_chart(c, page, base, out):
+    """Round 3 critic items a to d on the dock chart (presentation only; chart.json's rows and sums are unchanged):
+    the Drought Monitor categories stack D4 at the bottom up to D0, on a fixed 0% to 100% axis with 0%, 50% and 100%
+    labels; the date axis labels every month ("Jan 2026", "Feb", ...); the chart's title is the short one and wraps
+    instead of being cut off. Then every chart mode still draws."""
+    open_site(page, base, '#topic=Drought&view=dm')
+    d = js(page, DOCK_CHART)
+    c.check('dock chart: Drought Monitor stack from D4 at the bottom up to D0',
+            d and [s[:2] for s in d['stack']] == ['D4', 'D3', 'D2', 'D1', 'D0'], d and d['stack'])
+    c.check('dock chart: share axis 0 to 100 labeled 0%, 50%, 100%',
+            d and d['yMin'] == 0 and d['yMax'] == 100 and d['y'] == ['0%', '50%', '100%'], d and d['y'])
+    months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    names = [str(x).split(' ')[0] for x in (d['x'] if d else [])]
+    c.check('dock chart: a label for every month, the first with its year',
+            d and len(d['x']) >= 11 and all(n in months for n in names)
+            and all(months.index(b) == (months.index(a) + 1) % 12 for a, b in zip(names, names[1:]))
+            and re.fullmatch(r'[A-Z][a-z]{2} \d{4}', str(d['x'][0])), d and d['x'])
+    c.check('dock chart: short title "Share of Missouri by Drought Monitor category, past 12 months", not cut off',
+            d and d['title'] == 'Share of Missouri by Drought Monitor category, past 12 months' and not d['cut'],
+            d and [d['title'], d['cut']])
+    page.locator('#dock').screenshot(path=f'{out}/dock-chart-dm.png')
+    open_site(page, base, '#topic=Drought&view=dm&county=29091')
+    d = js(page, DOCK_CHART)
+    c.check('dock chart: a county\'s title names it ("Share of Howell County by ...")',
+            d and d['title'].startswith('Share of Howell County by Drought Monitor category') and not d['cut'],
+            d and d['title'])
+    for hash_, label in (('#topic=Rain&view=p30', 'rain'), ('#topic=Streams&view=flow', 'streams'),
+                         ('#topic=Groundwater&view=wlvl', 'wells'), ('#topic=Drought&view=rare', 'Palmer'),
+                         ('#topic=Streams&view=dcast', 'forecast'), ('#topic=Outlook&view=c610p', 'outlook')):
+        open_site(page, base, hash_)
+        d = js(page, DOCK_CHART)
+        # The Outlook topic charts the Drought Monitor shares, so it has the share axis; the others keep their own.
+        axis_ok = d and (d['y'] == ['0%', '50%', '100%'] if label == 'outlook' else '%' not in ''.join(d['y']))
+        ok = bool(d and d['drawn'] and len(d['x']) >= 2 and len(d['y']) >= 2 and axis_ok)
+        c.check(f'dock chart: the {label} chart still draws (with its own axis)', ok, d and [d['y'], d['x'][:4]])
+        if label == 'forecast':
+            c.check('dock chart: the forecast stacks Extreme at the bottom up to Moderate',
+                    d and d['stack'] == ['Extreme', 'Severe', 'Moderate'], d and d['stack'])
+
+
 def test_sources_and_csv(c, page, base, out):
     open_site(page, base, f'#topic=Streams&view=flow&county={BOONE}')
     open_sources(page)
@@ -1323,6 +1372,7 @@ def main():
             lambda: test_keyboard_and_history(c, page, base),
             lambda: test_deep_link(c, page, base, args.out),
             lambda: test_playback(c, page, base, args.out),
+            lambda: test_dock_chart(c, page, base, args.out),
             lambda: test_sources_and_csv(c, page, base, args.out),
             lambda: test_no_data_chart(c, page, base),
             lambda: test_all_panel_text(c, page),

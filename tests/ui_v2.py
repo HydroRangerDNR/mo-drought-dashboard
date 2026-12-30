@@ -564,8 +564,9 @@ def test_installable_app(c, u, browser, base, out, errors):
                      'the week slider')
         c.check('v2 app: round 4: offline, the Drought forecast view has its week slider', True)
         u.js(page, 'location.hash = "#topic=Drought&view=dm"; return 1;')
-        compare = json.dumps('.ui-top-right [aria-label="Compare with a past Drought Monitor map"]')
-        u.wait_until(page, f'return !!document.querySelector({compare});', 15, 'the Compare button')
+        # The Compare button is a labeled "Compare" button (in the chart dock's row since the 1A layout).
+        u.wait_until(page, 'const b = document.querySelector(".compare-button");'
+                           ' return !!b && b.textContent.trim() === "Compare";', 15, 'the Compare button')
         c.check('v2 app: round 4: offline, the Compare button is there', True)
         u.js(page, 'location.hash = "#topic=Drought&view=rare"; return 1;')
         u.wait_until(page, 'const c = Chart.getChart(document.getElementById("chart"));'

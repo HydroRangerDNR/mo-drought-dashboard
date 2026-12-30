@@ -59,11 +59,20 @@ function setRailHeight() {
   document.querySelector('.rail').classList.toggle('rail-tall', info.rail === 'tall');
 }
 
+// The Drought Monitor chart's line from the pipeline ("Share of Howell County in each Drought Monitor category, weekly,
+// last 12 months") is too long for the dock beside the look-back; it is shortened here, keeping the place's name
+// ("Share of Howell County by Drought Monitor category, past 12 months"; the bars and the tooltip's "Week of" say it is
+// weekly). Other lines are kept as written.
+function shortChartTitle(html) {
+  return html.replace(' in each Drought Monitor category, weekly, last 12 months',
+    ' by Drought Monitor category, past 12 months');
+}
+
 function drawView() {
   setRailHeight();
   const panel = ((data.panels[state.fips] || {})[state.view]) || {};
   document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');
-  document.getElementById('chart-title').innerHTML = htmlOr(panel.chart_title_html, 'chart');
+  document.getElementById('chart-title').innerHTML = shortChartTitle(htmlOr(panel.chart_title_html, 'chart'));
   const note = document.getElementById('chart-note');
   if (isMissing(panel.chart_note)) {
     note.innerHTML = noData('chart');

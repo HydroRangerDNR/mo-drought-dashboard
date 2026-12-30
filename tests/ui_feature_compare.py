@@ -563,6 +563,19 @@ LOOKBACK = """const l = document.querySelector(".playback-label"), r = document.
   return { label: l ? l.textContent : null, value: r ? Number(r.value) : null, max: r ? Number(r.max) : null,
            past: m.getLayoutProperty("playback", "visibility") === "visible",
            handle: document.getElementById("chart").classList.contains("scrubbable") };"""
+PAST_EXTRAS = """const box = document.getElementById("legend"), badge = box.querySelector(".lookback-badge");
+  const m = window.droughtMap, i = Number(document.querySelector(".playback-range").value);
+  const c = window.Chart.getChart(document.getElementById("chart"));
+  const names = ["D0", "D1", "D2", "D3", "D4"];
+  const pct = (v) => (v > 0 && v < 0.5 ? " <1%" : ` ${Math.round(v)}%`);
+  const value = (n) => { const d = c.data.datasets.find((x) => x.label.startsWith(n)); const y = d && d.data[i].y; return Number.isFinite(y) ? y : 0; };
+  const has = !!m.getLayer("lookback-now");
+  return { badge: badge ? badge.textContent : null, shares: [...box.querySelectorAll(".lookback-share")].map((e) => e.textContent),
+           expected: names.map((n) => pct(value(n))),
+           week: window.__dmWeeks ? window.__dmWeeks[i] : null,
+           dateText: (document.querySelector(".playback-label b") || {}).textContent,
+           nowLine: has ? m.getLayoutProperty("lookback-now", "visibility") : null,
+           dash: has && Array.isArray(m.getPaintProperty("lookback-now", "line-dasharray")) };"""
 PLAY_RUNNING = 'return document.querySelector(".playback button").getAttribute("aria-label") === "Pause";'
 
 
@@ -611,6 +624,41 @@ def test_lookback(c, page, base, size, out, phone):
     page.locator('.playback-range').fill('5')
     time.sleep(0.4)
     c.check(f'{size}: round 5: the slider also shows a past week without play', js(page, LOOKBACK)['past'])
+    page.click('.playback-stop')
+    # Round 3 critic items e and f: the story card's legend follows the week, this week's D2+ areas stay dashed on
+    # the map, the page hears a 'dd:week' event, and a county's words are the county's own.
+    page.evaluate("() => { window.__ddWeeks = []; window.addEventListener('dd:week', (e) => window.__ddWeeks.push(e.detail.week)); }")
+    page.evaluate("async () => { window.__dmWeeks = (await (await fetch('data/dm_weekly.json')).json()).weeks; }")
+    page.locator('.playback-range').fill('20')
+    time.sleep(0.6)
+    past = js(page, PAST_EXTRAS)
+    c.check(f'{size}: round 3 f: a past week puts a "Showing <date>" badge and each category\'s share in the legend',
+            past['badge'] == f'Showing {past["dateText"]}' and len(past['shares']) == 5
+            and all(re.fullmatch(r' (<1|\d{1,3})%', t) for t in past['shares']), past)
+    c.check(f'{size}: round 3 f: the legend shares are the chart\'s values for that week',
+            past['shares'] == past['expected'], [past['shares'], past['expected']])
+    c.check(f'{size}: round 3 f: this week\'s D2-or-worse areas stay on the map as a dashed line',
+            past['nowLine'] == 'visible' and past['dash'])
+    page.click('.playback-stop')
+    time.sleep(0.5)
+    back = js(page, PAST_EXTRAS)
+    events = js(page, 'return window.__ddWeeks;')
+    c.check(f'{size}: round 3 f: "Back to current" takes the badge, the shares and the dashed line away',
+            back['badge'] is None and not back['shares'] and back['nowLine'] in (None, 'none'), back)
+    c.check(f'{size}: round 3 f: a dd:week event names the week shown, then null on "Back to current"',
+            len(events) >= 2 and events[-2] == past['week'] and events[-1] is None, events)
+    load_fresh(page, base, DM + '&county=29091')
+    words = js(page, LOOKBACK)['label'] or ''
+    c.check(f'{size}: round 3 e: with Howell County picked the week\'s words are the county\'s ("Howell 100% in drought (D3)")',
+            bool(re.fullmatch(r'[A-Z][a-z]{2} \d{1,2}, \d{4}: Howell (<1|\d{1,3})% in drought( \(D\d\))?', words))
+            and 'Missouri' not in words, words)
+    page.locator('.playback-range').fill('20')
+    time.sleep(0.6)
+    county = js(page, PAST_EXTRAS)
+    c.check(f'{size}: round 3 e: a past week\'s words and legend shares are Howell County\'s, from its chart',
+            'Howell' in (js(page, LOOKBACK)['label'] or '') and county['shares'] == county['expected'],
+            [js(page, LOOKBACK)['label'], county['shares'], county['expected']])
+    page.screenshot(path=f'{out}/{size}-10-howell-past-week.png')
     page.click('.playback-stop')
     open_compare(page)
     drag_chart(page, 0.2, 0.3, phone)

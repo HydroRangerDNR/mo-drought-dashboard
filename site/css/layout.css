@@ -700,14 +700,14 @@ body:has(.rail-tall) .map-open {
   overflow: hidden;
 }
 
+/* The title wraps onto a second line rather than being cut off with an ellipsis. */
 .dock .rail-ctitle > div {
   font-size: 15px !important;
   font-weight: 650 !important;
-  line-height: 1.3 !important;
+  line-height: 1.25 !important;
   color: var(--ink) !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .dock .rail-note {

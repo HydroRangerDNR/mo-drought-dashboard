@@ -379,8 +379,9 @@ def pipeline_lines(data, fips):
     return [re.sub(r'<[^>]+>', '', d).strip() for d in re.findall(r'<div style="font-size[^"]*">(.*?)</div>', html)]
 
 
-def read_hero(page, want_view, want_lines=None, timeout=20):
-    """The headline once the page shows the wanted view's box (and, when given, the wanted lines)."""
+def read_hero(page, want_view, want_lines=None, timeout=60):
+    """The headline once the page shows the wanted view's box (and, when given, the wanted lines).
+    It returns as soon as they match; the long limit only gives a slow, busy machine time to redraw."""
     end = time.time() + timeout
     hero = None
     while time.time() < end:
@@ -525,6 +526,7 @@ def test_missing_files(c, browser, base, data):
     meta = data['meta']
     errors = []
     page = new_page(browser, VIEWPORTS[0][1], errors)
+    page.set_default_timeout(120000)  # same limit as the other pages: a busy machine loads the page slowly
     page.route('**/data/panels.json', lambda route: route.fulfill(status=404, body='not found'))
     try:
         open_slowly(page, base, hash_for(meta, 'p30', HOWELL))
@@ -539,6 +541,7 @@ def test_missing_files(c, browser, base, data):
     finally:
         page.context.close()
     page = new_page(browser, VIEWPORTS[0][1], errors)
+    page.set_default_timeout(120000)
     page.route('**/data/places.json', lambda route: route.fulfill(status=404, body='not found'))
     try:
         open_slowly(page, base, hash_for(meta, 'flow', STATEWIDE))

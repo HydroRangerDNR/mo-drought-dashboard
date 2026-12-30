@@ -1,16 +1,20 @@
 // Creates the map (MapLibre GL JS) with the layers of the dashboard's web map, bottom to top:
-//   Light Gray Canvas base, the map-view shapes (added per view in map-views.js), the Drought Monitor playback,
-//   Esri Hydro Reference Overlay (90%), World Transportation (55%), the Missouri outline, the counties, the county
-//   outline of the county under the pointer, the selection fill, streamgages and wells, the county labels (drawn over
-//   the site symbols, as on the Esri map), the enlarged copy of the site under the pointer, the Light Gray Reference
-//   labels, the fade mask outside the selected county and the selection outline.
+//   Light Gray Canvas base, the map-view shapes (added per view in map-views.js), the Drought Monitor playback, the
+//   cover outside Missouri (hides shapes that run past the state line), Esri Hydro Reference Overlay (90%), World
+//   Transportation (55%), the Missouri outline, the counties, the county outline of the county under the pointer, the
+//   white halo of the selection outline, streamgages and wells, the county labels (drawn over the site symbols, as on
+//   the Esri map), the enlarged copy of the site under the pointer, the Light Gray Reference labels, the fade mask
+//   outside the selected county and the selection outline.
 // The opening view is meta.bbox fitted into the part of the map the floating cards leave open (homeCamera).
 import { Map as MapLibreMap, LngLatBounds } from '../vendor/maplibre-gl/maplibre-gl.mjs';
-import { EMPTY } from './geo.js';
+import { EMPTY, maskAround } from './geo.js';
 import { addSiteImages, addLabelImages } from './map-symbols.js';
 
 const NAVY = '#1E3A62';
 const PT = 4 / 3;
+// The color of the Light Gray Canvas base where it has nothing drawn (measured on its tiles), so the cover outside
+// Missouri reads as plain base map.
+const BASE_GRAY = '#EFEFEF';
 
 // Esri tile services order tile numbers z/y/x.
 const TILES = {
@@ -68,6 +72,21 @@ function siteHoverLayer(baseLayer) {
   };
 }
 
+// The world with Missouri cut out (holes in the shape of each part of the state outline); nothing when the outline
+// could not be loaded, so the views are then drawn uncut rather than hidden.
+function outsideOf(outline) {
+  const features = (outline && outline.features) || [];
+  if (!features.length) {
+    return EMPTY;
+  }
+  const parts = features.flatMap((f) => {
+    const g = f.geometry;
+    if (!g) return [];
+    return g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
+  });
+  return maskAround({ type: 'MultiPolygon', coordinates: parts });
+}
+
 function mapStyle(counties, outline) {
   const noSelection = ['==', ['get', 'fips'], ''];
   const siteLayers = [
@@ -89,6 +108,7 @@ function mapStyle(counties, outline) {
       wells: { type: 'geojson', data: EMPTY, promoteId: 'site_no' },
       'site-highlight': { type: 'geojson', data: EMPTY },
       mask: { type: 'geojson', data: EMPTY },
+      outside: { type: 'geojson', data: outsideOf(outline) },
     },
     layers: [
       { id: 'base', type: 'raster', source: 'base' },
@@ -103,6 +123,15 @@ function mapStyle(counties, outline) {
           'fill-opacity': 0.85 * (210 / 255),
           'fill-antialias': false,
         },
+      },
+      // The Drought Monitor's shapes are drawn for the whole region and run past the state line; this cover in the
+      // base map's gray hides them outside Missouri (map-views.js shows it only for the views listed in CLIPPED_VIEWS).
+      // It lies under the rivers, roads, outline, county lines and labels, so those still read outside the state.
+      {
+        id: 'outside-missouri',
+        type: 'fill',
+        source: 'outside',
+        paint: { 'fill-color': BASE_GRAY, 'fill-opacity': 1, 'fill-antialias': false },
       },
       { id: 'rivers', type: 'raster', source: 'rivers', paint: { 'raster-opacity': 0.9 } },
       { id: 'highways', type: 'raster', source: 'highways', paint: { 'raster-opacity': 0.55 } },
@@ -126,12 +155,16 @@ function mapStyle(counties, outline) {
           'line-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.8, 0],
         },
       },
+      // The selected county keeps its own colors (a tint would change the hue of the view's color under it, red to
+      // olive): it is marked only by a navy outline (selection-line, 3 px) over this 5 px white line, which leaves a
+      // 1 px white halo on each side. The id is the old fill's, which Compare (features/compare.js) copies to its map.
       {
         id: 'selection-fill',
-        type: 'fill',
+        type: 'line',
         source: 'counties',
         filter: noSelection,
-        paint: { 'fill-color': '#00FFFF', 'fill-opacity': 0.25 },
+        layout: { 'line-join': 'round' },
+        paint: { 'line-color': '#FFFFFF', 'line-width': 5 },
       },
       ...siteLayers,
       {
@@ -173,7 +206,8 @@ function mapStyle(counties, outline) {
         type: 'line',
         source: 'counties',
         filter: noSelection,
-        paint: { 'line-color': '#00FFFF', 'line-width': 2 },
+        layout: { 'line-join': 'round' },
+        paint: { 'line-color': NAVY, 'line-width': 3 },
       },
     ],
   };

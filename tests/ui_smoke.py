@@ -273,13 +273,39 @@ def test_every_view(c, page, out, meta):
 def test_county_click(c, page, base, out):
     """County click, a second click and a click outside Missouri select and clear, and never move the map."""
     open_site(page, base, '#topic=Drought&view=dm')
+    # Critic review of Dec 30: the Drought Monitor's shapes are cut at the state line (a cover in the base map's gray
+    # outside Missouri, under the rivers, roads and labels), and only on the views whose shapes run past it.
+    cover = 'return window.droughtMap.getLayoutProperty("outside-missouri", "visibility");'
+    order = js(page, 'return window.droughtMap.getStyle().layers.map((l) => l.id);')
+    c.check('Drought Monitor view: the cover outside Missouri is on, over the shapes and under the overlays',
+            js(page, cover) == 'visible' and order.index('view-dm') < order.index('outside-missouri')
+            < order.index('rivers') < order.index('counties-line'), order)
+    c.check('Drought Monitor view: only its own shapes are drawn (the county playback layer is off)',
+            js(page, 'return window.droughtMap.getLayoutProperty("playback", "visibility");') == 'none')
+    page.click('#view-pills .pill[data-key="soil"]')
+    wait_until(page, 'return window.droughtMap.getLayoutProperty("outside-missouri", "visibility") === "none";', 5,
+               'the cover to go off')
+    c.check('another view: the cover outside Missouri is off', js(page, cover) == 'none')
+    open_site(page, base, '#topic=Drought&view=dm')
     start = camera(page)
     click_lng_lat(page, county_center(page, BOONE))
     wait_map_idle(page)
     c.check('county click selects the county', selected_fips(page) == BOONE)
-    c.check('county pop-up shows its name', text_of(page, '.popup-title') == 'Boone County')
-    c.check('county pop-up shows the Drought Monitor date', 'U.S. Drought Monitor' in text_of(page, '.popup-body'))
-    c.check('rail switches to the county', 'Boone County' in text_of(page, '#hero'))
+    # Critic review of Dec 30: no county pop-up (it covered the story card and repeated the cards); the cards switch.
+    c.check('a county click opens no pop-up', popup_closed(page))
+    c.check('story card switches to the county, with the Drought Monitor date',
+            'Boone County' in text_of(page, '#hero') and 'U.S. Drought Monitor' in text_of(page, '#hero'))
+    c.check('data card switches to the county', 'Boone County' in text_of(page, '#nums'))
+    c.check('"All of Missouri" link shows at the top of the story card',
+            page.locator('#story-card > .back-link').is_visible()
+            and js(page, 'return document.getElementById("story-card").firstElementChild.classList.contains("back-link");'))
+    c.check('the selected county keeps its colors: no selection fill, a 3 px navy outline over a white halo',
+            js(page, '''const m = window.droughtMap;
+              return m.getLayer("selection-fill").type === "line"
+                && m.getPaintProperty("selection-fill", "line-color") === "#FFFFFF"
+                && m.getPaintProperty("selection-line", "line-color") === "#1E3A62"
+                && m.getPaintProperty("selection-line", "line-width") === 3
+                && m.getFilter("selection-line")[2] === "29019";'''))
     bad = bad_text(page)
     c.check('county panels: no NaN, null, undefined or None on screen', not bad, bad)
     c.check('Clear selection button shows', page.locator('.sel-tools').is_visible())
@@ -297,6 +323,13 @@ def test_county_click(c, page, base, out):
     page.click('.sel-tools [aria-label="Clear selection"]')
     wait_map_idle(page)
     c.check('Clear selection returns to statewide', selected_fips(page) == '29000')
+    click_lng_lat(page, county_center(page, BOONE))
+    wait_map_idle(page)
+    page.click('#story-card > .back-link')
+    wait_map_idle(page)
+    c.check('"All of Missouri" returns to statewide and hides itself',
+            selected_fips(page) == '29000' and not page.locator('#story-card > .back-link').is_visible())
+    c.check('"All of Missouri" leaves the map where it was', camera(page) == start)
     click_lng_lat(page, county_center(page, BOONE))
     wait_map_idle(page)
     spot = outside_point(page)
@@ -361,8 +394,8 @@ def test_search(c, page):
     c.check('search matches the start of a word in the name', 'Boone County' in text_of(page, '.search-list'))
     page.keyboard.press('Enter')
     wait_map_idle(page)
-    c.check('Enter selects the county and shows its pop-up', selected_fips(page) == BOONE
-            and text_of(page, '.popup-title') == 'Boone County')
+    c.check('Enter selects the county and the story card shows it (no county pop-up)', selected_fips(page) == BOONE
+            and 'Boone County' in text_of(page, '#hero') and popup_closed(page))
     page.click('.search [aria-label="Search"]')
     page.keyboard.type('jack')
     page.click('.search-list li:has-text("Jackson County")')
@@ -704,11 +737,13 @@ def test_focus(c, page, base):
     page.keyboard.type('boone')
     page.keyboard.press('Enter')
     wait_map_idle(page)
-    c.check('fix 9: after a search pick the focus is in the pop-up',
-            js(page, 'return !!document.activeElement.closest(".popup");'))
-    page.keyboard.press('Escape')
-    c.check('fix 9: closing the pop-up gives the focus back to the search button',
-            js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
+    # Critic review of Dec 30: a county has no pop-up, so the focus lands on the story card's "All of Missouri" link.
+    c.check('fix 9: after a search pick the focus is on the story card\'s "All of Missouri" link',
+            js(page, 'return document.activeElement.classList.contains("back-link");'))
+    page.keyboard.press('Enter')
+    wait_map_idle(page)
+    c.check('fix 9: "All of Missouri" from the keyboard returns to statewide; the focus goes to the headline',
+            selected_fips(page) == '29000' and js(page, 'return document.activeElement.id === "hero";'))
     open_sources(page)
     body = page.locator('#sources-body')
     c.check('fix 10: the Sources table can be reached and scrolled with the keyboard',
@@ -757,6 +792,16 @@ def test_phone_popup(c, browser, base, out, errors):
     page.locator('.playback button').first.click()
     time.sleep(1.5)
     c.check('fix 14: phone: the playback week and share are shown in full', js(page, PLAYBACK_FITS))
+    # Critic review of Dec 30: a county tap on a phone updates the cards; no pop-up, and the map stays put.
+    open_site(page, base, '#topic=Drought&view=dm')
+    start = camera(page)
+    p = screen_point(page, county_center(page, BOONE))
+    page.touchscreen.tap(p['x'], p['y'])
+    wait_map_idle(page)
+    c.check('phone: a county tap selects it and the story card follows, with no pop-up',
+            selected_fips(page) == BOONE and 'Boone County' in text_of(page, '#hero') and popup_closed(page))
+    c.check('phone: a county tap leaves the map where it was', camera(page) == start, (start, camera(page)))
+    c.check('phone: "All of Missouri" shows on the story card', page.locator('#story-card > .back-link').is_visible())
     page.context.close()
 
 
@@ -1178,6 +1223,13 @@ def test_popup_docking(c, page, base, out):
     c.check('round 4 item 6: the Hinkson Creek pop-up does not cover the clicked gage', not covered, p)
     ring = js(page, 'return window.droughtMap.querySourceFeatures("site-highlight").length;')
     c.check('round 4 item 6: a ring marks the clicked gage while its pop-up is open', ring > 0, ring)
+    # Critic review of Dec 30: the pop-up lies over the data card (as wide as it) and ends above the chart dock.
+    place = js(page, '''const pop = document.querySelector(".popup").getBoundingClientRect();
+      const card = document.getElementById("data-card").getBoundingClientRect();
+      const dock = document.getElementById("dock").getBoundingClientRect();
+      return { left: Math.abs(pop.left - card.left) < 2, right: Math.abs(pop.right - card.right) < 2,
+               aboveDock: pop.bottom <= dock.top };''')
+    c.check('the site pop-up lies over the data card and ends above the chart dock', all(place.values()), place)
     page.screenshot(path=f'{out}/18-hinkson-popup-docked-away.png')
     page.click('.popup-nav [aria-label="Next feature"]')
     c.check('round 4 item 6: the ring stays on the county page of the pop-up',

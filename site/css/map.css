@@ -230,10 +230,12 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 7px;
-  max-height: calc(100% - var(--cards-top) - var(--gap));
+  /* It ends where the cards end: above the chart dock (--open-bottom, measured by shell.js; the window's margin when
+     the view has no dock), so a pop-up never covers the chart. */
+  max-height: calc(100% - var(--cards-top) - var(--open-bottom));
 }
 
-/* Docked at the top right instead (when the reader clicked in the left half of the map), over the data card. */
+/* Docked at the top right (where every pop-up goes first, map-select.js dockFor), over the data card. */
 .ui-top-left.dock-right {
   left: auto;
   right: var(--gap);
@@ -772,4 +774,41 @@ body:has(.map-wrap.comparing) .playback {
   .map-wrap .compare-label {
     bottom: max(calc(var(--open-bottom) + 124px), calc(var(--sheet-height, 0px) + 10px));
   }
+}
+
+/* ------------------------------------------------------------------ "All of Missouri" link (map-select.js) */
+/* At the top of the story card while a county is selected; it returns to statewide. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.back-link[hidden] {
+  display: none;
+}
+
+.back-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.back-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* The headline takes the focus (from the link) only so it does not drop to the page; it is not a control. */
+#hero:focus {
+  outline: none;
 }

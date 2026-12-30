@@ -66,6 +66,21 @@ pip install playwright==1.62.0 && python -m playwright install chromium
 python tests/ui_smoke.py --base http://127.0.0.1:8765/ --out ui-shots
 ```
 
+## Pre-push audit
+
+`tools/audit.sh` checks the code before it leaves your computer: every JavaScript file parses, every Python file
+compiles, `site/sw.js` is current, the pipeline matches the notebook, the page loads nothing from other websites, no
+keys or tokens (and no `site/data` or `pipeline/cache` files) are in the files or the commits being pushed, no
+`console.log`, `debugger` or `breakpoint()` is left in, every `tests/ui_*.py` suite is in the `refresh.yml` browser-test
+list, and no merge-conflict markers remain. It lists every problem and exits non-zero if there is one.
+
+```bash
+bash tools/install-hooks.sh   # once per clone: every git push runs the audit first and stops if it fails
+bash tools/audit.sh           # run it by hand at any time
+```
+
+`checks.yml` runs the same audit on GitHub, so `git push --no-verify` skips it only on your computer.
+
 ## What is new compared with ArcGIS Dashboards
 
 Map and page:
@@ -106,6 +121,7 @@ Data and views added on GitHub (Dec 2026):
 | `tests/ui_smoke.py`, `tests/ui_feature_*.py` | The browser tests (the whole page, and one per feature) |
 | `site/js/features/` | The page module of each feature; see its README for the hooks |
 | `tools/stamp_sw.py` | Rewrites the offline app's file list after any change to the site's code |
+| `tools/audit.sh`, `tools/hooks/` | The pre-push audit (see "Pre-push audit") |
 | `reference/` | The ArcGIS notebook this site came from (its USGS key removed) |
 | `DECISIONS.md` | Why things are the way they are |
 

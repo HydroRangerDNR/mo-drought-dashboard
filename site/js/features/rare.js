@@ -222,7 +222,8 @@ function barsFigure(record) {
     }
   });
   const step = 100 / total;
-  const latest = el('i', { class: 'rare-col latest', style: `left:${years.indexOf(now) * step}%;width:${step}%` });
+  // The latest year is the last bar: its outline is held at the right edge so it never runs past the card.
+  const latest = el('i', { class: 'rare-col latest', style: `right:0;width:${step}%` });
   const ring = el('i', { class: 'rare-col picked', hidden: '' });
   const plot = el('div', { class: 'rare-plot', role: 'slider', tabindex: '0' }, svg, latest, ring);
   plot.addEventListener('pointermove', (e) => showYear(record, yearAt(record, plot, e.clientX), false));
@@ -331,14 +332,12 @@ function placeName(fips) {
 }
 
 function buildBlock(fips, record) {
-  const { years, now, full, short, total } = record;
+  const { years, now, full, short } = record;
+  // The right card's own panel above already names the place and gives this month's rank, so the block starts with
+  // what it adds: every year's same month.
   const parts = [
-    el('h3', {}, `How rare is this ${fips === STATEWIDE ? 'for' : 'in'} ${placeName(fips)}`),
-    el('p', { class: 'rare-headline' }, `${short} ${now.year}: ${rankText(now)} ${full} since ${years[0].year}`,
-      el('span', {}, ` (Palmer index ${signed(now.value)}, ${SCALE[now.step][0].toLowerCase()})`)),
+    el('h3', { class: 'rare-title' }, `Every ${full} since ${years[0].year}`),
     contextLine(record),
-    el('div', { class: 'rare-head' }, el('b', {}, `Every ${full} since ${years[0].year}`),
-      el('span', {}, `${total} years`)),
     barsFigure(record),
     el('p', { class: 'rare-read', 'aria-live': 'polite' }),
     classKey(),

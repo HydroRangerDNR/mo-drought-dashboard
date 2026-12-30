@@ -9,6 +9,7 @@ export const FEATURE_MODULES = [
   'compare',
   'rare',
   'change',
+  'dmcard',
   'glance',
   'tour',
   'headline',

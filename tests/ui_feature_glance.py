@@ -255,8 +255,10 @@ def test_values(c, page, base, out, data):
     open_slowly(page, base, f'#topic=Rain&view=p30&county={DEKALB}')
     drawn = wait_block(page, DEKALB)
     rain = next((line for line in drawn['lines'] if line['view'] == 'p30'), {}) if drawn else {}
-    c.check('DeKalb County: 30-day rain says "No reading" (panels.json: Not available)',
-            rain.get('value') == NO_READING, rain)
+    # The Dec 29 data had no 30-day value for DeKalb; later days may have one, so the check follows the day's data.
+    want = next(line for line in expected_lines(data, DEKALB) if line['view'] == 'p30')['value']
+    c.check(f'DeKalb County: 30-day rain says what panels.json gives ("{want}"; "No reading" when not available)',
+            rain.get('value') == want, rain)
 
 
 def test_every_view(c, page, base, data):
@@ -342,6 +344,9 @@ def test_fit(c, browser, base, out, errors, name, viewport):
     for fips in (HOWELL, ST_LOUIS_COUNTY):
         open_slowly(page, base, f'#topic=Drought&view=dm&county={fips}')
         wait_block(page, fips)
+        # The right card scrolls when its contents are taller than its space (a short window): scroll the block in.
+        js(page, 'document.getElementById("county-glance").scrollIntoView({ block: "nearest" });')
+        time.sleep(0.2)
         fit = js(page, FIT)
         c.check(f'{name}: the block is inside the window ({fips})',
                 fit['left'] >= 0 and fit['right'] <= fit['width'] + 1 and fit['top'] >= 0
@@ -352,6 +357,50 @@ def test_fit(c, browser, base, out, errors, name, viewport):
         c.check(f'{name}: no NaN, null, undefined or None on screen ({fips})', not bad, bad)
         page.screenshot(path=f'{out}/glance-{name}-{fips}.png')
     page.context.close()
+
+
+FOLD = '''
+  const b = document.getElementById("county-glance");
+  if (!b) return null;
+  const t = b.querySelector(".glance-toggle"); const lines = b.querySelector(".glance-lines");
+  const summary = b.querySelector(".glance-summary");
+  const extra = document.getElementById("data-extra");
+  const tops = [...extra.children].filter((e) => e.offsetHeight).map((e) => [e.className, e.getBoundingClientRect().top]);
+  return { expanded: t && t.getAttribute("aria-expanded"), linesShown: lines.offsetHeight > 0,
+           summaryShown: !!summary && summary.offsetHeight > 0,
+           summaryChips: summary ? summary.querySelectorAll(".glance-chip").length : 0,
+           last: tops.sort((a, b) => a[1] - b[1]).map((x) => x[0]).pop() };'''
+
+
+def wait_fold(page, expanded, timeout=60):
+    end = time.time() + timeout
+    while time.time() < end:
+        fold = js(page, FOLD)
+        if fold and fold['expanded'] == expanded:
+            return fold
+        time.sleep(0.1)
+    return js(page, FOLD)
+
+
+def test_fold(c, page, base, out):
+    """With a block of the view on screen (How rare is this) the block folds to one line and comes last; the toggle
+    opens it; on a view with no such block it is open."""
+    open_slowly(page, base, f'#topic=Drought&view=rare&county={HOWELL}')
+    wait_block(page, HOWELL)
+    fold = wait_fold(page, 'false')
+    c.check('fold: on How rare is this the block folds to its one-line summary (six chips)',
+            fold and fold['expanded'] == 'false' and not fold['linesShown'] and fold['summaryShown']
+            and fold['summaryChips'] == 6, fold)
+    c.check('fold: County at a glance is the last block of the right card', fold and fold['last'] == 'glance', fold)
+    page.click('#county-glance .glance-toggle')
+    fold = js(page, FOLD)
+    c.check('fold: "Show all" opens the six lines', fold['expanded'] == 'true' and fold['linesShown']
+            and not fold['summaryShown'], fold)
+    page.screenshot(path=f'{out}/glance-fold-open.png')
+    js(page, f'location.hash = "topic=Drought&view=dm&county={HOWELL}";')
+    fold = wait_fold(page, 'true')
+    c.check('fold: on the Drought Monitor view (no view block) the block is open',
+            fold and fold['expanded'] == 'true' and fold['linesShown'] and not fold['summaryShown'], fold)
 
 
 def main():
@@ -379,7 +428,8 @@ def main():
                  lambda: test_every_view(c, page, base, data),
                  lambda: test_clicks(c, page, base, args.out),
                  lambda: test_address(c, page, base, data),
-                 lambda: test_slot(c, page, base)]
+                 lambda: test_slot(c, page, base),
+                 lambda: test_fold(c, page, base, args.out)]
         steps += [lambda n=n, v=v: test_fit(c, browser, base, args.out, errors, n, v) for n, v in VIEWPORTS]
         for step in steps:
             try:

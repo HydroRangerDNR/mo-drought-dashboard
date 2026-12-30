@@ -1,10 +1,8 @@
 /* County at a glance (glance.js): six short lines at the foot of the right card, each a button to its map. Ported from
    the approved mock-up 1A v4 (.glance), as rows with a chip so the values have room for their own words. */
 
+/* The right card's slot (layout.css .data-extra) gives the block its rule, spacing and heading size. */
 .glance {
-  margin-top: 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--panel-edge, #E6E6E6);
   color: var(--ink, #1F2F45);
   font-family: var(--font, sans-serif);
 }
@@ -12,6 +10,74 @@
 .glance-title {
   margin: 0 4px 4px;
   font-size: 14px;
+  font-weight: 650;
+}
+
+/* The title with the fold toggle at its right. */
+.glance-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.glance-head .glance-title {
+  margin-bottom: 4px;
+}
+
+.glance-toggle {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--esri-blue, #0079C1);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.glance-toggle:hover {
+  background: #EEF3F8;
+}
+
+.glance-toggle:focus-visible {
+  outline: 2px solid var(--esri-blue, #0079C1);
+  outline-offset: 1px;
+}
+
+/* Folded: one line, the six chips and the Drought Monitor words. */
+.glance-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 12.5px;
+}
+
+.glance-summary[hidden],
+.glance-lines[hidden] {
+  display: none;
+}
+
+.glance-summary-chips {
+  display: grid;
+  grid-template-columns: repeat(6, 22px);
+  gap: 4px;
+  flex: none;
+}
+
+.glance-summary-chips .glance-chip {
+  margin-top: 0;
+}
+
+.glance-summary-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 650;
 }
 

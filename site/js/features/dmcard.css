@@ -1,0 +1,53 @@
+/* Drought Monitor, right card (js/features/dmcard.js): the most severe counties, each with a strip of its weekly
+   category for the past 12 months (mock-up 1A v4 .rank.bars). */
+
+.severe-rank {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.severe-rank:hover {
+  background: #EEF3F8;
+}
+
+.severe-rank:focus-visible {
+  outline: 2px solid var(--esri-blue, #0079C1);
+  outline-offset: -2px;
+}
+
+.severe-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.severe-rank svg {
+  display: block;
+  width: 100%;
+  height: 14px;
+}
+
+.severe-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--soft, #4C6076);
+}
+
+/* While Better or worse is on (change.js marks the page with .change-on), its own lists take this place, as in the
+   mock-up. Its start week lives in the page address without a hashchange, so this is decided here. */
+.change-on .severe-list {
+  display: none;
+}

@@ -166,11 +166,17 @@ function mountStart() {
   document.body.append(holder);
 }
 
+// Resolves once the styles are in (or failed to load), so nothing of the tour is shown unstyled in the page's flow
+// and then jumps to its fixed place, which would count as a layout shift.
 function addStyleSheet() {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = new URL('./tour.css', import.meta.url).href;
-  document.head.append(link);
+  return new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL('./tour.css', import.meta.url).href;
+    link.addEventListener('load', resolve);
+    link.addEventListener('error', resolve);
+    document.head.append(link);
+  });
 }
 
 // ------------------------------------------------------------------------------------------------ moving the page
@@ -421,9 +427,9 @@ function onKey(event) {
 }
 
 // ------------------------------------------------------------------------------------------------ hooks
-export function setup(moduleCtx) {
+export async function setup(moduleCtx) {
   ctx = moduleCtx;
-  addStyleSheet();
+  await addStyleSheet();
   buildCaption();
   mountStart();
   window.addEventListener('keydown', onKey, true);

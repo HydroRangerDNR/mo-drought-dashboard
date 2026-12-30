@@ -1,0 +1,184 @@
+/* "Walk me through it" (tour.js): the start button, the ring around the part a step talks about, and the caption card.
+   Colors follow the 1A v4 mockup: navy accent, light blue-gray tint and edges. */
+
+.tour-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: #FFFFFF;
+  color: #1E3A62;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tour-start svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.tour-start:hover,
+.tour-start[aria-expanded="true"] {
+  background: #E8EEF4;
+}
+
+/* Without the top bar's slot (the page before the 1A v4 layout) the button floats at the lower left. */
+.tour-holder {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 900;
+}
+
+.tour-start-float {
+  box-shadow: 0 2px 10px rgba(20, 38, 61, 0.22);
+}
+
+/* A phone has the menu item; a floating button there would sit over the map or a card. */
+@media (max-width: 600px) {
+  .tour-holder {
+    display: none;
+  }
+}
+
+/* The ring dims everything around it with one wide shadow. It lets clicks through, so the page stays usable. */
+.tour-ring {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  border: 3px solid #1E3A62;
+  border-radius: 12px;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 0 0 100vmax rgba(20, 38, 61, 0.28);
+  pointer-events: none;
+  transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+
+.tour-caption {
+  position: fixed;
+  z-index: 1001;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 12px 16px 14px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  color: #14263D;
+  box-shadow: 0 6px 24px rgba(20, 38, 61, 0.3);
+  transition: left 0.25s ease, top 0.25s ease;
+}
+
+.tour-caption[hidden],
+.tour-ring[hidden] {
+  display: none;
+}
+
+.tour-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+}
+
+.tour-count {
+  color: #4C6076;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-close {
+  height: 32px;
+  margin-right: -10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #1E3A62;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.tour-close:hover {
+  background: #E8EEF4;
+}
+
+.tour-caption .tour-title {
+  margin-top: 2px;
+  font-size: 21px;
+  line-height: 1.15;
+  font-weight: 700;
+}
+
+.tour-words p {
+  margin-top: 7px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.tour-nav {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tour-nav button {
+  flex: 1;
+  height: 38px;
+  border: 1.5px solid #1E3A62;
+  border-radius: 7px;
+  background: #FFFFFF;
+  color: #1E3A62;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.tour-nav button:hover {
+  background: #E8EEF4;
+}
+
+.tour-nav .tour-next,
+.tour-nav .tour-next:hover {
+  background: #1E3A62;
+  color: #FFFFFF;
+}
+
+.tour-nav button:disabled {
+  border-color: #C6D2DD;
+  background: #FFFFFF;
+  color: #4C6076;
+  cursor: default;
+}
+
+/* On a phone the caption runs across the bottom of the screen and the ring stays above it (tour.js). */
+.tour-caption.tour-phone {
+  left: 8px;
+  right: 8px;
+  top: auto;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-height: 46vh;
+}
+
+.tour-phone .tour-nav button,
+.tour-phone .tour-close {
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-ring,
+  .tour-caption {
+    transition: none;
+  }
+}

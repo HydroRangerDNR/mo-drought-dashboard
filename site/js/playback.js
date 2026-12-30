@@ -80,8 +80,10 @@ function describe(index) {
   const words = isStatewide() ? statewideWords(index) : countyWords(index);
   const strong = document.createElement('b');
   strong.textContent = date;
+  // Statewide, " of Missouri in drought" goes in a span of its own, so a phone can show the short form
+  // "Dec 22, 2026: 33%". A county's words are shown whole.
+  const share = isStatewide() ? weekly.state_in_drought[index] : NaN;
   if (Number.isFinite(share)) {
-    // " of Missouri in drought" in a span of its own, so a phone can show the short form "Dec 22, 2026: 33%".
     const rest = document.createElement('span');
     rest.className = 'playback-long';
     rest.textContent = ' of Missouri in drought';

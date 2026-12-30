@@ -784,6 +784,10 @@ def main():
         probe.context.close()
         for size, viewport in SIZES:
             test_compare(c, browser, base, size, viewport, args.out, errors, index)
+            # The 1A phone layout leaves the takeaway (and its NWS statement line) out of the small story card,
+            # so the statement links are checked at the desktop sizes only.
+            if viewport['width'] < 700:
+                continue
             try:
                 test_statements(c, browser, base, size, viewport, args.out, errors)
             except Exception as error:

@@ -6,8 +6,8 @@ Compare: the button shows in the Drought Monitor view only; it opens a past week
 on the right) with a date label on each side; the divider moves by mouse, finger and arrow keys (without switching map
 views); the picker changes the week and the page link (compare=YYYY-MM-DD); the past map follows every move of the page
 map and copies the selected county; on the left the tooltip names the county only; a click there selects the county
-without moving the map and its pop-up covers neither the click nor the date labels; Esc closes the pop-up first, then
-Compare; Compare and the Drought Monitor playback end each other; a shared link opens Compare at its week.
+without moving the map and opens no pop-up (1A v4: the cards and "All of Missouri" say it); Esc closes Compare and
+keeps the county; Compare and the Drought Monitor playback end each other; a shared link opens Compare at its week.
 Round 4 fixes: the swipe follows a compare= link pasted into the open tab and Back/Forward; compare= is dropped
 whenever the swipe is not open; every picker choice reads whole; the playback button is hidden while comparing.
 Round 5 (1A v4): the button is a labeled "Compare" text button; going from Compare to every other map view (and every
@@ -324,39 +324,32 @@ def click_county_on_left(page):
 
 
 def test_click_left(c, page, size, out, phone):
+    """1A v4: a county has no pop-up. A click on the left selects the county (the story card and the cards switch to
+    it, with "< All of Missouri" at the top of the story card), the map stays put, and the past map outlines it too."""
     set_divider(page, 50)
     before = camera(page)
     target = click_county_on_left(page)
-    wait_until(page, 'return !!document.querySelector(".popup.is-open .popup-title");', 10, 'the county pop-up')
+    wait_until(page, f'return new URLSearchParams(location.hash.slice(1)).get("county") === "{target["fips"]}";', 10,
+               'the clicked county to be selected')
     time.sleep(0.4)
     c.check(f'{size}: a click on the left selects the county under it', selected_fips(page) == target['fips'],
             [selected_fips(page), target['fips']])
     c.check(f'{size}: a click on the left does not move the map', camera(page) == before)
-    pop = rect(page, '.popup')
-    covered = pop and pop['left'] <= target['x'] <= pop['right'] and pop['top'] <= target['y'] <= pop['bottom']
-    if phone:
-        # On a phone the pop-up is a bottom sheet over the lower part of the map (js/map-select.js), clear of a click
-        # in the upper part, as here.
-        sheet = js(page, 'return document.querySelector(".ui-top-left").classList.contains("sheet");')
-        c.check(f'{size}: the pop-up is a bottom sheet that does not cover the clicked spot', sheet and not covered,
-                [pop, target])
-    else:
-        c.check(f'{size}: the pop-up does not cover the clicked spot', not covered, [pop, target])
+    c.check(f'{size}: 1A v4: a county click opens no pop-up over the swipe', popup_closed(page) and compare_open(page))
+    c.check(f'{size}: 1A v4: "All of Missouri" shows at the top of the story card',
+            page.locator('#story-card > .back-link').is_visible())
     label_rects = js(page, '''return [...document.querySelectorAll('.compare-label')].filter((e) => !e.hidden)
       .map((e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right,
       bottom: r.bottom }; });''')
-    c.check(f'{size}: the pop-up covers neither date label', label_rects and not any(overlaps(pop, r) for r in label_rects),
-            [pop, label_rects])
+    c.check(f'{size}: both date labels still show after the click', len(label_rects or []) == 2, label_rects)
     mirrored = js(page, '''const f = window.droughtCompareMap.getFilter('selection-line');
       return JSON.stringify(f) === JSON.stringify(window.droughtMap.getFilter('selection-line'));''')
     c.check(f'{size}: the selected county is outlined on the past map too', mirrored)
     page.screenshot(path=f'{out}/{size}-3-left-click.png')
-    page.keyboard.press('Escape')
-    closed = popup_closed(page)
-    c.check(f'{size}: the first Esc closes the pop-up and keeps Compare', closed and compare_open(page))
+    # With no pop-up open, the first Esc ends Compare and keeps the county; the next would go back to statewide.
     page.keyboard.press('Escape')
     time.sleep(0.3)
-    c.check(f'{size}: the second Esc closes Compare and keeps the county',
+    c.check(f'{size}: Esc closes Compare and keeps the county',
             not compare_open(page) and selected_fips(page) == target['fips'] and param(page) is None,
             [compare_open(page), selected_fips(page), param(page)])
     c.check(f'{size}: closing Compare takes compare= out of the page link', param(page) is None)

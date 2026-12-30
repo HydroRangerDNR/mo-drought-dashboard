@@ -94,6 +94,18 @@
   color: var(--ink);
 }
 
+/* In the legend with shares (story-legend.js) the past week's share takes the place of this week's, at the right. */
+.legend-panel.is-lookback .legend-share {
+  display: none;
+}
+
+.legend-list .lookback-share {
+  flex: 0 0 auto;
+  margin-left: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 /* Beside the badge, on the same line, so the legend below keeps its room in the card. */
 .lookback-note {
   display: inline-block;

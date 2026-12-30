@@ -80,14 +80,14 @@ function describe(index) {
   const words = isStatewide() ? statewideWords(index) : countyWords(index);
   const strong = document.createElement('b');
   strong.textContent = date;
-  // Statewide, " of Missouri in drought" goes in a span of its own, so a phone can show the short form
-  // "Dec 22, 2026: 33%". A county's words are shown whole.
-  const share = isStatewide() ? weekly.state_in_drought[index] : NaN;
-  if (Number.isFinite(share)) {
+  // The words after the share (" of Missouri in drought", " in drought (D3)") go in a span of their own, so a phone
+  // can show the short form "Dec 22, 2026: 33%" or "Dec 22, 2026: Howell 100%" beside the Compare button.
+  const parts = /^(.*?%)(.+)$/.exec(words);
+  if (parts) {
     const rest = document.createElement('span');
     rest.className = 'playback-long';
-    rest.textContent = ' of Missouri in drought';
-    label.replaceChildren(strong, `: ${Math.round(share)}%`, rest);
+    rest.textContent = parts[2];
+    label.replaceChildren(strong, `: ${parts[1]}`, rest);
   } else {
     label.replaceChildren(strong, `: ${words}`);
   }
@@ -123,6 +123,7 @@ function clearLegend() {
   const box = legendBox();
   if (box) {
     box.querySelectorAll('.lookback-share, .lookback-badge, .lookback-note').forEach((el) => el.remove());
+    box.classList.remove('is-lookback');
   }
 }
 
@@ -141,9 +142,12 @@ function markLegend(index) {
   note.textContent = 'Dashed line: D2+ now';
   note.title = `The dashed line on the map: severe drought or worse on ${dayText(weekly.weeks[lastWeek()])}`;
   box.prepend(badge, note);
-  // The category names are leaf elements whose words are dm_weekly.json's names ("D2 Severe drought").
+  // This week's shares (story-legend.js) give way to the past week's, so the legend never shows two weeks at once.
+  box.classList.add('is-lookback');
+  // The category names are dm_weekly.json's names ("D2 Severe drought"): leaf elements in the pipeline's legend, or
+  // the .legend-label of the legend with shares, which keeps " drought" in a span of its own for phones.
   [...box.querySelectorAll('span, div, td')]
-    .filter((el) => !el.children.length && weekly.names.includes(el.textContent.trim()))
+    .filter((el) => (el.matches('.legend-label') || !el.children.length) && weekly.names.includes(el.textContent.trim()))
     .forEach((el) => {
       // A blank in the chart is a week with none of that category (the chart's note: blank weeks = no drought).
       const value = shares[weekly.names.indexOf(el.textContent.trim())];

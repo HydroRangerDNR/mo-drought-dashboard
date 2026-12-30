@@ -375,8 +375,12 @@
     height: 28px;
   }
 
+  /* It may shrink (ending in "...") so that a long county name never runs under the Compare button. */
   #dock-modes .playback-label {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     order: 0;
     padding: 0;
     white-space: nowrap;

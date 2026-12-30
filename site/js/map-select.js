@@ -276,6 +276,7 @@ function followSelection(s, changed) {
 // At the top of the story card while a county is selected; it returns to statewide, as the Clear selection button
 // does. Without a story card on the page (a layout without the cards) there is no link; Clear selection remains.
 let backLink = null;
+let backLinkReturn = null; // the button a search or "Use my location" pick came from
 
 function setupBackLink() {
   const card = document.getElementById('story-card');
@@ -291,24 +292,37 @@ function setupBackLink() {
   arrow.textContent = '<';
   backLink.append(arrow, 'All of Missouri');
   backLink.addEventListener('click', () => {
+    // Pressed on purpose: the focus goes on to the statewide headline under the link, not back to search.
+    backLinkReturn = null;
     closePopup();
     setState({ fips: meta.statewide_fips });
-    // The link hides itself; the focus goes to the statewide headline under it rather than dropping to the page.
-    const hero = document.getElementById('hero');
-    if (hero) {
-      if (!hero.hasAttribute('tabindex')) {
-        hero.tabIndex = -1;
-      }
-      hero.focus({ preventScroll: true });
-    }
   });
   card.prepend(backLink);
 }
 
-function showBackLink(show) {
-  if (backLink) {
-    backLink.hidden = !show;
+// Where the focus goes when the link hides while it has the focus: the button the county was chosen from (search or
+// "Use my location", so Esc after a search lands back on search), else the statewide headline.
+function focusAfterBackLink() {
+  const hero = document.getElementById('hero');
+  const target = backLinkReturn && backLinkReturn.isConnected ? backLinkReturn : hero;
+  backLinkReturn = null;
+  if (target === hero && hero && !hero.hasAttribute('tabindex')) {
+    hero.tabIndex = -1;
   }
+  if (target) {
+    target.focus({ preventScroll: true });
+  }
+}
+
+function showBackLink(show) {
+  if (!backLink) {
+    return;
+  }
+  // Hiding the focused link would drop the focus to the page itself.
+  if (!show && document.activeElement === backLink) {
+    focusAfterBackLink();
+  }
+  backLink.hidden = !show;
 }
 
 // ------------------------------------------------------------------ camera, only when the user asks
@@ -357,8 +371,9 @@ function fitCounty(bounds) {
 
 // Selects a county as a click on it would (used by search and "Use my location"), bringing it on screen if it is not.
 // The keyboard focus goes to the story card's "All of Missouri" link, at the top of the county's story, so keyboard
-// and screen reader users land on what changed.
-export function selectCounty(fips) {
+// and screen reader users land on what changed. options.returnFocus: where the focus goes back when the county is
+// left from that link (Esc), the search or "Use my location" button.
+export function selectCounty(fips, options = {}) {
   const feature = countyFeature(fips);
   if (!feature) {
     return;
@@ -369,6 +384,7 @@ export function selectCounty(fips) {
   setState({ fips });
   if (backLink) {
     backLink.focus();
+    backLinkReturn = options.returnFocus || null;
   }
 }
 

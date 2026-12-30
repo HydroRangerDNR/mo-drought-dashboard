@@ -10,7 +10,7 @@
 // than a handle on the wrong week. The 30-day rain map has no past maps in the site's data, so it has no scrubber.
 import { state } from './state.js';
 
-const scrubbers = new Map();   // view key -> { count(), selected(), select(index) }
+const scrubbers = new Map();   // view key -> { count(), selected(), select(index), chartDrawn() (optional) }
 let chart = null;              // the Chart.js chart shown now (chart-panel.js)
 let dragging = false;
 
@@ -113,6 +113,11 @@ export function attachScrub(newChart) {
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
+  }
+  // The view's own words may come from the chart's data (playback.js: a county's share that week).
+  const scrubber = scrubberNow();
+  if (scrubber && scrubber.chartDrawn) {
+    scrubber.chartDrawn();
   }
   markCanvas();
 }

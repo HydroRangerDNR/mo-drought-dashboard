@@ -423,7 +423,7 @@ def test_playback(c, page, base, out):
     page.screenshot(path=f'{out}/06-playback.png')
     page.locator('.playback-range').fill('10')
     c.check('dragging the slider shows that week', js(page, 'return document.querySelector(".playback-range").value === "10";'))
-    page.click('.playback [aria-label="Stop and show the current map"]')
+    page.click('.playback .playback-stop:has-text("Back to current")')
     time.sleep(0.6)
     c.check('stopping returns to the current map', js(page, '''
       const m = window.droughtMap;

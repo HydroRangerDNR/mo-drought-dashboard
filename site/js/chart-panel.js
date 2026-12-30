@@ -12,6 +12,7 @@ import { state, onStateChange } from './state.js';
 import { dayText, parseDay, monthName, numberText } from './text.js';
 import { loadJSON, isConnectionError } from './data.js';
 import { NEEDS_CONNECTION } from './connection.js';
+import { scrubHandle, attachScrub, refreshScrub } from './chart-scrub.js';
 
 let meta = null;
 let chartData = null;
@@ -462,7 +463,7 @@ function chartConfig(data) {
         },
       },
     },
-    plugins: [cursorLine, ...(marks.length ? [periodMarks(marks)] : [])],
+    plugins: [cursorLine, scrubHandle, ...(marks.length ? [periodMarks(marks)] : [])],
   };
 }
 
@@ -493,6 +494,7 @@ function draw() {
     chart.destroy();
     chart = null;
   }
+  attachScrub(null);
   if (!data) {
     canvas.hidden = true;
     empty.hidden = false;
@@ -508,6 +510,7 @@ function draw() {
   const to = spanText(data.weeks[data.weeks.length - 1], data.x);
   canvas.setAttribute('aria-label', `${PERIOD_ADJECTIVE[data.x]} chart: ${series}, ${from} to ${to}`);
   chart = new window.Chart(canvas, chartConfig(data));
+  attachScrub(chart);
 }
 
 export async function setupChart(metaData) {
@@ -524,6 +527,8 @@ export async function setupChart(metaData) {
     // A new place always redraws; a new topic or view only when it charts other data.
     if (changed.fips || chartKey() !== drawnKey) {
       draw();
+    } else if (changed.view) {
+      refreshScrub();   // the same chart, but the drag handle shows on some views only (chart-scrub.js)
     }
   });
 }

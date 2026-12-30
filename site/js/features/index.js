@@ -11,4 +11,5 @@ export const FEATURE_MODULES = [
   'change',
   'glance',
   'tour',
+  'headline',
 ];

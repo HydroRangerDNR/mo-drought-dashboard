@@ -246,14 +246,33 @@ function homeCamera(map, bbox) {
   return { center: fit.center, zoom: fit.zoom };
 }
 
+// The camera fitHome last set: while the map is still there, it shows the opening view.
+let lastHome = null;
+
 // Fits the opening view again: when the cards around the open area changed size before the reader touched the map
 // (on a phone the chart dock grows once its mode buttons are in), and for the "Whole state" button.
 // duration: ms of a smooth move ("Whole state"), or none for a jump.
 export function fitHome(map, bbox, duration = 0) {
+  lastHome = homeCamera(map, bbox);
   if (duration) {
-    map.easeTo({ ...homeCamera(map, bbox), duration });
+    map.easeTo({ ...lastHome, duration });
   } else {
-    map.jumpTo(homeCamera(map, bbox));
+    map.jumpTo(lastHome);
+  }
+}
+
+// After a change of map view: the chart dock is hidden on views with a tall data card (plan, res), so the open area
+// changes. If the map still shows the opening view, fit it again, so the dock never covers the south of the state; a
+// map that the reader or the page has moved stays where it is.
+export function refitHomeIfUnmoved(map, bbox) {
+  if (!lastHome) {
+    return;
+  }
+  const center = map.getCenter();
+  const unmoved = Math.abs(map.getZoom() - lastHome.zoom) < 1e-6
+    && Math.abs(center.lng - lastHome.center.lng) < 1e-6 && Math.abs(center.lat - lastHome.center.lat) < 1e-6;
+  if (unmoved) {
+    fitHome(map, bbox);
   }
 }
 

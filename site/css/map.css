@@ -1,5 +1,8 @@
-/* Map controls drawn to look like the ArcGIS Maps SDK widgets of the Esri dashboard: square white 32 px buttons with a
-   light shadow, 15 px from the map edges, the attribution bar along the bottom and the docked pop-up at the top left. */
+/* Map controls in the look of the approved mockup (1A v4): white rounded buttons with the cards' soft shadow. The map
+   runs under the cards, so the buttons sit at the edges of the open area between them (the --cards-top, --story-w,
+   --data-w and --dock-h sizes of layout.css): tools at its top right, zoom at its bottom right, the scale bar at its
+   bottom left, the attribution in the strip under the dock. The pop-up docks at the top left or right, over the card on
+   that side, so it never covers the map next to the place that was clicked. */
 
 .map-ui {
   position: absolute;
@@ -15,13 +18,13 @@
   padding: 0;
   border: 0;
   background: #FFFFFF;
-  color: #6E6E6E;
+  color: var(--ink);
   cursor: pointer;
 }
 
 .map-btn:hover {
-  background: #F3F3F3;
-  color: #151515;
+  background: var(--tint);
+  color: var(--ink);
 }
 
 .map-btn svg {
@@ -29,7 +32,7 @@
   height: 16px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.1;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -40,13 +43,17 @@
 }
 
 .shadow {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
 }
+
+
 
 /* ------------------------------------------------------------------ top right: search and locate */
 .ui-top-right {
-  top: 15px;
-  right: 15px;
+  top: var(--open-top);
+  right: var(--open-right);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -137,26 +144,26 @@
 
 /* ------------------------------------------------------------------ bottom right: zoom */
 .ui-zoom {
-  right: 15px;
-  bottom: 32px;
+  right: var(--open-right);
+  bottom: var(--open-bottom);
   display: flex;
   flex-direction: column;
 }
 
 .ui-zoom .map-btn + .map-btn {
-  border-top: 1px solid #DFDFDF;
+  border-top: 1px solid var(--tint);
 }
 
 .ui-zoom .map-btn svg {
   width: 18px;
   height: 18px;
-  stroke-width: 1;
+  stroke-width: 1.4;
 }
 
 /* ------------------------------------------------------------------ bottom left: scale bar (js/scale-bar.js) */
 .scale-bar {
-  left: 16px;
-  bottom: 31px;
+  left: var(--open-left);
+  bottom: var(--open-bottom);
   height: 16px;
   box-sizing: border-box;
   padding: 0 4px;
@@ -173,15 +180,16 @@
 
 /* ------------------------------------------------------------------ attribution bar */
 .attribution {
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: var(--gap);
+  right: var(--gap);
+  bottom: 1px;
   display: flex;
   gap: 12px;
   height: 17px;
-  padding: 0 15px 0 16px;
-  background: rgba(255, 255, 255, 0.8);
-  font-size: 12px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
   line-height: 17px;
   color: #323232;
   cursor: pointer;
@@ -215,20 +223,20 @@
 
 /* ------------------------------------------------------------------ top left: selection toolbar and pop-up */
 .ui-top-left {
-  top: 15px;
-  left: 15px;
+  z-index: 5;
+  top: var(--cards-top);
+  left: var(--gap);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 7px;
-  max-height: calc(100% - 64px);
+  max-height: calc(100% - var(--cards-top) - var(--gap));
 }
 
-/* Docked at the top right instead (when the reader clicked in the left half of the map), left of the search and
-   location buttons. */
+/* Docked at the top right instead (when the reader clicked in the left half of the map), over the data card. */
 .ui-top-left.dock-right {
   left: auto;
-  right: 57px;
+  right: var(--gap);
   align-items: flex-end;
 }
 
@@ -263,7 +271,7 @@
 }
 
 .sel-tools .map-btn + .map-btn {
-  border-left: 1px solid #DFDFDF;
+  border-left: 1px solid var(--tint);
 }
 
 .popup {
@@ -272,7 +280,9 @@
   display: flex;
   flex-direction: column;
   background: #FFFFFF;
-  color: #323232;
+  border-radius: 11px;
+  box-shadow: 0 8px 28px rgba(20, 35, 50, 0.25);
+  color: var(--ink);
   font-size: 14px;
   line-height: 1.45;
   overflow: hidden;
@@ -400,12 +410,13 @@
 /* ------------------------------------------------------------------ hover tooltip */
 .hover-tip {
   position: absolute;
-  z-index: 4;
+  z-index: 6;
   pointer-events: none;
-  padding: 4px 8px;
+  padding: 5px 9px;
+  border-radius: 5px;
   background: #FFFFFF;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  font-size: 12.5px;
+  box-shadow: 0 2px 10px rgba(20, 35, 50, 0.25);
+  font-size: 13px;
   line-height: 1.35;
   color: var(--ink);
   white-space: nowrap;
@@ -422,28 +433,56 @@
   vertical-align: -1px;
 }
 
-/* ------------------------------------------------------------------ Drought Monitor playback (bottom center) */
-.playback {
-  left: 50%;
-  bottom: 32px;
-  transform: translateX(-50%);
+/* ------------------------------------------------------------------ Drought Monitor playback (dock mode row) */
+/* main.js puts the playback control in the dock's mode row. Stopped, it is the mockup's "Play past 12 months" mode
+   button; playing, the pause button, the week slider, the week's date and share, and the stop button. */
+.playback,
+.playback.shadow {
+  position: static;
+  box-shadow: none;
+  overflow: visible;
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: calc(100% - 280px);
-  padding: 0;
-  background: #FFFFFF;
-  font-size: 12.5px;
+  min-width: 0;
+  font-size: 14px;
   color: var(--ink);
 }
 
+.playback .map-btn {
+  width: auto;
+  height: 32px;
+  gap: 7px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.playback .map-btn:hover {
+  background: var(--edge);
+}
+
+/* The play button's words (its aria-label says the same in full). */
+.playback:not(.playing) > .map-btn:first-child::after {
+  content: "Play past 12 months";
+}
+
+.playback.playing > .map-btn:first-child {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
 .playback.playing {
-  padding-right: 4px;
+  padding-right: 2px;
 }
 
 .playback-range {
-  width: 120px;
-  accent-color: var(--esri-blue);
+  width: 160px;
+  accent-color: var(--accent);
 }
 
 .playback-label {
@@ -454,12 +493,22 @@
 }
 
 .playback-label b {
-  font-weight: 600;
+  font-weight: 750;
+}
+
+.playback-stop.map-btn {
+  width: 32px;
+  padding: 0;
 }
 
 .playback:not(.playing) .playback-range,
 .playback:not(.playing) .playback-label,
 .playback:not(.playing) .playback-stop {
+  display: none;
+}
+
+/* While a feature module holds the map with a mode of its own (Compare), the playback button waits. */
+body:has(.map-wrap.comparing) .playback {
   display: none;
 }
 
@@ -677,4 +726,50 @@
 
 .hydro-window .sources-body {
   padding-top: 8px;
+}
+
+/* ------------------------------------------------------------------ feature modules' parts on the map */
+/* The Drought forecast week slider and the Compare picker bar and dates were placed for the Dashboards layout, at the
+   bottom of a map that ended at the window's bottom. Under the floating cards they follow the open area instead, so
+   the chart dock never hides them. (".map-wrap" makes these win over the modules' own rules.) */
+.map-wrap .dcast-week {
+  left: var(--open-left);
+  right: var(--open-right);
+  bottom: var(--open-bottom);
+  width: fit-content;
+  margin: 0 auto;
+  transform: none;
+  border-radius: 8px;
+  box-shadow: var(--card-shadow);
+}
+
+.map-wrap .compare-bar {
+  left: var(--open-left);
+  bottom: calc(var(--open-bottom) + 44px);
+  max-width: calc(100% - var(--open-left) - var(--open-right));
+  border-radius: 8px;
+  box-shadow: var(--card-shadow);
+}
+
+.map-wrap .compare-label {
+  bottom: max(calc(var(--open-bottom) + 88px), calc(var(--sheet-height, 0px) + 10px));
+}
+
+@media (max-width: 900px) {
+  .map-wrap .dcast-week {
+    left: calc(var(--open-left) + 10px);
+    right: calc(var(--open-right) + 10px);
+    bottom: calc(var(--open-bottom) + 80px);
+    width: auto;
+  }
+
+  .map-wrap .compare-bar {
+    left: calc(var(--open-left) + 10px);
+    bottom: calc(var(--open-bottom) + 80px);
+    max-width: calc(100% - var(--open-left) - var(--open-right) - 20px);
+  }
+
+  .map-wrap .compare-label {
+    bottom: max(calc(var(--open-bottom) + 124px), calc(var(--sheet-height, 0px) + 10px));
+  }
 }

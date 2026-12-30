@@ -317,6 +317,13 @@ def check_keyboard(c, page, base, name):
             u.popup_closed(page) and u.js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
 
 
+def show_numbers(page, phone, shown):
+    """Layout 1A (Dec 30): on a phone the data card (the rail) waits behind the "Numbers" button; open or close it."""
+    if phone and u.js(page, 'return document.getElementById("data-card").classList.contains("is-open");') != shown:
+        page.tap('#data-close' if not shown else '#numbers-btn')
+        time.sleep(0.4)
+
+
 def run_viewport(c, browser, base, out, errors, name, viewport):
     phone = name == 'phone'
     options = {'has_touch': True, 'is_mobile': True} if phone else {}
@@ -330,7 +337,9 @@ def run_viewport(c, browser, base, out, errors, name, viewport):
         check_data(c, points)
     check_view(c, page, name, points, phone)
     check_legend(c, page, name)
+    show_numbers(page, phone, True)
     check_statewide_rail(c, page, name)
+    show_numbers(page, phone, False)
     page.screenshot(path=f'{out}/reports-{name}-view.png', full_page=phone)
     stack, lone = pick_spots(page)
     if phone:
@@ -355,6 +364,7 @@ def run_viewport(c, browser, base, out, errors, name, viewport):
         check_new_tab(c, page, name)
     page.keyboard.press('Escape')
     u.popup_closed(page)
+    show_numbers(page, phone, True)
     check_rail(c, page, name, stack, points)
     if phone:
         page.locator('#nums').scroll_into_view_if_needed()

@@ -1,4 +1,4 @@
-// The chart in the right rail (Chart.js). Like the Dashboards serial chart it replaces: stacked bars, one color per
+// The chart in the bottom dock (Chart.js). Like the Dashboards serial chart it replaces: stacked bars, one color per
 // series, no legend, about five value ticks, month labels on the date axis ("2026" at January, then "Mar", "May",
 // ...), a tooltip with the series, week and value, and a vertical cursor line.
 // Which data: the current map view's chart when meta.chart_view_data names one, otherwise the topic's
@@ -26,6 +26,8 @@ const PERIODS = ['week', 'month', 'year'];
 const PERIOD_ADJECTIVE = { week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 // Above this many values in all, the chart is drawn at once (no grow animation), so a long record shows quickly.
 const ANIMATE_MAX = 600;
+// Below this height (px) of the value axis, the chart shows only its end and zero labels (afterBuildTicks).
+const SHORT_CHART_PX = 90;
 
 // The chart.json key of the chart for the current view and topic.
 function chartKey() {
@@ -396,7 +398,8 @@ function chartConfig(data) {
       normalized: true,
       animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches || valueCount > ANIMATE_MAX
         ? false : { duration: 250 },
-      layout: { padding: { top: 21, right: 4, bottom: 10, left: 9 } },
+      // Room above the bars for the period marks' labels (such as "2012"), when the chart has any.
+      layout: { padding: { top: marks.length ? 21 : 8, right: 4, bottom: 2, left: 9 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
@@ -449,6 +452,13 @@ function chartConfig(data) {
           max: high,
           grid: { color: 'rgb(227, 231, 235)', drawTicks: false },
           border: { display: true, color: '#BDBDBD' },
+          // In the short chart dock, keep only the lowest, zero and highest labels so they do not crowd.
+          afterBuildTicks: (scale) => {
+            if (scale.height < SHORT_CHART_PX && scale.ticks.length > 3) {
+              const last = scale.ticks.length - 1;
+              scale.ticks = scale.ticks.filter((t, i) => i === 0 || i === last || t.value === 0);
+            }
+          },
           ticks: {
             stepSize: step,
             // Show every step; the steps were chosen so the labels fit.

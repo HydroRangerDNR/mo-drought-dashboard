@@ -13,9 +13,7 @@
   <meta name="theme-color" content="#1E3A62">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="preload" href="fonts/nunito-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/nunito-sans-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/nunito-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/figtree-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css">
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/layout.css">
@@ -26,12 +24,24 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
+  <!-- Layout "1A floating cards" (approved mockup v4): the map runs edge to edge behind everything; a thin top bar, one
+       centered row of map view buttons, a story card on the left, a data card on the right and the chart dock at the
+       bottom float over it. On a phone the same parts stack as floating cards with the map showing between them. -->
   <div class="app">
-    <header class="hdr">
+    <div class="map-wrap" id="map-wrap">
+      <div id="map" class="map" role="region"
+           aria-label="Map of Missouri counties. Click a county to show it in the cards; the legend in the summary card lists the classes of the view in words."></div>
+    </div>
+    <!-- The part of the window the cards leave open: the map fits Missouri into it (map-setup.js). -->
+    <div class="map-open" id="map-open" aria-hidden="true"></div>
+
+    <header class="hdr" id="topbar">
       <div class="hdr-titles">
         <h1 class="hdr-title" id="page-title">Missouri Drought Dashboard</h1>
         <p class="hdr-sub" id="subtitle"></p>
       </div>
+      <div class="topbar-actions" id="topbar-actions"></div>
+      <div class="topbar-search" id="topbar-search"></div>
       <div class="hdr-topic">
         <div class="sel-label">
           <span class="sel-name" id="topic-label">Topic</span>
@@ -40,7 +50,7 @@
         <button type="button" class="reset-btn" id="topic-reset" hidden aria-label="Reset topic" title="Reset">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 11.1A4.4 4.4 0 1 0 4 7.3M2.3 6.6L4 8.4l1.7-1.8M3 13.8h10.5" /></svg>
         </button>
-        <div class="pills pills-dark" role="radiogroup" aria-labelledby="topic-label" id="topic-pills"></div>
+        <div class="pills pills-topic" role="radiogroup" aria-labelledby="topic-label" id="topic-pills"></div>
       </div>
       <button type="button" class="menu-btn" id="menu-btn" aria-label="Menu" title="Menu" aria-haspopup="menu"
               aria-expanded="false" aria-controls="header-menu">
@@ -51,47 +61,54 @@
       <div class="menu-toast" id="menu-toast" role="status" hidden></div>
     </header>
 
-    <div class="body">
-      <aside class="sidebar" aria-label="Map view buttons">
-        <div class="sb-head">
-          <div class="sel-label">
-            <span class="sel-name" id="view-label">Map view</span>
-            <span class="sel-current" id="view-current"></span>
-          </div>
-          <button type="button" class="reset-btn" id="view-reset" hidden aria-label="Reset map view" title="Reset">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 11.1A4.4 4.4 0 1 0 4 7.3M2.3 6.6L4 8.4l1.7-1.8M3 13.8h10.5" /></svg>
-          </button>
+    <nav class="views-row card sidebar" id="views-row" aria-label="Map view buttons">
+      <div class="sb-head">
+        <div class="sel-label">
+          <span class="sel-name" id="view-label">Map view</span>
+          <span class="sel-current" id="view-current"></span>
         </div>
-        <div class="pills pills-light" role="radiogroup" aria-labelledby="view-label" id="view-pills"></div>
-        <div class="sb-note" id="sidebar-note"></div>
-      </aside>
+        <button type="button" class="reset-btn" id="view-reset" hidden aria-label="Reset map view" title="Reset">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 11.1A4.4 4.4 0 1 0 4 7.3M2.3 6.6L4 8.4l1.7-1.8M3 13.8h10.5" /></svg>
+        </button>
+      </div>
+      <div class="pills pills-view" role="radiogroup" aria-labelledby="view-label" id="view-pills"></div>
+    </nav>
 
-      <main class="main">
-        <section class="mapcol">
-          <div class="map-panel">
-            <h2 class="map-title" id="map-title"></h2>
-            <p class="offline-banner" id="offline-banner" role="status" hidden></p>
-            <div class="map-wrap" id="map-wrap">
-              <div id="map" class="map" role="region"
-                   aria-label="Map of Missouri counties. Click a county to show it in the panels on the right; the legend under the map lists the classes of the view in words."></div>
-            </div>
-          </div>
-          <div class="legend-panel" id="legend"></div>
-        </section>
+    <p class="offline-banner" id="offline-banner" role="status" hidden></p>
 
-        <section class="rail" aria-label="Details for the selected place">
-          <div class="rail-panel rail-hero" id="hero" aria-live="polite"></div>
-          <div class="rail-panel rail-take" id="take"></div>
-          <div class="rail-panel rail-nums" id="nums"></div>
-          <div class="rail-panel rail-ctitle" id="chart-title"></div>
-          <div class="rail-panel rail-chart" id="chart-box">
-            <canvas id="chart" role="img"></canvas>
-            <div class="chart-empty" id="chart-empty" hidden></div>
-          </div>
-          <div class="rail-panel rail-note" id="chart-note"></div>
-        </section>
-      </main>
-    </div>
+    <section class="story-card card" id="story-card" aria-label="Summary">
+      <div class="rail-panel rail-hero" id="hero" aria-live="polite"></div>
+      <div class="story-actions" id="story-actions"></div>
+      <div class="rail-panel rail-take" id="take"></div>
+      <div class="legend-panel" id="legend"></div>
+      <p class="map-title" id="map-title"></p>
+    </section>
+
+    <aside class="data-card card rail" id="data-card" aria-label="Details for the selected place">
+      <div class="data-head">
+        <button type="button" class="data-close" id="data-close" aria-label="Close the numbers">Close</button>
+      </div>
+      <div class="rail-panel rail-nums" id="nums"></div>
+      <div class="data-extra" id="data-extra"></div>
+      <div class="sb-note" id="sidebar-note"></div>
+    </aside>
+
+    <!-- On a phone the data card waits behind this button (shell.js). -->
+    <button type="button" class="numbers-btn" id="numbers-btn" aria-controls="data-card" aria-expanded="false">Numbers</button>
+
+    <section class="dock card" id="dock" aria-label="Chart">
+      <div class="dock-bar">
+        <div class="dock-modes" id="dock-modes"></div>
+        <div class="rail-panel rail-ctitle" id="chart-title"></div>
+        <div class="rail-panel rail-note" id="chart-note"></div>
+      </div>
+      <div class="dock-chart" id="dock-chart">
+        <div class="rail-chart" id="chart-box">
+          <canvas id="chart" role="img"></canvas>
+          <div class="chart-empty" id="chart-empty" hidden></div>
+        </div>
+      </div>
+    </section>
   </div>
 
   <!-- Shown when a new version of the site has been installed in the background (pwa.js). -->

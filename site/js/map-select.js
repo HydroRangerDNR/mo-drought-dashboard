@@ -112,6 +112,12 @@ function isNarrowMap() {
 // Returns { side: 'left' | 'right' | 'sheet', width (px, or null for the usual width) }.
 const NARROWEST_POPUP = 260;
 
+// The docked pop-up's distance from the map's left or right edge: the cards' margin (--gap in layout.css).
+function popupEdge() {
+  const gap = parseFloat(getComputedStyle(map.getContainer()).getPropertyValue('--gap'));
+  return Number.isFinite(gap) ? gap : 15;
+}
+
 function dockFor(point, wide) {
   if (isNarrowMap()) {
     return { side: 'sheet', width: null };
@@ -119,9 +125,10 @@ function dockFor(point, wide) {
   const mapWidth = map.getContainer().clientWidth;
   const usual = Math.min(wide ? 400 : 272, mapWidth - 80);
   const least = Math.min(NARROWEST_POPUP, usual);
+  const edge = popupEdge();
   const room = {
-    left: point.x - 15 - 20, // docked left starts 15 px from the edge and ends 20 px before the point
-    right: mapWidth - 57 - point.x - 20, // docked right ends at the search buttons
+    left: point.x - edge - 20, // docked left starts at the window's card margin and ends 20 px before the point
+    right: mapWidth - edge - point.x - 20, // docked right ends at the same margin on the right
   };
   const roomier = room.left >= room.right ? 'left' : 'right';
   if (room[roomier] >= usual) {

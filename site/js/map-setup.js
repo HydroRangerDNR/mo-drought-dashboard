@@ -4,8 +4,7 @@
 //   outline of the county under the pointer, the selection fill, streamgages and wells, the county labels (drawn over
 //   the site symbols, as on the Esri map), the enlarged copy of the site under the pointer, the Light Gray Reference
 //   labels, the fade mask outside the selected county and the selection outline.
-// The opening view is meta.bbox, fitted the way the Esri map fits an extent on a tiled basemap: centered on the box,
-// at the closest whole zoom level that shows all of it.
+// The opening view is meta.bbox fitted into the part of the map the floating cards leave open (homeCamera).
 import { Map as MapLibreMap, LngLatBounds } from '../vendor/maplibre-gl/maplibre-gl.mjs';
 import { EMPTY } from './geo.js';
 import { addSiteImages, addLabelImages } from './map-symbols.js';
@@ -180,18 +179,43 @@ function mapStyle(counties, outline) {
   };
 }
 
-// The opening view: meta.bbox in the middle of the map, filling 80% of it. That is how large the Esri dashboard showed
-// Missouri (measured on the Dec 9 screenshots at 1400 x 875: outline north edge y 196, south edge y 657, west edge
-// x 487), and the same rule keeps Missouri whole with a little room around it on any screen size.
-const OPENING_FILL = 0.8;
+// The opening view: meta.bbox (Missouri with a little room around it) fitted into the open area the floating cards
+// leave (#map-open, layout.css), so the cards never cover the state when the page opens. Where that area is too small
+// to use (the phone layout gives it its own place), the whole map is used.
+const SMALLEST_OPEN_AREA = 120; // px, either side
+const OPEN_MARGIN = 6; // px kept clear inside the open area, so the outline never touches a card
+
+function openAreaPadding(map) {
+  const open = document.getElementById('map-open');
+  if (!open) {
+    return 0;
+  }
+  const area = open.getBoundingClientRect();
+  const whole = map.getContainer().getBoundingClientRect();
+  if (area.width < SMALLEST_OPEN_AREA || area.height < SMALLEST_OPEN_AREA) {
+    return 0;
+  }
+  return {
+    top: Math.max(0, area.top - whole.top) + OPEN_MARGIN,
+    left: Math.max(0, area.left - whole.left) + OPEN_MARGIN,
+    right: Math.max(0, whole.right - area.right) + OPEN_MARGIN,
+    bottom: Math.max(0, whole.bottom - area.bottom) + OPEN_MARGIN,
+  };
+}
 
 function homeCamera(map, bbox) {
   const bounds = new LngLatBounds([bbox[0], bbox[1]], [bbox[2], bbox[3]]);
-  const fit = map.cameraForBounds(bounds, { padding: 0 });
+  const fit = map.cameraForBounds(bounds, { padding: openAreaPadding(map) });
   if (!fit) {
     return { center: bounds.getCenter(), zoom: 6 };
   }
-  return { center: fit.center, zoom: fit.zoom + Math.log2(OPENING_FILL) };
+  return { center: fit.center, zoom: fit.zoom };
+}
+
+// Fits the opening view again, for when the cards around the open area changed size before the reader touched the map
+// (on a phone the chart dock grows once its mode buttons are in).
+export function fitHome(map, bbox) {
+  map.jumpTo(homeCamera(map, bbox));
 }
 
 // The page's data the map is built from, kept for a second map (buildMapStyle, createSecondMap).

@@ -1,5 +1,6 @@
-// The sidebar: "Map view" with the current view under it, the map view buttons of the current topic, a reset icon
-// (shown once the view is not the topic's first one) and the note pinned to the bottom.
+// The map view row (layout 1A: one centered row of buttons under the top bar, #views-row): the map view buttons of
+// the current topic, the screen-reader label "Map view" with the current view, and the note at the end of the data
+// card. (The reset icon of the Dashboards layout stays in the page but is not shown.)
 import { state, setState, viewsOf, onStateChange } from './state.js';
 import { setupPills, renderPills } from './pills.js';
 

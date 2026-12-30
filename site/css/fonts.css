@@ -1,5 +1,15 @@
-/* Nunito Sans (SIL Open Font License, see fonts/OFL.txt), self-hosted. It stands in for Avenir Next, the font of
-   ArcGIS Dashboards, which is licensed to Esri. Computers that have Avenir Next installed use it instead.
+/* Figtree (SIL Open Font License, see fonts/OFL-Figtree.txt), self-hosted: the font of the approved mockup (1A v4).
+   One variable file covers weights 400 to 800. */
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("../fonts/figtree-latin-variable.woff2") format("woff2");
+}
+
+/* Nunito Sans (SIL Open Font License, see fonts/OFL.txt), self-hosted, the fallback. It stood in for Avenir Next, the
+   font of ArcGIS Dashboards, which is licensed to Esri.
    Avenir Next draws weight 600 (Demi Bold) much heavier than Nunito Sans 600, so weight 600 uses Nunito's bold file.
    Nunito Sans Bold runs about 4% wider than Avenir Next, so both bold faces are drawn at 96% (size-adjust) to keep the
    line widths measured on the Dec 9 screenshots. */

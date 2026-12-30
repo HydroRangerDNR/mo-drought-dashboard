@@ -1,6 +1,6 @@
-// The text panels: the right rail (headline, takeaway, numbers, the line above the chart and the note under it) and
-// the legend row under the map. Their HTML is written by the data pipeline (places.json, panels.json, legend.json, and
-// the optional rail_lines.json under the takeaway) and is inserted as HTML. A missing piece shows the dashboard's own
+// The text panels: the story card (headline, takeaway, legend), the data card (numbers) and the dock (the line above
+// the chart and the note beside it). Their HTML is written by the data pipeline (places.json, panels.json,
+// legend.json, and the optional rail_lines.json under the takeaway) and is inserted as HTML. A missing piece shows the dashboard's own
 // "no data" sentence (meta.no_data), never a blank.
 import { state, onStateChange } from './state.js';
 import { escapeHtml, isMissing } from './text.js';
@@ -23,6 +23,8 @@ function drawHero(place) {
   if (place && !isMissing(place.hero_html)) {
     box.style.background = place.hero_bg || '#E3EAF2';
     box.style.color = place.hero_fg || '';
+    // The story card shows the class color as a bar beside the headline instead of a filled box (layout.css).
+    box.style.setProperty('--hero-color', place.hero_bg || '#E3EAF2');
     box.innerHTML = place.hero_html;
   } else {
     box.style.background = '#E3EAF2';

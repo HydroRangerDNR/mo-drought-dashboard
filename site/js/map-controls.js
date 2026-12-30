@@ -1,6 +1,7 @@
-// The buttons and bars on the map, placed as in the Esri dashboard: selection tools and the pop-up at the top left,
-// search (and "Use my location") at the top right, zoom in/out at the bottom right, the scale bar at the bottom left
-// (map-setup.js) and the attribution bar along the bottom. The playback control sits at the bottom center.
+// The buttons and bars on the map. The map runs under the floating cards, so these sit at the edges of the open area
+// between them (map.css): the pop-up at the top left (or right), the selection tools, "Use my location" and the
+// feature modules' buttons at the top right, zoom in/out at the bottom right, the scale bar at the bottom left
+// (scale-bar.js) and the attribution along the bottom. Search is in the top bar and the playback in the chart dock.
 import { iconButton } from './icons.js';
 
 function addBox(parent, className) {
@@ -65,9 +66,9 @@ export function setupMapControls(wrap, map, handlers, options) {
   zoomSel.addEventListener('click', handlers.zoomToSelection);
   clearSel.addEventListener('click', handlers.clearSelection);
   selTools.append(zoomSel, clearSel);
-  topLeft.append(selTools);
-
   const topRight = addBox(wrap, 'ui-top-right');
+  // In the tool column, not over the story card the pop-up corner sits on.
+  topRight.append(selTools);
   zoomButtons(wrap, map, options.reducedMotion);
   attributionBar(wrap);
 

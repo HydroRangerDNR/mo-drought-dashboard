@@ -101,3 +101,11 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
 * Dec 23 2026 (v2): the plan scorecard's Crop Moisture Index row reads "Not available: NOAA discontinued the weekly
   Crop Moisture Index; a replacement is in progress", as CPC's drought monitoring page states ("DISCONTINUED -
   replacement product in progress", checked Dec 23, 2026). It fills in by itself if values return.
+* Dec 30 2026: the page uses layout "1A floating cards" (mockup v4, approved by Zack): the map runs edge to edge; a
+  thin white top bar holds the title, "Data refreshed", search and the topic tabs; one centered row of map view
+  buttons; a story card on the left (headline, takeaway, legend), a data card on the right (the view's numbers) and the
+  chart dock at the bottom float over the map. The opening map fits Missouri into the area the cards leave open. On a
+  phone the cards stack over the map, the numbers open from a "Numbers" button, and the map pop-up is still the bottom
+  sheet. The font is Figtree (self-hosted, SIL Open Font License), the mockup's font; Nunito Sans stays as the
+  fallback. Feature modules mount into the slots #story-actions, #data-extra, #dock-modes, #topbar-actions, because
+  the owner asked to "run the changes onto the site".

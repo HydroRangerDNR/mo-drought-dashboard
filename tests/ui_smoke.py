@@ -75,6 +75,9 @@ def new_page(browser, viewport, errors, **context_options):
     context = browser.new_context(ignore_https_errors=True, viewport=viewport, accept_downloads=True,
                                   **context_options)
     page = context.new_page()
+    # A busy test machine can need longer than Playwright's 30 s for a screenshot; UI_TIMEOUT_MS raises the limit.
+    if os.environ.get('UI_TIMEOUT_MS'):
+        page.set_default_timeout(int(os.environ['UI_TIMEOUT_MS']))
     page.on('console', lambda m: errors.append(f'console {m.type}: {m.text}') if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append(f'page error: {e}'))
     # The browser's own "Failed to load resource" line has no address, so keep the address of every failed answer
@@ -90,7 +93,8 @@ def js(page, body):
 
 
 def wait_until(page, body, timeout=30, what='condition'):
-    end = time.time() + timeout
+    # UI_SLOW (a factor, default 1) stretches every wait on a busy test machine.
+    end = time.time() + timeout * float(os.environ.get('UI_SLOW', '1'))
     while time.time() < end:
         if js(page, body):
             return True
@@ -533,8 +537,10 @@ def test_phone(c, browser, base, out, errors):
 # One check (or a few) per finding of the independent checker's review of Dec 22, so each fix stays fixed.
 
 # County labels the Esri dashboard leaves out at the opening extent (Dec 9 screenshots): every other label must show.
+# Layout 1A (Dec 30) fits Missouri into the open area between the cards, a little smaller than the Esri map, where the
+# Warren label also gives way to its neighbors.
 ESRI_HIDDEN_LABELS = {'Cape Girardeau', 'Clinton', 'DeKalb', 'Gasconade', 'Montgomery', 'Pemiscot', 'Randolph',
-                      'Scotland', 'St. Louis', 'Ste. Genevieve', 'Washington'}
+                      'Scotland', 'St. Louis', 'Ste. Genevieve', 'Washington', 'Warren'}
 BROWSER_404 = 'Failed to load resource'  # the browser's own console line for a missing file; the page cannot stop it
 
 PLACED_LABELS = '''return window.droughtMap.queryRenderedFeatures({ layers: ["county-labels"] })
@@ -565,17 +571,21 @@ def test_labels(c, page, base):
             all(abs(a - b) <= 12 for a, b in zip(darkest, (60, 70, 85))), darkest)
 
 
-HERO_WIDTH = '''const d = document.querySelector("#hero .hero-box > div > div:nth-child(2)");
-                const r = document.createRange(); r.selectNodeContents(d); return r.getBoundingClientRect().width;'''
+HERO_TYPE = '''const d = document.querySelector("#hero .hero-box > div > div:nth-child(2)");
+                const s = getComputedStyle(d); return [parseFloat(s.fontSize), parseInt(s.fontWeight, 10), s.fontFamily];'''
+LEGEND_LINES = '''const cells = [...document.querySelectorAll("#legend td")];
+  return [cells.length, new Set(cells.map((e) => Math.round(e.getBoundingClientRect().top))).size];'''
 ROWS_OF = 'return new Set([...document.querySelectorAll("{}")].map((e) => Math.round(e.getBoundingClientRect().top))).size;'
 
 
 def test_type_widths(c, page, base):
     """Fixes 4, 5 and 16: real font weights; widths as measured on the Dec 9 screenshots."""
     open_site(page, base, '#topic=Drought&view=dm')
-    hero = js(page, HERO_WIDTH)
-    c.check('fix 4: headline width close to the reference (242 px for "55% of Missouri in drought")',
-            hero is not None and 225 <= hero <= 250, hero)
+    # Layout 1A (Dec 30): the mockup's big headline (28 px, extra bold, Figtree at this window size) replaces the
+    # Dashboards headline whose width the Dec 9 screenshots set.
+    hero = js(page, HERO_TYPE)
+    c.check('fix 4: the headline has the mockup\'s size and weight (28 px, 750 or bolder, Figtree)',
+            hero[0] == 28 and hero[1] >= 750 and hero[2].startswith('Figtree'), hero)
     with open(os.path.join(SITE, 'css', 'fonts.css'), encoding='utf-8') as f:
         css = f.read()
     # 400 and 500 use their own files; 600 (Avenir's Demi Bold) and 700 both use Nunito's bold file at 96% width.
@@ -587,29 +597,48 @@ def test_type_widths(c, page, base):
         open_site(page, base, f'#topic=Groundwater&view={view}')
         rows = js(page, ROWS_OF.format('#view-pills .pill'))
         c.check(f'fix 5: Groundwater map view buttons fit on one row ({view} selected)', rows == 1, rows)
+    # Layout 1A (Dec 30): the legend is a list in the story card, one class per line, so no class is ever cut off.
     for view in ('c610p', 'c814p'):
         open_site(page, base, f'#topic=Outlook&view={view}')
-        rows = js(page, ROWS_OF.format('#legend td'))
-        c.check(f'fix 16: {view} legend fits on one row, as in the Outlook screenshot', rows == 1, rows)
+        cells, lines = js(page, LEGEND_LINES)
+        c.check(f'fix 16: {view} legend lists one class per line in the story card', cells > 1 and lines == cells,
+                [cells, lines])
 
 
-EDGES = '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
-           const y = (lng, lat) => m.project([lng, lat]).y + r.top;
-           const west = m.unproject([487.5 - r.left, 560 - r.top]);
-           return { north: y(-93.115, 40.584), south: y(-93.115, 36.499), westLng: west.lng };'''
+# Missouri's outline box (west, south, east, north) on screen, and the open area the cards leave (#map-open).
+MISSOURI_BOX = [-95.774, 35.995, -89.099, 40.613]
+OPEN_FIT = '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
+  const nw = m.project([%f, %f]); const se = m.project([%f, %f]);
+  const o = document.getElementById("map-open").getBoundingClientRect();
+  return { mo: [nw.x + r.left, nw.y + r.top, se.x + r.left, se.y + r.top], open: [o.left, o.top, o.right, o.bottom] };''' % (
+    MISSOURI_BOX[0], MISSOURI_BOX[3], MISSOURI_BOX[2], MISSOURI_BOX[1])
+OPENING_SIZES = [{'width': 1400, 'height': 875}, {'width': 1280, 'height': 650}, {'width': 1440, 'height': 900},
+                 {'width': 1920, 'height': 1080}]
 
 
 def test_opening_extent(c, page, base):
-    """Fix 6: the opening map shows Missouri where the Esri dashboard did (1400 x 875, Dec 9 screenshots: along x 620
-    (93.115 W) the outline's north edge at y 196 and south edge at y 657.5, the west edge at x 487.5 on row y 560; scale
-    bar 98 px for 100 km)."""
+    """Fix 6, for layout 1A (Dec 30): the opening map shows all of Missouri in the open area between the story card,
+    the data card, the map view row and the chart dock (so no card covers the state), and fills most of that area; the
+    scale bar reads in kilometers. (The Dashboards layout had Missouri where the Esri dashboard did, Dec 9 screenshots.)"""
+    for size in OPENING_SIZES:
+        page.set_viewport_size(size)
+        open_site(page, base, '#topic=Drought&view=dm')
+        # The same address again only changes the hash; reload so the map opens at this window size.
+        page.reload()
+        wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'reload')
+        wait_map_idle(page)
+        fit = js(page, OPEN_FIT)
+        (w, n, e, s_), (left, top, right, bottom) = fit['mo'], fit['open']
+        inside = w >= left - 1 and n >= top - 1 and e <= right + 1 and s_ <= bottom + 1
+        fills = max((e - w) / (right - left), (s_ - n) / (bottom - top))
+        label = f'{size["width"]}x{size["height"]}'
+        c.check(f'fix 6: {label}: all of Missouri is in the open area between the cards', inside, fit)
+        c.check(f'fix 6: {label}: Missouri fills most of the open area (85% of its width or height)', fills >= 0.85,
+                round(fills, 3))
+    page.set_viewport_size(DESKTOP)
     open_site(page, base, '#topic=Drought&view=dm')
-    edges = js(page, EDGES)
-    c.check('fix 6: Missouri north edge at y 196', abs(edges['north'] - 196) <= 2.5, edges)
-    c.check('fix 6: Missouri south edge (36.5 N) at y 657.5', abs(edges['south'] - 657.5) <= 2.5, edges)
-    c.check('fix 6: Missouri west edge (94.62 W) at x 487.5', abs(edges['westLng'] + 94.618) <= 0.03, edges)
     bar = js(page, 'const b = document.querySelector(".scale-bar"); return [b.textContent, b.getBoundingClientRect().width];')
-    c.check('fix 6: scale bar "100 km", 98 px', bar[0] == '100 km' and abs(bar[1] - 98) <= 2, bar)
+    c.check('fix 6: scale bar in kilometers, 50 to 150 px long', bar[0].endswith(' km') and 50 <= bar[1] <= 150, bar)
 
 
 def test_missing_files(c, browser, base):
@@ -699,8 +728,9 @@ def test_focus(c, page, base):
     page.keyboard.press('Tab')
     page.keyboard.press('Tab')
     ring = js(page, FOCUS_RING)
-    c.check('fix 18: the menu button focus ring is white and inside the navy button',
-            ring[0] == 'menu-btn' and ring[1] == 'solid' and ring[2] == 'rgb(255, 255, 255)' and ring[3] < 0, ring)
+    # Layout 1A (Dec 30): the top bar is white, so the ring is the blue focus color (not white), still drawn inside.
+    c.check('fix 18: the menu button focus ring shows on the white top bar and is drawn inside the button',
+            ring[0] == 'menu-btn' and ring[1] == 'solid' and ring[2] != 'rgb(255, 255, 255)' and ring[3] < 0, ring)
 
 
 def test_stale_tooltip(c, page, base):
@@ -1164,7 +1194,11 @@ def test_popup_docking(c, page, base, out):
     open_site(page, base, '#topic=Streams&view=flow')
     wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
     west = js(page, '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
-      const f = m.querySourceFeatures("gages").filter((x) => m.project(x.geometry.coordinates).x < 150)[0];
+      // Layout 1A (Dec 30): the left of the open area between the cards (the map runs on under the story card).
+      const o = document.getElementById("map-open").getBoundingClientRect();
+      const left = o.left - r.left; const top = o.top - r.top; const bottom = o.bottom - r.top;
+      const f = m.querySourceFeatures("gages").filter((x) => { const p = m.project(x.geometry.coordinates);
+        return p.x > left + 10 && p.x < left + 150 && p.y > top + 10 && p.y < bottom - 10; })[0];
       const p = m.project(f.geometry.coordinates); return { x: p.x + r.left, y: p.y + r.top };''')
     page.mouse.click(west['x'], west['y'])
     wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')

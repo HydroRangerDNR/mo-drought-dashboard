@@ -103,6 +103,13 @@ html:not([data-panels]) .data-card {
   visibility: hidden;
 }
 
+/* The data card also waits for the feature modules (main.js sets data-features): they add to it after the first paint
+   (the "Most severe now" list, the reworded "better or worse" row), which would push its rows and "About this map"
+   down under the reader's eyes. */
+html:not([data-features]) .data-card {
+  visibility: hidden;
+}
+
 /* Words for screen readers only ("Topic: Drought", "Map view: Drought Monitor"). */
 .sel-label {
   position: absolute;

@@ -1,0 +1,76 @@
+/* Drought Monitor look-back (js/playback.js). Loaded after map.css and mobile.css, so these rules win over their
+   older "slider only while playing" rules: the slider and the week are always shown in the Drought Monitor view, and
+   "Back to current" only while a past week is on the map. */
+.playback.lookback.map-ui .playback-range,
+.playback.lookback.map-ui .playback-label {
+  display: block;
+}
+
+.playback.lookback {
+  padding-right: 8px;
+}
+
+.playback.lookback.playing {
+  padding-right: 4px;
+}
+
+.playback.lookback .playback-stop {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--navy);
+  border-radius: 3px;
+  background: var(--navy);
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.playback.lookback .playback-stop:hover {
+  filter: brightness(1.15);
+}
+
+.playback.lookback:not(.playing) .playback-stop {
+  display: none;
+}
+
+/* In the bottom dock's button row (1A v4 layout) the control is part of the row, not a box floating on the map. */
+.playback.lookback.in-dock {
+  position: static;
+  transform: none;
+  max-width: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.playback.lookback[hidden] {
+  display: none;
+}
+
+/* Phones: the slider takes the room left beside the play button, the week and "Back to current". */
+@media (max-width: 1000px) {
+  .playback.lookback:not(.in-dock) {
+    right: 64px;
+  }
+}
+
+/* Wide screens: the week and share read whole; the slider gives way first (the chart is the larger thing to drag).
+   Phones keep mobile.css's two-line label. */
+@media (min-width: 1001px) {
+  .playback.lookback:not(.in-dock) {
+    max-width: calc(100% - 230px);
+  }
+
+  .playback.lookback .playback-range {
+    flex: 1 1 120px;
+    width: auto;
+    min-width: 48px;
+  }
+
+  .playback.lookback .playback-label {
+    flex: 0 0 auto;
+  }
+}

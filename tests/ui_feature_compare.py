@@ -10,6 +10,12 @@ without moving the map and its pop-up covers neither the click nor the date labe
 Compare; Compare and the Drought Monitor playback end each other; a shared link opens Compare at its week.
 Round 4 fixes: the swipe follows a compare= link pasted into the open tab and Back/Forward; compare= is dropped
 whenever the swipe is not open; every picker choice reads whole; the playback button is hidden while comparing.
+Round 5 (1A v4): the button is a labeled "Compare" text button; going from Compare to every other map view (and every
+other topic) turns Compare off and lands on the view picked, never back on the Drought Monitor, and a compare= link
+to another view stays on that view. The 12-month look-back is always there on the Drought Monitor: dragging along the
+chart (or its slider) shows that week on the map with its date and share in drought, without pressing play, and "Back
+to current" returns; the chart has a drag handle only where dragging changes the map (Drought Monitor, streamflow
+drought forecast), and none elsewhere (Soil moisture, 30-day rain, ...).
 Statements: the statewide line names each office with a current statement, each a link that opens weather.gov in a new tab and stays on one line;
 a county gets its office's line; a county of an office with no current statement gets none.
 
@@ -136,6 +142,9 @@ def test_button_follows_view(c, page, base, size):
     load_fresh(page, base, DM)
     wait_until(page, 'return !!document.querySelector(".compare-button");', 20, 'the Compare button')
     c.check(f'{size}: the Compare button shows in the Drought Monitor view', page.locator('.compare-button').is_visible())
+    words = page.locator('.compare-button').inner_text().strip()
+    c.check(f'{size}: round 5: the button is labeled "Compare" in words, not an unlabeled icon',
+            words == 'Compare' and not page.locator('.compare-button svg').count(), words)
     js(page, 'location.hash = "#topic=Drought&view=soil"; return true;')
     wait_until(page, 'return new URLSearchParams(location.hash.slice(1)).get("view") === "soil";', 10, 'soil view')
     c.check(f'{size}: the Compare button is hidden in another view', not page.locator('.compare-button').is_visible())
@@ -469,6 +478,9 @@ def test_other_view_link(c, page, base, size):
     dropped = wait_true(page, NO_COMPARE)
     c.check(f'{size}: round 4 item 4: a compare= link to another view opens no swipe and drops compare=',
             dropped and not compare_open(page), js(page, 'return location.hash;'))
+    time.sleep(1)
+    c.check(f'{size}: round 5: the compare= link to 30-day rain stays on Rain, 30 days (does not force Drought)',
+            page_view(page) == ['Rain', 'p30'], page_view(page))
     set_hash(page, 'topic=Rain&view=r7&compare=2012-08-21')
     dropped = wait_true(page, NO_COMPARE)
     c.check(f'{size}: round 4 item 4: compare= pasted with another view is dropped too',
@@ -476,6 +488,154 @@ def test_other_view_link(c, page, base, size):
     set_hash(page, f'{DM[1:]}&compare=2012-08-21')
     c.check(f'{size}: round 4 item 4: the same link in the Drought Monitor view opens the swipe',
             wait_week(page, '2012-08-21'), shown_week(page))
+
+
+def page_view(page):
+    """[topic, view] from the page address."""
+    return js(page, 'const p = new URLSearchParams(location.hash.slice(1)); return [p.get("topic"), p.get("view")];')
+
+
+def view_buttons(page):
+    return js(page, 'return fetch("data/meta.json").then((r) => r.json()).then((m) => m.view_buttons);')
+
+
+def reopen_compare(page):
+    """Back to the Drought Monitor in the open tab, with the swipe open."""
+    if page_view(page) != ['Drought', 'dm']:
+        set_hash(page, DM[1:])
+    wait_true(page, 'const b = document.querySelector(".compare-button"); return !!b && !b.hidden;', 10)
+    if not compare_open(page):
+        open_compare(page)
+
+
+def landed(page, topic, view):
+    """True once the page shows the view with Compare off, and still does a moment later (no jump back)."""
+    body = (f'const p = new URLSearchParams(location.hash.slice(1)); return p.get("topic") === {json.dumps(topic)} '
+            f'&& p.get("view") === {json.dumps(view)} && !p.has("compare") && '
+            '(!document.querySelector(".compare-map") || document.querySelector(".compare-map").hidden);')
+    if not wait_true(page, body, 15):
+        return False
+    time.sleep(0.8)
+    return js(page, body) and not page.locator('.compare-button').is_visible()
+
+
+def test_every_view(c, page, base, size, every):
+    """Round 5: from Compare, picking any other map view (a view button) or topic (a topic button) turns Compare off
+    and stays on the pick. every: all 20 other views (at the first size); otherwise, to keep the run short, one view of
+    the Drought topic and each other topic's button."""
+    load_fresh(page, base, DM)
+    buttons = view_buttons(page)
+    if not every:
+        firsts = {}
+        for b in buttons:
+            firsts.setdefault(b['topic'], b)
+        buttons = [b for b in buttons if b['key'] == 'soil'] + [b for t, b in firsts.items() if t != 'Drought']
+    failed = []
+    for b in buttons:
+        if b['key'] == 'dm':
+            continue
+        reopen_compare(page)
+        if b['topic'] == 'Drought':
+            page.click(f'#view-pills .pill[data-key="{b["key"]}"]')
+        else:
+            page.click(f'#topic-pills .pill[data-key="{b["topic"]}"]')
+            first = [x for x in buttons if x['topic'] == b['topic']][0]['key']
+            if not landed(page, b['topic'], first):
+                failed.append(f'topic {b["topic"]} -> {page_view(page)}')
+                continue
+            if b['key'] != first:
+                page.click(f'#view-pills .pill[data-key="{b["key"]}"]')
+        if not landed(page, b['topic'], b['key']):
+            failed.append(f'{b["key"]} -> {page_view(page)}')
+    tested = len([b for b in buttons if b['key'] != 'dm'])
+    what = f'each of the {tested} other map views' if every else f'{tested} other views and topics'
+    c.check(f'{size}: round 5: from Compare, picking {what} turns Compare off and stays on the pick',
+            not failed and tested >= (20 if every else 5), failed)
+    reopen_compare(page)
+    set_hash(page, 'topic=Rain&view=r7')
+    c.check(f'{size}: round 5: a link to another view typed while comparing stays on that view',
+            landed(page, 'Rain', 'r7'), page_view(page))
+
+
+# ---------------------------------------------------------------------------------------------- the look-back
+LOOKBACK = """const l = document.querySelector(".playback-label"), r = document.querySelector(".playback-range");
+  const m = window.droughtMap;
+  return { label: l ? l.textContent : null, value: r ? Number(r.value) : null, max: r ? Number(r.max) : null,
+           past: m.getLayoutProperty("playback", "visibility") === "visible",
+           handle: document.getElementById("chart").classList.contains("scrubbable") };"""
+PLAY_RUNNING = 'return document.querySelector(".playback button").getAttribute("aria-label") === "Pause";'
+
+
+def drag_chart(page, start, end, phone):
+    """Drags along the chart from one share of its width to another (a finger on a phone)."""
+    page.locator('#chart').scroll_into_view_if_needed()
+    box = rect(page, '#chart')
+    y = box['top'] + (box['bottom'] - box['top']) * 0.6
+    a = {'x': box['left'] + (box['right'] - box['left']) * start, 'y': y}
+    b = {'x': box['left'] + (box['right'] - box['left']) * end, 'y': y}
+    if phone:
+        touch_drag(page, a, b)
+    else:
+        page.mouse.move(a['x'], a['y'])
+        page.mouse.down()
+        page.mouse.move(b['x'], b['y'], steps=8)
+        page.mouse.up()
+    time.sleep(0.6)
+
+
+def test_lookback(c, page, base, size, out, phone):
+    """Round 5: the 12-month look-back is always there on the Drought Monitor, and the chart is its handle."""
+    load_fresh(page, base, DM)
+    rest = js(page, LOOKBACK)
+    c.check(f'{size}: round 5: the look-back slider and week show without pressing play',
+            page.locator('.playback-range').is_visible() and page.locator('.playback-label').is_visible()
+            and 'of Missouri in drought' in (rest['label'] or '') and rest['value'] == rest['max'], rest)
+    c.check(f'{size}: round 5: the Drought Monitor chart has a drag handle at this week', rest['handle'])
+    c.check(f'{size}: round 5: "Back to current" is hidden while the map is current',
+            not page.locator('.playback-stop').is_visible())
+    drag_chart(page, 0.15, 0.45, phone)
+    moved = js(page, LOOKBACK)
+    c.check(f'{size}: round 5: dragging along the chart shows that week on the map (no play needed)',
+            moved['past'] and 0 < moved['value'] < moved['max'] and not js(page, PLAY_RUNNING), moved)
+    c.check(f'{size}: round 5: the dragged week shows its date and share of Missouri in drought',
+            moved['label'] != rest['label'] and bool(re.search(
+                r'[A-Z][a-z]{2} \d{1,2}, \d{4}: \d+% of Missouri in drought', moved['label'] or '')), moved['label'])
+    c.check(f'{size}: round 5: "Back to current" shows while a past week is on the map',
+            page.locator('.playback-stop').is_visible() and page.locator('.playback-stop').inner_text() == 'Back to current')
+    page.screenshot(path=f'{out}/{size}-7-lookback-dragged.png')
+    page.click('.playback-stop')
+    time.sleep(0.5)
+    back = js(page, LOOKBACK)
+    c.check(f'{size}: round 5: "Back to current" returns to this week\'s map',
+            not back['past'] and back['value'] == back['max'] and back['label'] == rest['label'], back)
+    page.locator('.playback-range').fill('5')
+    time.sleep(0.4)
+    c.check(f'{size}: round 5: the slider also shows a past week without play', js(page, LOOKBACK)['past'])
+    page.click('.playback-stop')
+    open_compare(page)
+    drag_chart(page, 0.2, 0.3, phone)
+    now = js(page, LOOKBACK)
+    c.check(f'{size}: round 5: dragging the chart while comparing turns Compare off and shows that week',
+            not compare_open(page) and now['past'] and param(page) is None, now)
+    page.click('.playback-stop')
+    for topic, view in (('Drought', 'soil'), ('Rain', 'p30'), ('Groundwater', 'wlvl')):
+        set_hash(page, f'topic={topic}&view={view}')
+        wait_true(page, f'return new URLSearchParams(location.hash.slice(1)).get("view") === "{view}";', 10)
+        time.sleep(0.8)
+        c.check(f'{size}: round 5: no drag handle on {topic} / {view} (hovering only reads the chart)',
+                not js(page, LOOKBACK)['handle'] and not page.locator('.playback').is_visible())
+    page.screenshot(path=f'{out}/{size}-8-no-handle-gw.png')
+    set_hash(page, 'topic=Streams&view=dcast')
+    ok = wait_true(page, 'return document.getElementById("chart").classList.contains("scrubbable");', 20)
+    c.check(f'{size}: round 5: the streamflow drought forecast chart has a drag handle', ok)
+    if ok:
+        before = js(page, 'return document.querySelector(".dcast-week-range").value;')
+        drag_chart(page, 0.1, 0.62, phone)
+        after = js(page, 'return [document.querySelector(".dcast-week-range").value, '
+                         'new URLSearchParams(location.hash.slice(1)).get("week")];')
+        c.check(f'{size}: round 5: dragging the forecast chart changes the forecast week on the map and in the link',
+                after[0] != before and after[0] == after[1] and int(after[0]) > 1, [before, after])
+        page.screenshot(path=f'{out}/{size}-9-dcast-dragged.png')
 
 
 def test_compare(c, browser, base, size, viewport, out, errors, index):
@@ -494,7 +654,9 @@ def test_compare(c, browser, base, size, viewport, out, errors, index):
                  lambda: test_playback(c, page, base, size),
                  lambda: test_link(c, page, base, size, out),
                  lambda: test_follow_address(c, page, base, size, index),
-                 lambda: test_other_view_link(c, page, base, size)):
+                 lambda: test_other_view_link(c, page, base, size),
+                 lambda: test_every_view(c, page, base, size, size == SIZES[0][0]),
+                 lambda: test_lookback(c, page, base, size, out, phone)):
         try:
             step()
         except Exception as error:  # a step that crashes counts as a failure; the others still run

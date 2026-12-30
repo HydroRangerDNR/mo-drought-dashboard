@@ -1,4 +1,5 @@
-// Compare (Drought Monitor view only): a map button opens a swipe. Left of a divider the map shows a past week's
+// Compare (Drought Monitor view only): a button labeled "Compare" (words, not an icon, so it is clear what it does)
+// opens a swipe. Left of a divider the map shows a past week's
 // Drought Monitor map, right of it this week's (the page's own Drought Monitor view). The reader drags the divider (mouse
 // or finger, or the arrow keys once it has the keyboard focus) and picks the past week: 1 or 2 years ago, the worst week
 // of each drought year, or the first map of any month since 2000. The weeks come from the daily job
@@ -12,6 +13,9 @@
 // the swipe is open), and Esc (after any open pop-up) ends it. The week shown is the one in the page link
 // (compare=YYYY-MM-DD), which the swipe follows; the link has compare= only while the swipe is open. The date labels
 // sit at the bottom beside the divider, because the county pop-up docks at the top.
+// Picking any other map view or topic while the swipe is open closes it and leaves the page on the view picked; nothing
+// here ever sets the view, so the page never jumps back to the Drought Monitor (a compare= link to another view just
+// loses its compare=).
 import { dayText, parseDay, monthName } from '../text.js';
 
 const VIEW = 'dm';
@@ -21,12 +25,13 @@ const KEY_STEP = 2;                         // percent of the map width per arro
 const KEY_STEP_LARGE = 10;                  // with Shift, and for Page Up and Page Down
 const LABEL_GAP = 8;                        // pixels between a date label and the divider or the map edge
 const HANDLE_HALF = 12;                     // half the divider handle's width (compare.css)
-const ICON = 'M1.5 2.5h13v11h-13zM8 1v14';  // a frame split in two
+const ICON = 'M1.5 2.5h13v11h-13zM8 1v14';  // a frame split in two (replaced by the word "Compare" once made)
 const LABEL = 'Compare with a past Drought Monitor map';
+const BUTTON_TEXT = 'Compare';
 
 let ctx = null;
 let index = null;      // compare/index.json
-let button = null;     // the Compare map button
+let button = null;     // the "Compare" button (in the dock row, or on the map)
 let parts = null;      // the swipe's elements once built: { overlay, divider, bar, picker, leftLabel, rightLabel }
 let pastMap = null;    // the second map, made on first use
 let percent = 50;      // the divider's place, in percent of the map width from the left
@@ -358,6 +363,7 @@ async function openCompare(date) {
   ctx.exclusive.claim(closeCompare);   // ends the playback, if it is running
   open = true;
   ctx.map.getContainer().parentElement.classList.add('comparing');
+  document.body.classList.add('comparing');   // for parts outside the map, such as the look-back in the bottom dock
   showParts(true);
   ctx.setHoverText(hoverText);
   pastMap.resize();
@@ -376,6 +382,7 @@ function closeCompare() {
   open = false;
   ctx.exclusive.release();
   ctx.map.getContainer().parentElement.classList.remove('comparing');
+  document.body.classList.remove('comparing');
   showParts(false);
   ctx.setHoverText(null);
   copyHover(null);
@@ -463,16 +470,41 @@ export async function setup(theCtx) {
   });
 }
 
-// The Compare button joins the map's top-right tools. A page link with compare=YYYY-MM-DD in the Drought Monitor view
-// opens the swipe at that week once the button is there; in another view the parameter is dropped.
+// The Compare button: a word, not an icon. In the 1A v4 layout it sits in the bottom dock's button row (#dock-modes)
+// beside the look-back; without that row it joins the map's top-right tools. The dock row may be drawn again by the
+// page, so the button is put back whenever it goes missing from it.
+function makeButton(theCtx) {
+  const row = document.getElementById('dock-modes');
+  let made = null;
+  if (row) {
+    made = document.createElement('button');
+    made.type = 'button';
+    made.addEventListener('click', toggle);
+    row.append(made);
+    new MutationObserver(() => {
+      if (!made.isConnected) {
+        row.append(made);
+      }
+    }).observe(row, { childList: true });
+  } else {
+    made = theCtx.addMapControl({ icon: ICON, label: LABEL, onClick: toggle });
+  }
+  if (made) {
+    made.classList.add('compare-button');
+    made.textContent = BUTTON_TEXT;
+    made.title = LABEL;
+    made.removeAttribute('aria-label');   // the word on the button is its name
+  }
+  return made;
+}
+
+// A page link with compare=YYYY-MM-DD in the Drought Monitor view opens the swipe at that week once the button is
+// there; in another view the parameter is dropped.
 export function mapControls(theCtx) {
   if (!index) {
     return [];
   }
-  button = theCtx.addMapControl({ icon: ICON, label: LABEL, onClick: toggle });
-  if (button) {
-    button.classList.add('compare-button');
-  }
+  button = makeButton(theCtx);
   setButton();
   const linked = ctx.state.param(PARAM);
   if (linked && ctx.state.view === VIEW) {

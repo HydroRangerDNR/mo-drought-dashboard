@@ -172,3 +172,46 @@
     bottom: max(98px, calc(var(--sheet-height, 0px) + 10px));
   }
 }
+
+/* The Compare button says "Compare" in words. On the map (without the bottom dock) it is a wide map button. */
+.compare-button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.map-btn.compare-button {
+  width: auto;
+  padding: 0 12px;
+  color: var(--ink);
+}
+
+/* In the bottom dock's button row (1A v4 layout). */
+#dock-modes .compare-button {
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+#dock-modes .compare-button:hover {
+  background: #E3E7EB;
+}
+
+#dock-modes .compare-button[aria-pressed="true"] {
+  background: var(--navy);
+  color: #FFFFFF;
+}
+
+.compare-button[hidden] {
+  display: none;
+}
+
+/* While comparing, the look-back's play control is hidden wherever it sits (the two take over the map one at a time). */
+body.comparing .playback {
+  display: none;
+}

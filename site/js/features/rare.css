@@ -8,9 +8,10 @@
 }
 
 .rare-extra h3 {
-  font-size: 15.5px;
-  font-weight: 700;
-  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.25;
+  margin: 0 0 8px;
 }
 
 /* Each section after the first starts with a thin rule, as the card's other sections do. */
@@ -24,14 +25,6 @@
 
 .rare-extra p {
   margin: 0 0 8px;
-}
-
-.rare-headline {
-  font-weight: 700;
-}
-
-.rare-headline span {
-  font-weight: 500;
 }
 
 .rare-context {
@@ -114,7 +107,6 @@
   bottom: -3px;
   min-width: 4px;
   box-sizing: border-box;
-  margin-left: -1px;
   border: 2px solid var(--ink, #1F2F45);
   border-radius: 3px;
   pointer-events: none;

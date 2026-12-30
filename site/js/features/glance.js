@@ -311,15 +311,85 @@ function countyName(fips) {
 
 function buildBlock(ctx, fips) {
   const name = countyName(fips);
+  const lines = glanceLines(ctx, fips);
   const section = element('section', 'glance');
   section.id = 'county-glance';
   section.dataset.fips = fips;
   section.setAttribute('aria-label', `${name} at a glance`);
-  section.append(element('h3', 'glance-title', `${name} at a glance`));
   const list = element('div', 'glance-lines');
-  glanceLines(ctx, fips).forEach((line) => list.append(lineButton(ctx, line)));
-  section.append(list);
+  list.id = 'county-glance-lines';
+  lines.forEach((line) => list.append(lineButton(ctx, line)));
+  const toggle = element('button', 'glance-toggle');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-controls', list.id);
+  toggle.addEventListener('click', () => {
+    openChoice = toggle.getAttribute('aria-expanded') !== 'true';
+    applyCompact();
+  });
+  const head = element('div', 'glance-head');
+  head.append(element('h3', 'glance-title', `${name} at a glance`), toggle);
+  const summary = summaryLine(lines);
+  summary.hidden = true;   // open until applyCompact says otherwise
+  section.append(head, summary, list);
   return section;
+}
+
+// The one line shown while the block is folded: the six chips side by side and the Drought Monitor words, so the
+// county's whole picture is still there at a glance.
+function summaryLine(lines) {
+  const summary = element('div', 'glance-summary');
+  const chips = element('span', 'glance-summary-chips');
+  lines.forEach((line) => chips.append(chipFor(line.chip, line.nearest)));
+  summary.append(chips, element('span', 'glance-summary-text', `${lines[0].label}: ${lines[0].value}`));
+  return summary;
+}
+
+// ---------------------------------------------------------------------------------------------- folding
+// While the right card shows a block of the view on screen (How rare is this, the Better or worse lists), County at
+// a glance folds to its one-line summary so that block keeps the room; the reader can open it again, and that choice
+// holds until the view changes.
+let openChoice = null;     // true or false once the reader used the toggle in this view, else null
+let folding = null;        // the MutationObserver on #data-extra
+let foldView = null;       // the view the choice was made in
+
+function viewBlockShown(extra) {
+  return [...extra.children].some((child) => child !== block && !child.hidden && child.childElementCount > 0);
+}
+
+function applyCompact() {
+  if (!block) {
+    return;
+  }
+  const extra = document.getElementById('data-extra');
+  const compact = openChoice === null ? !!extra && block.parentNode === extra && viewBlockShown(extra) : !openChoice;
+  const toggle = block.querySelector('.glance-toggle');
+  const list = block.querySelector('.glance-lines');
+  const summary = block.querySelector('.glance-summary');
+  // Only real changes are written, so the observer below is not woken by this function itself.
+  if (list.hidden !== compact) {
+    list.hidden = compact;
+  }
+  if (summary.hidden !== !compact) {
+    summary.hidden = !compact;
+  }
+  const expanded = String(!compact);
+  if (toggle.getAttribute('aria-expanded') !== expanded) {
+    toggle.setAttribute('aria-expanded', expanded);
+    toggle.textContent = compact ? 'Show all' : 'Show less';
+  }
+}
+
+function watchSlot(ctx) {
+  const extra = document.getElementById('data-extra');
+  if (ctx.state.view !== foldView) {
+    foldView = ctx.state.view;
+    openChoice = null;
+  }
+  if (extra && !folding && 'MutationObserver' in window) {
+    folding = new MutationObserver(applyCompact);
+    folding.observe(extra, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  }
+  applyCompact();
 }
 
 // The right card's slot when the page has it; until then, a fixed box of the module's own (so the feature can be
@@ -365,6 +435,7 @@ function render(ctx) {
   if (fallback) {
     fallback.hidden = false;
   }
+  watchSlot(ctx);
 }
 
 // The right card may redraw its own contents on the same change (and empty its slot), so the block is put back once

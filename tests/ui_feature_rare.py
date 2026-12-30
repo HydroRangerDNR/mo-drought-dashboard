@@ -226,10 +226,12 @@ def test_desktop(c, page, base, out, data):
             state['type'])
     years = [int(t['label']) for t in state['ticks'] if re.fullmatch(r'\d{4}', str(t['label']))]
     gaps = [b['px'] - a['px'] for a, b in zip(state['ticks'], state['ticks'][1:])]
-    c.check('desktop: date axis labeled by decades (every 10 or 20 years)',
+    # The wide dock of the floating-card layout has room for a label every 5 years; a narrower chart every 10 or 20.
+    step = years[1] - years[0] if len(years) > 1 else 0
+    c.check('desktop: date axis labeled every 5, 10 or 20 years, on round years',
             len(years) >= 4 and len(years) == len(state['ticks'])
-            and len({b - a for a, b in zip(years, years[1:])}) == 1 and (years[1] - years[0]) in (10, 20)
-            and all(y % 10 == 0 for y in years), [t['label'] for t in state['ticks']])
+            and len({b - a for a, b in zip(years, years[1:])}) == 1 and step in (5, 10, 20)
+            and all(y % step == 0 for y in years), [t['label'] for t in state['ticks']])
     c.check('desktop: axis labels at least 40 px apart', gaps and min(gaps) >= 40, gaps)
 
     # Shaded spells and their labels, as drawn.
@@ -479,7 +481,7 @@ def expected_block(chart, fips):
     word = STEP_WORDS[step_of(now)].lower()
     return {
         'full': full, 'short': short, 'total': n, 'now_year': now_year, 'now': now, 'first': first,
-        'headline': f'{short} {now_year}: {rank_text(now)} {full} since {first} (Palmer index {signed(now)}, {word})',
+        'title': f'Every {full} since {first}',
         'context': context, 'alike': alike, 'last_before': last_before,
         'read': f'{short} {now_year}: Palmer index {signed(now)}, {word}, {rank_text(now)} of {n}',
         'steps': steps, 'past': past, 'bar_classes': [class_of(v) for v in values], 'now_class': class_of(now),
@@ -495,7 +497,9 @@ BLOCK_STATE = '''
   return {
     fips: b.dataset.fips,
     parent: b.parentElement.id,
-    headline: b.querySelector(".rare-headline").textContent.trim(),
+    title: b.querySelector("h3").textContent.trim(),
+    headings: [...document.querySelectorAll("#data-card h3, #data-card h4, #data-card #nums > div > div:first-child")]
+      .map((e) => e.textContent.trim()),
     context: b.querySelector(".rare-context").textContent.trim(),
     read: b.querySelector(".rare-read").textContent.trim(),
     bars: [...b.querySelectorAll(".rare-bar")].map((r) => ({ year: Number(r.dataset.year), fill: r.getAttribute("fill"),
@@ -510,6 +514,11 @@ BLOCK_STATE = '''
     wide: b.scrollWidth - b.clientWidth,
     inView: box.width > 0 && box.height > 0,
   };'''
+
+# The tops of the right card's parts, in page pixels (null when absent): the order the reader sees them in.
+ORDER = '''
+  const top = (sel) => { const e = document.querySelector(sel); return e && e.offsetHeight ? e.getBoundingClientRect().top : null; };
+  return { nums: top("#nums"), rare: top("#rare-extra"), glance: top("#county-glance") };'''
 
 # The right card's slot as the shell will make it, there before the page starts, to check the block mounts in it.
 SLOT_SCRIPT = '''
@@ -535,7 +544,9 @@ def wait_block(page, fips, timeout=60):
 def check_block(c, name, state, exp, classes, chart):
     """The block's words and numbers against the Python count."""
     fips = state['fips']
-    c.check(f'{name}: headline ({fips})', state['headline'] == exp['headline'], (state['headline'], exp['headline']))
+    c.check(f'{name}: titled "{exp["title"]}" ({fips})', state['title'] == exp['title'], (state['title'], exp['title']))
+    c.check(f'{name}: no heading in the right card is repeated ({fips})',
+            len(state['headings']) == len(set(state['headings'])), state['headings'])
     c.check(f'{name}: context line counted from the file ({fips})', state['context'] == exp['context'],
             (state['context'], exp['context']))
     c.check(f'{name}: the readout reads the latest year ({fips})', state['read'] == exp['read'],
@@ -578,7 +589,7 @@ def test_context_numbers(c, data):
             not mismatched and len(view['fips']) >= 100, mismatched[:10])
     for fips in pick_cases(data):
         exp = expected_block(chart, fips)
-        print(f'      {fips}: {exp["headline"]} | {exp["context"]} | steps {exp["steps"]} | past {exp["past"]}')
+        print(f'      {fips}: {exp["read"]} | {exp["context"]} | steps {exp["steps"]} | past {exp["past"]}')
 
 
 def test_context_block(c, browser, base, out, errors, name, viewport, data):
@@ -594,11 +605,24 @@ def test_context_block(c, browser, base, out, errors, name, viewport, data):
         state = wait_block(page, fips)
         if not c.check(f'{name}: the block is drawn for {fips}', state and state['fips'] == fips, state):
             continue
-        c.check(f'{name}: without the right card the block floats in a card of its own ({fips})',
-                state['parent'] == 'rare-float' and state['inView'])
+        # On a phone the right card waits behind the Numbers button.
+        if phone and js(page, '''const b = document.getElementById("numbers-btn");
+                                  const card = document.getElementById("data-card");
+                                  return !!b && b.offsetParent !== null && !(card && card.classList.contains("is-open"));'''):
+            page.click('#numbers-btn')
+            time.sleep(0.5)
+            state = js(page, BLOCK_STATE)
+        c.check(f'{name}: the block is in the right card (or its own floating card before the page has one) ({fips})',
+                state['parent'] in ('data-extra', 'rare-float') and state['inView'], state['parent'])
+        if state['parent'] == 'data-extra':
+            order = js(page, ORDER)
+            c.check(f'{name}: right card order: the page\'s numbers, this block, then County at a glance ({fips})',
+                    order['nums'] is not None and order['nums'] < order['rare']
+                    and (order['glance'] is None or order['rare'] < order['glance'])
+                    and (fips == STATEWIDE) == (order['glance'] is None), order)
         exp = expected_block(data['chart'], fips)
         check_block(c, name, state, exp, classes, data['chart'])
-        page.locator('#rare-float').screenshot(path=f'{out}/rare-block-{name}-{fips}.png')
+        page.locator('#rare-extra').screenshot(path=f'{out}/rare-block-{name}-{fips}.png')
         # The "last before this" year: a click rings it on the bars and the readout reads it.
         if exp['last_before']:
             page.locator(f'#rare-extra .rare-context .rare-yearlink[data-year="{exp["last_before"]}"]').click()

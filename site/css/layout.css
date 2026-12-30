@@ -615,19 +615,85 @@ body:has(.rail-tall) .map-open {
   padding-bottom: 3px !important;
 }
 
-/* Feature blocks appended at the end of the data card (e.g. "County at a glance"). */
-.data-extra:empty {
+/* Feature blocks appended at the end of the data card. Modules add them in whatever order their data arrives, so the
+   order on screen is fixed here: the blocks of the view on screen first, right under the page's numbers (How rare is
+   this, the Better or worse lists), then any other block, and County at a glance always last. Each block starts with
+   a thin rule and a 15 px heading, like the card's own sections. */
+.data-extra:empty,
+.data-extra > :empty,
+.data-extra:not(:has(> :not([hidden], :empty))) {
   display: none;
 }
 
 .data-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   margin-top: 14px;
 }
 
-.sb-note {
+.data-extra > * {
+  order: 5;
+  min-width: 0;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+
+.data-extra > .rare-extra,
+.data-extra > .change-lists,
+.data-extra > .severe-list {
+  order: 1;
+}
+
+.data-extra > .glance {
+  order: 9;
+}
+
+.data-extra h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+/* The Better or worse block has two short lists, each under a smaller heading of its own. */
+.data-extra .change-list-title {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+.data-extra .change-list-title:first-child {
+  margin-top: 0;
+}
+
+/* "About this map": the pipeline's short help notes (meta.sidebar_note_html, word for word), folded into one line at
+   the foot of the card so the numbers keep the room; a click opens them. */
+.sb-about {
   margin-top: 14px;
   padding-top: 10px;
   border-top: 1px solid var(--edge);
+}
+
+.sb-about > summary {
+  width: fit-content;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.sb-about > summary:hover {
+  color: var(--ink);
+}
+
+.sb-about[open] > summary {
+  margin-bottom: 6px;
+}
+
+.sb-about:has(.sb-note:empty) {
+  display: none;
 }
 
 .sb-note p {

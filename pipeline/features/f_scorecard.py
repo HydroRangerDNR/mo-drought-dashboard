@@ -13,7 +13,7 @@
 #   of values the lower of the two middle phases is used. The plan asks for the five primary indices to be used "in
 #   concert with each other using a convergence of evidence approach".
 # - The precipitation index row is the 3-month SPI (the plan: "a 3- or 6-month SPI provides a seasonal estimate"); the
-#   1- and 6-month values are shown under it and are not counted.
+#   1- and 6-month values are shown under "Also watched, not counted".
 # - Streamflow percentiles are rounded to whole numbers before the table is read, because its bands are whole numbers
 #   (6 to 9, 2 to 5).
 # - NOAA's Climate Prediction Center discontinued its weekly Crop Moisture Index tables (replacement in progress, Dec

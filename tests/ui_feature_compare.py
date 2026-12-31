@@ -267,16 +267,23 @@ def test_divider(c, page, size, phone):
 
 
 def test_keyboard_reach(c, page, size):
-    """The picker, Close and the divider are reached with Tab from the Compare button."""
+    """The divider, the picker and Close are reached with Tab, in that order. Since round 2 the page's Tab order
+    follows the screen (top bar, view buttons, story card, map, data card, dock), so the Compare parts, which sit on
+    the map, come before the Compare button in the dock: from the button, Tab wraps past the top bar first. The test
+    goes once round the whole page from the button (until the focus is back on it) instead of a fixed 12 presses."""
     page.focus('.compare-button')
-    reached = set()
-    for _ in range(12):
+    order = []
+    for _ in range(80):
         page.keyboard.press('Tab')
+        if js(page, 'return document.activeElement.classList.contains("compare-button");'):
+            break
         cls = js(page, 'return document.activeElement.className || "";')
-        for name in ('compare-picker', 'compare-close', 'compare-divider'):
-            if name in cls:
-                reached.add(name)
-    c.check(f'{size}: Tab reaches the divider, the picker and Close', len(reached) == 3, sorted(reached))
+        for name in ('compare-divider', 'compare-picker', 'compare-close'):
+            if name in cls and name not in order:
+                order.append(name)
+    c.check(f'{size}: Tab reaches the divider, the picker and Close', len(order) == 3, order)
+    c.check(f'{size}: Tab meets them in screen order (divider, picker, Close)',
+            order == ['compare-divider', 'compare-picker', 'compare-close'], order)
 
 
 def test_hover(c, page, size):

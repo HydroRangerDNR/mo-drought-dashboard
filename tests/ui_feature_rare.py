@@ -211,9 +211,9 @@ def test_desktop(c, page, base, out, data):
     drawn = js(page, NAMES_DRAWN)
     shown = sorted(drawn['names'], key=lambda n: n['left'])
     ranked = [m['label'] for m in sorted((m for m in chart['marks'] if m.get('priority')), key=lambda m: m['priority'])]
+    named = [years for n in shown for years in n['text'].split(', ')]      # "1934, 1936": two droughts in one label
     c.check('desktop: drought names come from the file and at least 5 fit, the worst one among them',
-            len(shown) >= 5 and all(n['text'] in ranked for n in shown) and ranked[0] in {n['text'] for n in shown},
-            [n['text'] for n in shown])
+            len(named) >= 5 and set(named) <= set(ranked) and ranked[0] in named, named)
     c.check('desktop: drought names stay in the plot and do not overlap',
             all(b['left'] >= a['right'] for a, b in zip(shown, shown[1:]))
             and shown and shown[0]['left'] >= drawn['plot'][0] and shown[-1]['right'] <= drawn['plot'][1] + 1,
@@ -226,7 +226,7 @@ def test_desktop(c, page, base, out, data):
     value = chart['places'][STATEWIDE]['Palmer index'][index]
     words = tooltip_words(page, index, value)
     c.check('desktop: tooltip reads "Nov 1953", "Palmer index -6.29, drier than normal" and the drought',
-            words == ['Nov 1953', f'Palmer index {value:.2f}, drier than normal', 'Drought of 1953-1957']
+            words == ['Nov 1953', f'Palmer index {value:.2f}, drier than normal', 'Drought of 1953-1957 (3+ months at -3 or lower)']
             and abs(value + 6.29) < 1e-9, words)
     point = js(page, TOOLTIP_AT.format(index=index))
     page.mouse.move(point['x'], point['y'])
@@ -283,7 +283,7 @@ def test_desktop(c, page, base, out, data):
     nums = text_of(page, '#nums')
     c.check('desktop: the rail shows the county\'s numbers',
             'How rare is this in Howell County' in nums and 'Palmer index, ' in nums
-            and 'Spells this dry since 1895' in nums, nums)
+            and 'Dry spells this deep, any month' in nums, nums)
     c.check('desktop: the chart line names the county', text_of(page, '#chart-title').startswith('Howell County'))
     page.mouse.move(5, 5)
     page.screenshot(path=f'{out}/rare-03-desktop-howell.png')

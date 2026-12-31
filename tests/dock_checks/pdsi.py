@@ -40,15 +40,33 @@ def expected_title(who, values, month):
     if n == 0 or max(abs(v) for v in run) < 1:       # never as far as -1 or +1: near normal
         near = next((i for i, v in enumerate(reversed(values)) if abs(v) >= 1), len(values))
         return f'{who} has been near normal for {near} months in a row' if near > 1 else f'{who} came back to near normal in {month}'
-    way = 'drier' if values[-1] < 0 else 'wetter'
+    way = 'dry' if values[-1] < 0 else 'wet'
     if n > 1:
-        return f"{who}: {way} than normal {n} months in a row, {'but ' if now == 'near normal' else ''}{now} in {month}"
+        return f"{who}: {n} months on the {way} side of normal, {'but ' if now == 'near normal' else ''}{now} in {month}"
     before = run_before(values, len(values) - 2)
     title = f'{who} turned {now} in {month}'
     if before and max(abs(v) for v in values[-1 - before:-1]) >= 1:
-        way = 'drier' if values[-2] < 0 else 'wetter'
-        title += f" after {before} month{'' if before == 1 else 's'} {way} than normal"
+        way = 'dry' if values[-2] < 0 else 'wet'
+        title += f" after {before} month{'' if before == 1 else 's'} on the {way} side of normal"
     return title
+
+
+# What build() says of Howell County when the history has a month without a value, and the words of a column's tooltip.
+GAP = '''async ([fips, side, open]) => {
+  const { build } = await import('./js/dock/pdsi.js');
+  const data = await (await fetch('data/dock/pdsi.json')).json();
+  const own = data.places[fips]; const n = own.values.length;
+  own.values[n - 5] = null;
+  own.spells = own.spells.filter(([, b]) => b < n - 5).concat([[n - 4, n - 1, 1]]);
+  own.now = { side, open, months: 4, since: data.first, words: 'extremely dry' };
+  const meta = await (await fetch('data/meta.json')).json();
+  const spec = build({ fips, name: 'Howell County', meta }, [data]);
+  const last = spec.table.rows.length - 1;
+  return [spec.title, ...spec.config.options.plugins.tooltip.callbacks.label({ raw: { i: last } })]; }'''
+TIP = '''async ([fips, back]) => { await window.lab.draw('pdsi', fips); const c = window.chartNow;
+  const { data, hoverBackgroundColor, backgroundColor } = c.data.datasets[0];
+  return { lines: c.options.plugins.tooltip.callbacks.label({ raw: data[data.length - 1 - back] }),
+           same: hoverBackgroundColor.join() === backgroundColor.join() }; }'''
 
 
 def check(c, lab, base):
@@ -57,7 +75,7 @@ def check(c, lab, base):
     values = {f: p['Palmer index'] for f, p in record['places'].items() if f != STATEWIDE}
     names = {f['properties']['fips']: f['properties']['county_name'] for f in fetch(base, 'counties.geojson')['features']}
     names[STATEWIDE] = 'Missouri'
-    values[STATEWIDE] = [sum(column) / len(column) for column in zip(*values.values())]
+    values[STATEWIDE] = [round(sum(column) / len(column), 2) for column in zip(*values.values())]
     month = MONTHS[int(months[-1][5:7]) - 1]
     wrong_rows, wrong_titles = [], []
     for fips, own in values.items():
@@ -80,5 +98,14 @@ def check(c, lab, base):
         last = lab.build('pdsi', fips)['table']['rows'][-1][1]
         c.check(f'pdsi: the last column is the number in the right card ({fips})',
                 row and abs(float(row.group(1)) - last) < 0.0051, (row and row.group(1), last))
+    tip = lab.page.evaluate(TIP, ['29091', 2])
+    n = run_before(values['29091'], len(months) - 3)
+    c.check('pdsi: a column\'s tooltip gives its value, class and month of the spell, and pointing keeps its class color',
+            tip['lines'] == [f"{values['29091'][-3]:+.2f}, {words(values['29091'][-3])}", f'Month {n} in a row on the dry side']
+            and tip['same'], (tip, n))
+    said = lab.page.evaluate(GAP, ['29091', 'dry', True])
+    c.check('pdsi: after a month without a value the spell is "at least" so long, and no column claims its place in it',
+            said[0] == f'Howell County: at least 4 months on the dry side of normal, extremely dry in {month}'
+            and said[2] == 'On the dry side of normal', said)
     empty = lab.page.evaluate("async () => (await import('./js/dock/pdsi.js')).build({ fips: '29027', name: 'Callaway County' }, [null])")
     c.check('pdsi: without its file the chart says so in a sentence', bool(empty.get('empty')) and not empty.get('config'), empty)

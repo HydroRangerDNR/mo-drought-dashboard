@@ -157,8 +157,8 @@ MISSOURI_RIVER_COUNTIES = {
     "29003", "29005", "29019", "29021", "29027", "29033", "29041", "29047", "29051", "29053", "29071", "29073", "29087",
     "29089", "29095", "29107", "29135", "29139", "29151", "29165", "29177", "29183", "29189", "29195", "29219"}
 
-RES_CLASSES = [("#6B3D08", "More than 5 ft below normal"), ("#CFA15F", "2-5 ft below normal"),
-               ("#D9D9D9", "Within 2 ft of normal"), ("#2F73B3", "More than 2 ft above normal"),
+RES_CLASSES = [("#6B3D08", "Over 5 ft below normal"), ("#CFA15F", "2-5 ft below normal"),
+               ("#D9D9D9", "Within 2 ft of normal"), ("#2F73B3", "Over 2 ft above normal"),
                ("#EFEDE8", "Not compared"), ("#FFFFFF", NA)]
 CLASS_NOT_COMPARED, CLASS_NA = 4, 5
 NOT_COMPARED_LINE = "Ameren Missouri lowers this lake on a seasonal schedule, so it is not compared with a normal pool."
@@ -774,8 +774,7 @@ def change_cell(change):
     return f"{change:+.1f} ft"
 
 
-NORMAL_POOL_NOTE = "Normal pool: the level the lake is normally held at for the date."
-PERCENT_FULL_NOTE = "Percent full: the water above the lake's lowest operating level. 100% is normal pool."
+LAKE_NOTE = "Normal pool: the level normally held on this date. Percent full: water stored above the lowest operating level."
 
 
 def lake_table_html(numbers):
@@ -835,14 +834,15 @@ def reservoir_numbers(place):
             parts += [group_html(head), wrapping_rows_html(lake_rows(n))]
     if place is None or place["fips"] in MISSOURI_RIVER_COUNTIES:
         parts += [group_html("Missouri River reservoirs upstream (six dams)"), wrapping_rows_html(system_rows())]
-    parts.append(small_html(f"{NORMAL_POOL_NOTE} {PERCENT_FULL_NOTE}" if any(n["compared"] for n in lakes) else NOT_COMPARED_LINE))
+    parts.append(small_html(LAKE_NOTE if any(n["compared"] for n in lakes) else NOT_COMPARED_LINE))
     return panel_html(*parts)
 
 
 def diamond_swatch(color):
     """The map's lake symbol in the legend: a diamond with the navy outline the map draws (map-symbols.js). The hooks'
-    diamond swatch is a plain colored character, which vanishes for the white and light gray classes."""
-    return (f'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="vertical-align:middle">'
+    diamond swatch is a plain colored character, which vanishes for the white and light gray classes. "flex:none" keeps
+    its size beside a label of two lines."""
+    return (f'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="flex:none;vertical-align:middle">'
             f'<path d="M7 1.2L12.8 7L7 12.8L1.2 7Z" fill="{color}" stroke="{NAVY}" stroke-width="1"/></svg>')
 
 

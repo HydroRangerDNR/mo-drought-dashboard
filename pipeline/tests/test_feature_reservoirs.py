@@ -14,8 +14,8 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 VIEW = "res"
-CLASSES = {"#6B3D08": "More than 5 ft below normal", "#CFA15F": "2-5 ft below normal",
-           "#D9D9D9": "Within 2 ft of normal", "#2F73B3": "More than 2 ft above normal",
+CLASSES = {"#6B3D08": "Over 5 ft below normal", "#CFA15F": "2-5 ft below normal",
+           "#D9D9D9": "Within 2 ft of normal", "#2F73B3": "Over 2 ft above normal",
            "#EFEDE8": "Not compared", "#FFFFFF": "Not available"}
 LAKES = {"truman", "stockton", "pomme_de_terre", "smithville", "long_branch", "rathbun", "lake_of_the_ozarks",
          "table_rock", "bull_shoals", "norfork", "clearwater", "wappapello", "mark_twain"}
@@ -76,8 +76,8 @@ class ReservoirFiles(unittest.TestCase):
                 self.assertTrue(hover.endswith("Not available"), hover)
                 continue
             feet = 0.0 if hover.endswith("At normal pool") else float(m.group(1)) * (-1 if m.group(2) == "below" else 1)
-            expected = ("More than 5 ft below normal" if feet < -5 else "2-5 ft below normal" if feet < -2
-                        else "Within 2 ft of normal" if feet <= 2 else "More than 2 ft above normal")
+            expected = ("Over 5 ft below normal" if feet < -5 else "2-5 ft below normal" if feet < -2
+                        else "Within 2 ft of normal" if feet <= 2 else "Over 2 ft above normal")
             self.assertEqual(label, expected, hover)
 
     def test_lake_files(self):

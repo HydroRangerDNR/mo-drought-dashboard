@@ -143,8 +143,9 @@ class PlanFiles(unittest.TestCase):
 
     def test_legend(self):
         html = load("legend.json")["plan"]
-        self.assertIn("2023 drought plan phases", html)
-        self.assertIn(html_text("This dashboard's reading, not a declaration"), html)
+        self.assertIn("Drought plan phases", html)
+        self.assertIn(html_text("Dashboard's reading, not a declaration"), html)
+        self.assertEqual(html.count('<td class="plan-phase-0" '), 1)
         for label in ["Phase 0 Advisory (no drought)"] + PHASES[1:]:
             self.assertIn(f"{label}</span>", html)
 

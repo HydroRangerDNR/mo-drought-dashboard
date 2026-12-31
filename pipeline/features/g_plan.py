@@ -146,7 +146,7 @@ def plan_county_take(place):
     if len(phases) == 1:
         text = "Only one of the plan's five primary indices has a value here."
     elif low == high:
-        text = f"All {len(phases)} indices with a value point to the same phase."
+        text = f"{'Both' if len(phases) == 2 else f'All {len(phases)}'} indices with a value point to the same phase."
     elif high - mine == mine - low:         # as far above the middle as below it
         text = (f"{plan_who(fips, high, 'points', 'point')} highest (Phase {high}); "
                 f"{plan_who(fips, low, 'points', 'point')} lowest (Phase {low}).")

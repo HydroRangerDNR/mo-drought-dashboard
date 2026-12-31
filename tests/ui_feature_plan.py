@@ -170,8 +170,8 @@ def check_map_and_legend(c, page, size, plan):
     head = [lines[0].strip(), lines[1].strip()] if size != 'phone' and len(lines) > 1 \
         else [part.strip() for part in lines[0].split('·', 1)]
     c.check(f'{size}: legend names the plan and the five phases',
-            len(head) == 2 and head[0] == '2023 drought plan phases'
-            and head[1].lstrip('· ') == "This dashboard's reading, not a declaration"
+            len(head) == 2 and head[0] == 'Drought plan phases'
+            and head[1].lstrip('· ') == "Dashboard's reading, not a declaration"
             and all(f'Phase {i} {n}' in lines for i, n in enumerate(LEGEND_NAMES)), lines[:8])
     # The legend's title row: [its text width, its width, the title's height, how far the note reaches past it].
     row = js(page, '''const d = document.querySelector("#legend > div");

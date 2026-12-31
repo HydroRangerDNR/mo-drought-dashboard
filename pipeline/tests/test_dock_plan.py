@@ -115,13 +115,17 @@ class DockPlan(unittest.TestCase):
                 kept = json.load(f)
             for gage in (kept.get("data") or kept)["gages"]:
                 records.setdefault(gage["fips"], []).append(gage)
+        flow = [i["key"] for i in self.plan["indices"]].index("flow")
+        source_down = all(rows[flow]["phase"] is None for rows in self.plan["counties"].values())
         for fips, rows in self.plan["counties"].items():
-            row = rows[[i["key"] for i in self.plan["indices"]].index("flow")]
+            row = rows[flow]
             if row["phase"] is not None:
                 continue
             self.assertEqual(row["why"] == "no streamgage in the county", fips not in gages, (fips, row["why"]))
             years = [g["years"] for g in records.get(fips, [])]
-            if fips in gages and years:
+            if fips in gages and source_down:
+                self.assertEqual(row["why"], "no value now", fips)
+            elif fips in gages and years:
                 self.assertEqual(row["why"], "too few recent days of flow data" if max(years) >= 10 else
                                  "less than 10 years of flow data", fips)
 

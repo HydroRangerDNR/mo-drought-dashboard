@@ -454,7 +454,7 @@ def eddi_row(place, weeks):
     d = PLAN_EDDI.get(str(weeks)) or {}
     z = (d.get("county") or {}).get(place["fips"])
     name = "Evaporative demand"
-    when = f"{weeks} week{'s' if weeks > 1 else ''} to {day_text(d['date'])}" if d.get("date") else NA
+    when = f"{weeks} week{'s' if weeks > 1 else ''}" + (f" to {day_text(d['date'])}" if d.get("date") else "")
     if not is_num(z):
         return index_row(name, when, NA, "", None, False)
     pct = math.floor(eddi_percentile(z))     # whole numbers, cut down so the category is the same as the exact value's
@@ -623,10 +623,12 @@ add_file("views/plan.json", {"classes": [list(c) for c in PLAN_CLASSES],
                              "fips": {c["fips"]: place_phase(c) for c in COUNTIES},
                              "hover": {c["fips"]: hover_line(c) for c in COUNTIES}})
 add_view_panels("plan", scorecard_html)
-# The plan's name for Phase 0 sounds like a warning; it "represents the lack of drought conditions" (page E-1).
-add_legend("plan", legend_items_html("2023 drought plan phases", "This dashboard's reading, not a declaration",
+# The plan's name for Phase 0 sounds like a warning; it "represents the lack of drought conditions" (page E-1). Its longer
+# label takes a line of its own on a phone (.plan-phase-0 in site/js/features/plan.css), where two classes share a line.
+add_legend("plan", legend_items_html("Drought plan phases", "Dashboard's reading, not a declaration",
                                      [(c, l + (" (no drought)" if i == 0 else ""), "box")
-                                      for i, (c, l) in enumerate(PLAN_CLASSES)]))
+                                      for i, (c, l) in enumerate(PLAN_CLASSES)])
+           .replace("<td ", '<td class="plan-phase-0" ', 1))
 
 
 def plan_ncei_latest():

@@ -71,7 +71,7 @@ function countyTitle(place, lined, middle, split) {
     return `${place.name}: the only index with a value points to Phase ${low}`;
   }
   if (low === high) {
-    return `${place.name}: all ${lined.length} indices point to Phase ${low}`;
+    return `${place.name}: ${lined.length === 2 ? 'both' : `all ${lined.length}`} indices point to Phase ${low}`;
   }
   if (split) {
     const two = lined.length === 2 ? 'its two indices' : 'the middle two';

@@ -486,6 +486,11 @@
     min-height: 44px;
   }
 
+  /* the view's legend (add_legend in pipeline/features/f_scorecard.py) */
+  .legend-panel .plan-phase-0 {
+    grid-column: 1 / -1;
+  }
+
   .plan-explain .why {
     display: block;
   }

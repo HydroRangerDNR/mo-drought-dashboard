@@ -156,8 +156,9 @@ function classesAndNames(classes, counts, named) {
         ctx.globalAlpha = 1;
         ctx.fillRect(from, top, to - from - 1, 3);
         const words = `${counts[i]} ${label.toLowerCase()}`;
-        const text = [words, words.replace(' normal', ''), String(counts[i])]
-          .find((t, k) => k === 2 || ctx.measureText(t).width < to - from - 6);
+        const short = i === 0 ? `${counts[i]} very low` : i === 4 ? `${counts[i]} very high` : String(counts[i]);
+        const text = [words, words.replace(' normal', ''), short].find((t) => ctx.measureText(t).width < to - from - 6)
+          || String(counts[i]);
         ctx.fillStyle = INK;
         ctx.fillText(text, (from + to) / 2, top + 6);
       });
@@ -220,7 +221,8 @@ const SCALE_WORDS = {
   10: 'Lower than 9 in 10 years', 25: 'Lower than 3 in 4 years', 50: 'Middle of past years',
   75: 'Higher than 3 in 4 years', 90: 'Higher than 9 in 10 years',
 };
-const SCALE_WORDS_PHONE = { 0: 'Lowest', 50: 'Middle of past years', 100: 'Highest' };
+const SCALE_WORDS_NARROW = { 0: 'Lowest', 50: 'Middle of past years', 100: 'Highest' };
+const NARROW = 900;   // px: below this the scale's words would run into each other
 
 // nearest: [{ gage, miles }] for a county without a streamgage; they are named in place of the biggest rivers.
 function everyGage(place, all, nearest) {
@@ -248,7 +250,8 @@ function everyGage(place, all, nearest) {
     label, indexes: gages.map((gage) => spots.findIndex((s) => s.gage === gage)),
   }));
 
-  const words = place.phone ? SCALE_WORDS_PHONE : SCALE_WORDS;
+  const narrow = place.width < NARROW;
+  const words = narrow ? SCALE_WORDS_NARROW : SCALE_WORDS;
   return {
     title: nearest.length
       ? `No streamgage in ${place.name}. Nearest: ${riverOf(nearest[0].gage.name)}, ${nearest[0].miles} miles away`
@@ -279,7 +282,7 @@ function everyGage(place, all, nearest) {
         min: 0,
         max: 100,
         afterBuildTicks: (scale) => { scale.ticks = Object.keys(words).map((v) => ({ value: Number(v) })); },
-        ticks: { align: place.phone ? 'inner' : 'center', callback: (v) => words[v] },
+        ticks: { align: narrow ? 'inner' : 'center', callback: (v) => words[v] },
       },
       y: { display: false, min: 0, max: plot.height },
       tooltip: {

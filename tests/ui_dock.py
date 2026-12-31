@@ -359,6 +359,45 @@ def names_dm(text):
     return [w for w in NOT_ABOUT_DM if w in low.split() or (' ' in w and w in low)]
 
 
+# The hover box, the point it is about, the open map between the cards and what floats on it, all in window pixels.
+BOXES = '''const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const shown = (s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length).map(box);
+  const tip = document.querySelector(".hover-tip");
+  return { tip: tip && !tip.hidden ? box(tip) : null, text: tip && !tip.hidden ? tip.innerText : "",
+           open: shown("#map-open")[0], buttons: shown(".map-card, .numbers-btn"), cards: shown("#story-card, #data-card, #dock, #views-row"),
+           window: [0, 0, innerWidth, innerHeight] };'''
+LIT = '''const m = window.droughtMap; return [...new Set(m.querySourceFeatures("counties").map((f) => f.properties.fips))]
+  .filter((id) => m.getFeatureState({ source: "counties", id }).hover);'''
+DOCK_TIP = '''const t = document.querySelector(".dock-tip"); return t && !t.hidden ? t.innerText : "";'''
+EDGES = {'29005': 'Atchison', '29045': 'Clark', '29163': 'Pike', '29155': 'Pemiscot', '29119': 'McDonald', CALLAWAY: 'Callaway'}
+
+
+def overlap(a, b):
+    return min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) - max(a[1], b[1]) > 1
+
+
+def inside(a, b):
+    return a[0] >= b[0] - 1 and a[1] >= b[1] - 1 and a[2] <= b[2] + 1 and a[3] <= b[3] + 1
+
+
+def county_at(page, fips):
+    return page.evaluate(f'async () => {{ {COUNTY_AT % fips} }}')
+
+
+def point_at(page, at):
+    page.mouse.move(at['x'] - 3, at['y'])
+    page.mouse.move(at['x'], at['y'], steps=3)
+    page.wait_for_timeout(200)
+
+
+def open_view(page, base, topic, view, extra=''):
+    page.goto('about:blank')
+    page.goto(f'{base}#topic={topic}&view={view}{extra}')
+    page.wait_for_selector('html[data-features]', timeout=90000)
+    settle(page)
+    wait_map_idle(page, 60)
+
+
 def check_page(c, browser, base, meta, only, out):
     errors = []
     page = new_page(browser, {'width': 1440, 'height': 900}, errors)
@@ -366,18 +405,14 @@ def check_page(c, browser, base, meta, only, out):
         view = button['key']
         if only and view not in only:
             continue
-        page.goto('about:blank')
-        page.goto(f"{base}#topic={button['topic']}&view={view}")
-        page.wait_for_selector('html[data-features]', timeout=90000)
-        wait_map_idle(page)
-        at = page.evaluate(f'async () => {{ {COUNTY_AT % "29027"} }}')
-        page.mouse.move(at['x'] - 3, at['y'])
-        page.mouse.move(at['x'], at['y'], steps=3)
-        page.wait_for_timeout(250)
+        open_view(page, base, button['topic'], view)
+        at = county_at(page, CALLAWAY)
+        point_at(page, at)
         tip = js(page, TIP)
         c.check(f'{view}: pointing at Callaway County shows a hover box', bool(tip), tip)
         if view not in MAY_NAME_DM:
             c.check(f'{view}: the hover box is about this view, not the Drought Monitor', tip and not names_dm(tip), tip)
+        page.screenshot(path=os.path.join(out, f'page-{view}.png'))
         if 'Callaway' in tip:
             page.mouse.click(at['x'], at['y'])
             page.wait_for_timeout(350)
@@ -387,8 +422,163 @@ def check_page(c, browser, base, meta, only, out):
         if view not in MAY_NAME_DM:
             c.check(f'{view}: the paragraph and the numbers are about this dataset, not the Drought Monitor',
                     not names_dm(cards['take'] + ' ' + cards['nums']), (names_dm(cards['take']), names_dm(cards['nums'])))
-        page.screenshot(path=os.path.join(out, f'page-{view}.png'))
+    for name, step in (('p30', check_hover_place), ('dm', check_look_back_hover), ('soil', check_chart_link),
+                       ('change', check_change_mode), ('soil', check_phone_taps)):
+        if only and name not in only:
+            continue
+        try:
+            step(c, browser, page, base, out, errors)
+        except Exception as error:      # a step that stops counts as a failure; the others still run
+            c.check(f'{step.__name__} ran to its end', False, repr(error)[:300])
     c.check('the page: no console errors', not errors, errors[:4])
+    page.context.close()
+
+
+def check_hover_place(c, browser, page, base, out, errors):
+    """The hover box stays inside the open map, off its buttons and clear of the pointer, also at the state's edges and
+    once a click has added buttons."""
+    open_view(page, base, 'Rain', 'p30')
+    bad = []
+    for fips, name in EDGES.items():
+        at = county_at(page, fips)
+        point_at(page, at)
+        for step in ('pointing', 'after a click'):
+            b = js(page, BOXES)
+            under = b['tip'] and b['tip'][0] <= at['x'] <= b['tip'][2] and b['tip'][1] <= at['y'] <= b['tip'][3]
+            if not b['tip'] or name not in b['text'] or not inside(b['tip'], b['open']) or under \
+                    or any(overlap(b['tip'], box) for box in b['buttons']):
+                bad.append((name, step, b))
+            if step == 'pointing':
+                page.mouse.click(at['x'], at['y'])
+                page.wait_for_timeout(300)
+    c.check('hover box: inside the open map, off its buttons and clear of the pointer, at every edge of the state', not bad, bad[:2])
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(100)
+    c.check('hover box: Esc takes it away', js(page, TIP) == '')
+
+
+def check_look_back_hover(c, browser, page, base, out, errors):
+    """While the look-back shows a past week, the hover box gives that week's category."""
+    open_view(page, base, 'Drought', 'dm')
+    page.locator('.playback-range').evaluate('(el) => { el.value = "5"; el.dispatchEvent(new Event("input", { bubbles: true })); }')
+    page.wait_for_timeout(300)
+    point_at(page, county_at(page, CALLAWAY))
+    weekly = fetch(base, 'dm_weekly.json')
+    category = weekly['county_worst'][CALLAWAY][5]
+    year, month, day = weekly['weeks'][5].split('-')
+    want = [weekly['names'][category] if category >= 0 else 'No drought',
+            f"{'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(month) - 1]} {int(day)}, {year}"]
+    tip = js(page, TIP)
+    c.check(f'look-back: the hover box gives the category of the week on the map ({want[0]}, {want[1]})',
+            all(w in tip for w in want), tip)
+
+
+def merged(page, view, what):
+    """True when the view has its own chart; otherwise a note says what was not tested."""
+    if js(page, DOCK_NOW)['tailored']:
+        return True
+    print(f'note  {view} has no chart of its own yet: {what} not tested')
+    return False
+
+
+def check_chart_link(c, browser, page, base, out, errors):
+    """Pointing at a county's column lights the county on the map and the other way round; a click picks it."""
+    open_view(page, base, 'Drought', 'soil')
+    if not merged(page, 'soil', 'the link between chart and map'):
+        return
+    names = {f['properties']['fips']: f['properties']['county_name'] for f in fetch(base, 'counties.geojson')['features']}
+    box = page.locator('#chart').bounding_box()
+    for share in (0.3, 0.7):
+        x, y = box['x'] + share * box['width'], box['y'] + box['height'] * 0.5
+        page.mouse.move(x - 2, y)
+        page.mouse.move(x, y, steps=2)
+        page.wait_for_timeout(200)
+        lit, tip = js(page, LIT), js(page, DOCK_TIP)
+        c.check(f'chart to map: pointing at a column lights its county ({tip.splitlines()[0] if tip else "no tooltip"})',
+                len(lit) == 1 and names[lit[0]].replace(' County', '') in tip, [lit, tip])
+    page.mouse.move(720, 40)
+    page.wait_for_timeout(200)
+    c.check('chart to map: leaving the chart puts the county out and the tooltip away', not js(page, LIT) and not js(page, DOCK_TIP))
+    point_at(page, county_at(page, CALLAWAY))
+    place = js(page, 'return window.Chart.getChart(document.getElementById("chart")).$mapPlace;')
+    c.check('map to chart: pointing at a county marks its column', place == {'fips': CALLAWAY}, place)
+    page.mouse.move(x - 2, y)
+    page.mouse.move(x, y, steps=2)
+    page.wait_for_timeout(200)
+    lit = js(page, LIT)
+    page.mouse.click(x, y)
+    page.wait_for_timeout(300)
+    c.check('chart to map: a click on a column picks its county', bool(lit) and f'county={lit[0]}' in js(page, 'return location.hash;'), lit)
+
+
+def check_change_mode(c, browser, page, base, out, errors):
+    """Better or worse puts its own chart in the dock, and takes it away again however it ends."""
+    week = fetch(base, 'dm_weekly.json')['weeks'][-5]
+    open_view(page, base, 'Drought', 'dm', f'&change={week}')
+    view = "async () => (await import('./js/chart-panel.js')).currentChartView()"
+    c.check('Better or worse: the dock follows the mode', page.evaluate(view) == 'change')
+    if merged(page, 'Better or worse', 'its chart'):
+        now = js(page, DOCK_NOW)
+        c.check('Better or worse: its own chart, without the look-back, Compare and their handle',
+                now['chart'] and not now['modes'] and not now['scrub'], now)
+    page.click('#view-pills .pill[data-key="dm"]')
+    settle(page)
+    now = js(page, DOCK_NOW)
+    c.check('Better or worse: ending it brings the Drought Monitor chart and its handle back',
+            page.evaluate(view) == 'dm' and not now['tailored'] and now['modes'] and now['scrub'], now)
+    page.click('#views-row .change-toggle')
+    page.click('#topic-pills .pill[data-key="Rain"]')
+    settle(page)
+    page.wait_for_timeout(300)
+    now = js(page, DOCK_NOW)
+    c.check('Better or worse: another topic ends it and shows that view\'s chart',
+            page.evaluate(view) == 'p30' and now['tailored'] and 'Drought Monitor' not in now['title'], now)
+
+
+def check_phone_taps(c, browser, _, base, out, errors):
+    """On a phone: a tap shows what the map says beside the county, never over it or a card, and the next tap elsewhere
+    takes it away; the first tap on a chart's bar points, the second picks."""
+    page = new_page(browser, {'width': 390, 'height': 844}, errors, has_touch=True, is_mobile=True, device_scale_factor=2)
+    open_view(page, base, 'Rain', 'p30')
+    bad = []
+    for fips in (CALLAWAY, '29091', '29119', '29163'):
+        at = county_at(page, fips)
+        page.touchscreen.tap(at['x'], at['y'])
+        page.wait_for_timeout(700)
+        b = js(page, BOXES)
+        page.screenshot(path=os.path.join(out, f'phone-tap-{fips}.png'))
+        size = js(page, f'''const m = window.droughtMap; const f = m.querySourceFeatures("counties").find((x) => x.properties.fips === "{fips}");
+          const [w, s, e, n] = JSON.parse(f.properties.bbox); const a = m.project([w, n]); const b = m.project([e, s]);
+          const r = m.getContainer().getBoundingClientRect(); return [r.left + a.x, r.top + a.y, r.left + b.x, r.top + b.y];''')
+        if not b['tip'] or not inside(b['tip'], b['window']) or overlap(b['tip'], size) \
+                or any(overlap(b['tip'], box) for box in b['cards'] + b['buttons']):
+            bad.append((fips, b, size))
+    c.check('phone: a tap shows the hover box beside the county, clear of it, of the cards and of the buttons', not bad, bad[:2])
+    page.touchscreen.tap(at['x'], at['y'])
+    page.wait_for_timeout(500)
+    c.check('phone: a second tap returns to statewide and takes the box away',
+            js(page, TIP) == '' and 'county=' not in js(page, 'return location.hash;'), js(page, TIP))
+    page.touchscreen.tap(at['x'], at['y'])
+    page.wait_for_timeout(500)
+    shown = js(page, TIP)
+    title = page.locator('#chart-title').bounding_box()
+    page.touchscreen.tap(title['x'] + 60, title['y'] + 8)
+    page.wait_for_timeout(300)
+    c.check('phone: a tap elsewhere takes the box away', shown and js(page, TIP) == '', [shown, js(page, TIP)])
+    open_view(page, base, 'Drought', 'soil')
+    if merged(page, 'soil', 'taps on the chart'):
+        box = page.locator('#chart').bounding_box()
+        x, y = box['x'] + 0.45 * box['width'], box['y'] + box['height'] * 0.5
+        page.touchscreen.tap(x, y)
+        page.wait_for_timeout(500)
+        first = [js(page, DOCK_TIP), js(page, LIT), js(page, 'return location.hash;')]
+        page.screenshot(path=os.path.join(out, 'phone-tap-chart.png'))
+        c.check('phone: the first tap on a column shows its tooltip and lights its county, and picks nothing',
+                'Tap again' in first[0] and len(first[1]) == 1 and 'county=' not in first[2], first)
+        page.touchscreen.tap(x + 3, y)
+        page.wait_for_timeout(500)
+        c.check('phone: the second tap picks that county', bool(first[1]) and f'county={first[1][0]}' in js(page, 'return location.hash;'),
+                js(page, 'return location.hash;'))
     page.context.close()
 
 

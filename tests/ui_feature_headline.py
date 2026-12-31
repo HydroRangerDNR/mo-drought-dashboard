@@ -7,9 +7,11 @@ wells.geojson, chart.json, counties.geojson), and compares them with the page. T
 computed here with an equal-area projection and a fine grid of points (the page uses the spherical area formula and
 a coarser grid), so the two agree within one point statewide and two points in a county.
 
-It also checks that the Drought Monitor view keeps the pipeline's headline (also after another view), that the
-paragraph under the headline and the Drought Monitor chart line are the pipeline's, unchanged, that the headline and the paragraph agree (30-day rain,
-streamgages, wells), that the River DroughtCast headline follows the forecast week (address and slider), that a
+It also checks that the Drought Monitor view keeps the pipeline's headline (also after another view), that no other view
+ever shows it (a view with no value for a place says so), that the paragraph under the headline is the view's own, as
+the pipeline wrote it, without repeating the headline, with the four then-and-now numbers on the Drought Monitor only,
+that the Drought Monitor's chart line is the pipeline's, that its paragraph and the headlines of the other views agree
+(30-day rain, streamgages, wells), that the River DroughtCast headline follows the forecast week (address and slider), that a
 change of the address redraws it, that it fits at 1440x900, 1280x650 and 390x844, no em dash, no NaN, null,
 undefined or None, and no console errors. Screenshots go to --out.
 
@@ -192,15 +194,24 @@ def eddi_share(data, fips):
     return 100 * high / covered
 
 
+def no_value(name):
+    """What a view says of a place it has no value for."""
+    return f'No value for {name} today', 'Sources, in the menu, has the state of each dataset'
+
+
 def expected(data, view, fips, week=1):
     """(head, sub) the page should show, the share for eddi (compared within a tolerance), or None for the
-    pipeline's own headline."""
+    pipeline's own headline (the Drought Monitor view)."""
     sw = fips == STATEWIDE
     name = data['places'][fips]['county_name']
     panel = Panel(data['panels'][fips][view]['nums_html'])
     title, sub = legend_head(data, view)
     if view == 'dm':
         return None
+    row = {'soil': r'^Soil moisture', 'pdsi': r'^Palmer index, ', 'p30': r'^Last 30 days, % of normal', 'r7': r'^Last 7 days',
+           'd120': r'^Last 120 days vs normal', 'qpf': r'^Next 7 days, forecast issued ', 'rare': r'^Palmer index, '}.get(view)
+    if row and panel.value(row)[0] in (None, 'Not available'):
+        return no_value(name)
     if view == 'soil':
         if sw:
             v, _ = panel.value(r'^Soil moisture driest 10%')
@@ -222,7 +233,8 @@ def expected(data, view, fips, week=1):
         return f'Rain was {v} of normal', ', '.join(x for x in ['Last 30 days', 'county average' if sw else '', until] if x)
     if view == 'r7':
         v, _ = panel.value(r'^Last 7 days')
-        return f'{v} of rain in the last 7 days', upper1(', '.join(x for x in ['county average' if sw else '', until] if x))
+        amount = 'No measurable rain' if v == '0.00 in' else f'{v} of rain'
+        return f'{amount} in the last 7 days', upper1(', '.join(x for x in ['county average' if sw else '', until] if x))
     if view == 'd120':
         v, _ = panel.value(r'^Last 120 days vs normal')
         return f'Rain was {lower1(v)}', ', '.join(x for x in ['Last 120 days', 'county average' if sw else '', until] if x)
@@ -239,7 +251,7 @@ def expected(data, view, fips, week=1):
         gages = [f['properties'] for f in data['dcast']['features']
                  if (sw or f['properties']['fips'] == fips) and f['properties'].get(f'cls_w{week}')]
         if not gages:
-            return None if sw else (f'No forecast streamgage in {name}',
+            return no_value(name) if sw else (f'No forecast streamgage in {name}',
                                     'Forecast streamgages in neighboring counties are on the map')
         dry = sum(g[f'cls_w{week}'] in ('moderate', 'severe', 'extreme') for g in gages)
         return f'{dry} of {n_of(len(gages), "streamgage", "streamgages")} {is_are(dry, len(gages))} forecast in drought', \
@@ -425,36 +437,53 @@ def test_every_view(c, page, data, table):
                     '\u2014' not in text and not re.search(r'\b(NaN|undefined|null|None)\b', text), text)
 
 
+def words_of(html_text):
+    """The words of a piece of HTML, one space between them."""
+    return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', html_text))).strip()
+
+
 def test_paragraph(c, page, data):
-    """The paragraph under the headline is the pipeline's, and the headline agrees with it."""
+    """The paragraph under the headline is the view's own, as the pipeline wrote it, and does not repeat the headline.
+    The Drought Monitor's, which names rain, streams and wells too, agrees with the other views' headlines."""
     meta = data['meta']
+    # Compared without spaces: the pipeline's HTML puts table cells side by side with no space between.
+    squeeze = lambda t: re.sub(r'\s+', '', t)
+    shown_now = 'return { text: document.getElementById("take").textContent, table: !!document.querySelector("#take table") };'
     for fips in PLACES:
-        take = html.unescape(re.sub(r'<[^>]+>', ' ', data['places'][fips]['take_html']))
-        take = re.sub(r'\s+', ' ', take).strip()
-        # v4 shortens the look-back labels in the story card ("12 weeks ago" reads "12 wks ago", full words in a
-        # tooltip, site/js/panels.js shortenWeeks); every other word is the pipeline's.
-        take = re.sub(r'\b(\d+) weeks ago\b', r'\1 wks ago', take)
+        take = words_of(data['places'][fips]['take_html'])
         heads, subs = {}, {}
-        for view in ('p30', 'flow', 'wlvl'):
+        for button in meta['view_buttons']:
+            view = button['key']
             go(page, hash_for(meta, view, fips))
+            if view == 'dm':
+                read_hero(page, 'pipeline', pipeline_lines(data, fips))
+                # v4 shortens the look-back labels in the story card ("12 weeks ago" reads "12 wks ago", full words in a
+                # tooltip, site/js/panels.js shortenWeeks); every other word is the pipeline's.
+                want = re.sub(r'\b(\d+) weeks ago\b', r'\1 wks ago', take)
+                shown = js(page, shown_now)
+                c.check(f'{fips} dm: the paragraph is the pipeline\'s, unchanged, with its then-and-now numbers',
+                        squeeze(shown['text']).startswith(squeeze(want)) and shown['table'], shown)
+                tips = js(page, 'return [...document.querySelectorAll("#take span[title]")].map((s) => s.title);')
+                c.check(f'{fips} dm: shortened look-back labels keep the pipeline\'s words as a tooltip',
+                        all(re.fullmatch(r'\d+ weeks ago', t) for t in tips) and len(tips) == len(re.findall(r'wks ago', want)),
+                        tips)
+                continue
             hero = read_hero(page, view)
             heads[view] = hero['lines'][1] if hero else ''
             subs[view] = hero['lines'][2] if hero else ''
-            # Compared without spaces: the pipeline's HTML puts table cells side by side with no space between.
-            shown = js(page, 'return document.getElementById("take").textContent;')
-            squeeze = lambda t: re.sub(r'\s+', '', t)
-            c.check(f'{fips} {view}: the paragraph is the pipeline\'s, unchanged', squeeze(shown).startswith(squeeze(take)),
-                    shown[:120])
-            # The shortened labels keep the pipeline's full words as their tooltip.
-            tips = js(page, 'return [...document.querySelectorAll("#take span[title]")].map((s) => s.title);')
-            c.check(f'{fips} {view}: shortened look-back labels keep the pipeline\'s words as a tooltip',
-                    all(re.fullmatch(r'\d+ weeks ago', t) for t in tips) and len(tips) == len(re.findall(r'wks ago', take)),
-                    tips)
+            own = data['panels'][fips][view].get('take_html')
+            if not own:
+                print(f'note  {view} has no paragraph of its own yet: not tested')
+                continue
+            shown = js(page, shown_now)
+            c.check(f'{fips} {view}: the paragraph is the view\'s own, unchanged, without the Drought Monitor\'s numbers',
+                    squeeze(shown['text']).startswith(squeeze(words_of(own))) and not shown['table'], shown)
+            c.check(f'{fips} {view}: the paragraph does not repeat the headline', heads[view].lower() not in words_of(own).lower(),
+                    [heads[view], words_of(own)])
         # The line above the chart is the pipeline's chart_title_html word for word (mock-up v4 shows it whole), with
         # the same words as its tooltip in case a narrow dock cuts it off.
         go(page, hash_for(meta, 'dm', fips))
-        want = html.unescape(re.sub(r'<[^>]+>', ' ', data['panels'][fips]['dm']['chart_title_html']))
-        want = re.sub(r'\s+', ' ', want).strip()
+        want = words_of(data['panels'][fips]['dm']['chart_title_html'])
         read_line = ('const t = document.getElementById("chart-title"); '
                      'return { text: t.textContent.replace(/\\s+/g, " ").trim(), tip: t.title };')
         end = time.time() + 30
@@ -534,9 +563,9 @@ def test_fit(c, browser, base, out, errors, name, viewport, data):
 
 
 def test_missing_files(c, browser, base, data):
-    """A missing file never blanks the headline: without panels.json a view that reads the right card keeps the
-    pipeline's headline (a view computed from its own file still gets its own); without places.json the page's
-    "no data" sentence stays."""
+    """A missing file never blanks the headline: without panels.json a view that reads the right card says it has no
+    value, and never shows the Drought Monitor's headline (a view computed from its own file still gets its own);
+    without places.json the page's "no data" sentence stays."""
     meta = data['meta']
     errors = []
     page = new_page(browser, VIEWPORTS[0][1], errors)
@@ -544,9 +573,9 @@ def test_missing_files(c, browser, base, data):
     page.route('**/data/panels.json', lambda route: route.fulfill(status=404, body='not found'))
     try:
         open_slowly(page, base, hash_for(meta, 'p30', HOWELL))
-        lines = pipeline_lines(data, HOWELL)
-        hero = read_hero(page, 'pipeline', lines)
-        c.check('no panels.json: the 30-day rain view keeps the pipeline headline', hero and hero['lines'] == lines, hero)
+        lines = [kicker_of(data, 'p30', HOWELL), *no_value(data['places'][HOWELL]['county_name'])]
+        hero = read_hero(page, 'p30', lines)
+        c.check('no panels.json: the 30-day rain view says it has no value', hero and hero['lines'] == lines, hero)
         go(page, hash_for(meta, 'flow', STATEWIDE))
         head, sub = expected(data, 'flow', STATEWIDE)
         want = [kicker_of(data, 'flow', STATEWIDE), head, sub]

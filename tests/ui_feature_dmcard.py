@@ -6,8 +6,7 @@ It checks, against the data files read here on their own (dm_weekly.json, places
 color of every week, a click picks the county), that the list is absent for a county, on other views and while Better or
 worse is on; a county picked from the keyboard leaves the focus on "All of Missouri", not the page; the row reworded
 as mock-up v4 has it ("Counties since 4 weeks ago | 83 better, 0 worse" from "... | 0 / 83", the pipeline's words kept
-as the tooltip); the notes
-folded under "About this map" (closed at first, the pipeline's words verbatim once opened); that the card's feature
+as the tooltip); the notes folded under "About this map" (closed at first; opened, they are about the view on screen); that the card's feature
 blocks come in the fixed order (view blocks first, right after the page's numbers); the fit at 1440x900, 1280x650 and
 390x844; no NaN, null, undefined or None on screen and no console errors. Screenshots go to --out.
 
@@ -73,12 +72,6 @@ class Text(HTMLParser):
 
     def handle_data(self, data):
         self.parts.append(data)
-
-
-def note_text(html):
-    parser = Text()
-    parser.feed(html)
-    return ''.join(parser.parts)
 
 
 def expected_list(weekly, places):
@@ -179,10 +172,14 @@ def test_row(c, page, base, data):
     tips = js(page, TIPS)
     c.check('row: the pipeline\'s own words stay available as the tooltip of both cells',
             [pipeline_words, pipeline_words] in tips, tips)
+    # Only the Drought Monitor view has the row (each other view's numbers are about its own dataset); coming back to it
+    # draws the numbers again.
     page.evaluate('() => { location.hash = "#topic=Drought&view=soil"; }')
     time.sleep(1.0)
+    page.evaluate('() => { location.hash = "#topic=Drought&view=dm"; }')
+    time.sleep(1.0)
     rows = js(page, ROWS)
-    c.check('row: rewritten again after the page redraws its numbers (Soil moisture view)', want in rows, rows)
+    c.check('row: rewritten again after the page redraws its numbers', want in rows, rows)
 
 
 def test_about(c, page, base, data):
@@ -193,9 +190,14 @@ def test_about(c, page, base, data):
             and not about['noteShown'] and about['last'], about)
     page.click('#sidebar-about summary')
     about = js(page, ABOUT)
-    c.check('about: a click opens them, the pipeline\'s words verbatim',
-            about['open'] and about['noteShown'] and about['text'] == note_text(data['meta']['sidebar_note_html']),
-            about['text'][:120])
+    c.check('about: a click opens them, about the view on screen, with the note that goes for every view',
+            about['open'] and about['noteShown'] and 'ranked against the same month of every year since 1895' in about['text']
+            and 'For awareness only. Data are provisional.' in about['text'], about['text'][:200])
+    page.evaluate('() => { location.hash = "#topic=Rain&view=p30"; }')
+    time.sleep(0.5)
+    about = js(page, ABOUT)
+    c.check('about: another view has its own words', 'Rain in the last 30 days as a percent of normal' in about['text'],
+            about['text'][:200])
 
 
 def test_fit(c, browser, base, out, errors, name, viewport):

@@ -89,12 +89,13 @@ function drawPlace() {
   drawHero(data.places[state.fips]);
 }
 
-// The paragraph under the headline: the view's own, else the place's Drought Monitor takeaway.
+// The paragraph under the headline: the place's takeaway on the Drought Monitor (with its four then-and-now numbers), the
+// view's own on every other view, which never borrows the Drought Monitor's.
 function drawTake(panel) {
   const place = data.places[state.fips];
   const take = document.getElementById('take');
   const lines = railLinesHtml();
-  take.innerHTML = htmlOr(panel.take_html || (place && place.take_html), 'take') + lines;
+  take.innerHTML = (state.view === 'dm' ? htmlOr(place && place.take_html, 'take') : htmlOr(panel.take_html, 'nums')) + lines;
   shortenWeeks(take);
   take.classList.toggle('has-lines', Boolean(lines));
 }

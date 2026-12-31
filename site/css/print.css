@@ -136,6 +136,30 @@
   row-gap: 4px;
 }
 
+/* The legend with each class's share (js/story-legend.js): two classes a line, each with its color. The numbers do not
+   list those shares a second time. */
+.pr-legend .legend-list tbody {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 3px 28px;
+}
+
+.pr-legend .legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.pr-legend .legend-share {
+  margin-left: 6px;
+}
+
+.pr-nums .shares-in-legend {
+  display: none;
+}
+
 .pr-right {
   flex: 1 1 auto;
   min-width: 0;

@@ -12,8 +12,10 @@
 # The files are the ones the USGS River DroughtCast page itself reads (USGS cloud storage, open to anyone):
 #   date_info.csv                 the issue date and the date of each week (week 0 = observed, the day before issue)
 #   site_info.csv                 every forecast streamgage: number, name, state, location
-#   conditions/conditions_wN.csv  each streamgage's percentile for week N (the value USGS colors its map by)
-#   forecasts/<site>.csv          one streamgage: the most likely percentile and its 90% range for weeks 1 to 13
+#   conditions/conditions_wN.csv  each streamgage's percentile for week N, rounded (the value USGS colors its map by)
+#   forecasts/<site>.csv          one streamgage: the most likely percentile and its 90% range for weeks 1 to 13, not
+#                                 rounded. The forecasts come from here: in the map's file 19.97 (moderate drought, as
+#                                 USGS's own category for it says) has become 20, which is no drought.
 # A percentile here compares flow with the same day of the year in 1981-2020 (5 = only 5% of those days were lower;
 # USGS uses the 7-day average flow for the observed value). USGS's categories: below 20 moderate, below 10 severe,
 # below 5 extreme streamflow drought. USGS's model predicts only low flows well, so a forecast at or above 20 means
@@ -62,9 +64,10 @@ def dcast_number(text):
 
 
 def dcast_percentile(text):
-    """A percentile with one decimal (as USGS's map files), or None (also for the 'unavailable' code 999)."""
+    """A percentile, or None (also for the 'unavailable' code 999). Three decimals, so that rounding does not carry a
+    value over the edge of its category."""
     v = dcast_number(text)
-    return None if v is None or v == DCAST_UNAVAILABLE else round(v, 1)
+    return None if v is None or v == DCAST_UNAVAILABLE else round(v, 3)
 
 
 def dcast_flow(text):
@@ -110,9 +113,9 @@ def dcast_week_values(week, wanted_date, site_nos):
 
 
 def dcast_site_ranges(site_no, dates):
-    """{week: {lo, hi, flow, flow_lo, flow_hi}} for one streamgage: the 90% range of the forecast percentile (the
-    model's 5% and 95% predictions) and the flows in cubic feet per second. Empty when the file is from another issue
-    day than date_info.csv (USGS writes these files some minutes after the map files)."""
+    """{week: {pd, lo, hi, flow, flow_lo, flow_hi}} for one streamgage: the most likely percentile, its 90% range (the
+    model's 5% and 95% predictions) and the same as flows in cubic feet per second. Empty when the file is from another
+    issue day than date_info.csv (USGS writes these files some minutes after the map files)."""
     by_week = {}
     for r in dcast_csv(f"forecasts/{site_no}.csv"):
         week = int(r["f_w"])
@@ -122,7 +125,8 @@ def dcast_site_ranges(site_no, dates):
     ranges = {}
     for week, p in by_week.items():
         if {"pred_interv_05", "median", "pred_interv_95"} <= set(p):
-            ranges[week] = {"lo": dcast_percentile(p["pred_interv_05"]["pd"]),
+            ranges[week] = {"pd": dcast_percentile(p["median"]["pd"]),
+                            "lo": dcast_percentile(p["pred_interv_05"]["pd"]),
                             "hi": dcast_percentile(p["pred_interv_95"]["pd"]),
                             "flow": dcast_flow(p["median"]["result"]),
                             "flow_lo": dcast_flow(p["pred_interv_05"]["result"]),
@@ -144,11 +148,11 @@ def fetch_droughtcast():
     without_ranges = 0
     for s in sites:
         r = ranges.get(s["site_no"])
-        if isinstance(r, Exception) or not r:     # a missing or older per-site file only drops the ranges
+        if isinstance(r, Exception) or not r:     # a missing or older per-site file: the map's values, no ranges
             r = {}
             without_ranges += 1
         s["observed"] = weeks[0].get(s["site_no"])
-        s["pd"] = [weeks[w].get(s["site_no"]) for w in DCAST_WEEKS]
+        s["pd"] = [r[w]["pd"] if w in r else weeks[w].get(s["site_no"]) for w in DCAST_WEEKS]
         for part in ("lo", "hi", "flow", "flow_lo", "flow_hi"):
             s[part] = [r[w][part] if w in r else None for w in DCAST_WEEKS]
     if without_ranges:

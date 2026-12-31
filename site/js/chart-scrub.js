@@ -120,7 +120,8 @@ function onPointerUp(event) {
   }
 }
 
-// chart-panel.js calls this each time it draws a new chart (null when it shows no chart).
+// chart-panel.js calls this each time it has drawn a new chart (null when it shows no chart). That drawing had no
+// handle yet, so a chart with one is drawn again.
 export function attachScrub(newChart) {
   chart = newChart;
   const canvas = document.getElementById('chart');
@@ -135,6 +136,9 @@ export function attachScrub(newChart) {
   const scrubber = scrubberNow();
   if (scrubber && scrubber.chartDrawn) {
     scrubber.chartDrawn();
+  }
+  if (scrubber) {
+    chart.draw();
   }
   markCanvas();
 }

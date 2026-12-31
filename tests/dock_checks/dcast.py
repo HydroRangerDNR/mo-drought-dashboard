@@ -65,6 +65,32 @@ def check_state(c, lab, percentiles, observed, weeks):
     c.check('dcast: a streamgage pointed at on the map is ringed in the observed week and all 13 forecast weeks', rings == 14, rings)
 
 
+def check_region_counts(c, lab, layout, percentiles, observed):
+    """A county without a forecast streamgage counts its own part of the state: in its title, its description and above
+    the columns, where the texts drawn are read back."""
+    wrong = []
+    for region in layout['regions']:
+        fips = next(f for f, p in layout['places'].items() if p['region'] == region['key'] and not p['site'])
+        values = [[observed[s] for s in region['sites']]] + [[percentiles[s][w] for s in region['sites']] for w in WEEKS]
+        dry = [sum(map(is_dry, week)) for week in values]
+        known = [sum(v is not None for v in week) for week in values]
+        facts = lab.draw('dcast', fips)
+        drawn = lab.page.evaluate('''() => {
+          const chart = window.chartNow; const { ctx } = chart; const fill = ctx.fillText; const texts = [];
+          ctx.fillText = function (text, ...rest) { texts.push(text); return fill.call(ctx, text, ...rest); };
+          chart.draw(); delete ctx.fillText; return texts;
+        }''')
+        said = [int(n) for n in re.findall(r'(\d+) on \w', facts['summary'])]
+        peak = dry[1:].index(max(dry[1:])) + 1
+        if [t for t in drawn if re.fullmatch(r'\d+ of \d+', t)] != [f'{d} of {k}' for d, k in zip(dry, known)]:
+            wrong.append((fips, 'above the columns', drawn))
+        if f"{region['label']} in drought" not in drawn or said != dry[1:]:
+            wrong.append((fips, 'words', facts['summary'][:200]))
+        if max(dry[1:]) and f"{region['name'][0].upper()}{region['name'][1:]}: up to {dry[peak]} of {known[peak]} in drought" not in facts['title']:
+            wrong.append((fips, facts['title']))
+    c.check('dcast: a county without a forecast gage counts its own part of the state, as its title does', not wrong, wrong[:3])
+
+
 def check_counties(c, lab, percentiles, observed, sites, fips_of):
     gages = Counter(fips_of.values())
     wrong = []
@@ -134,5 +160,6 @@ def check(c, lab, base):
     fips_of = {f['properties']['id']: f['properties']['fips'] for f in points}
     observed = {s: v['observed'] for s, v in forecast['sites'].items()}
     check_state(c, lab, percentiles, observed, [w['date'] for w in forecast['weeks']])
+    check_region_counts(c, lab, fetch(base, 'dock/dcast.json'), percentiles, observed)
     check_counties(c, lab, percentiles, observed, forecast['sites'], fips_of)
     check_missing(c, lab, base, percentiles)

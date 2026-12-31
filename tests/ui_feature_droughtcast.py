@@ -325,6 +325,13 @@ DOCK_TIP = 'const t = document.querySelector(".dock-tip"); return t && !t.hidden
 POPUP_TITLE = 'const t = document.querySelector(".popup-title"); return t ? t.textContent : "";'
 
 
+def week_box(page):
+    """Whether the week box's grip is painted: the dark bar above the plot, at the week on the map."""
+    return u.js(page, '''const c = window.Chart.getChart(document.getElementById("chart")); const week = Number(document.querySelector(".dcast-week-range").value);
+      const k = c.currentDevicePixelRatio; const at = [c.scales.x.getPixelForValue(week) * k, (c.chartArea.top - 8) * k];
+      const [r, g, b, a] = c.ctx.getImageData(Math.round(at[0]), Math.round(at[1]), 1, 1).data; return a > 200 && r + g + b < 200;''')
+
+
 def test_chart(c, page, base, out, forecast):
     # The chart's week box needs the slider, which the feature module makes. Holding the list of feature modules back
     # makes the chart draw first, as on a slow connection.
@@ -371,6 +378,16 @@ def test_chart(c, page, base, out, forecast):
     c.check('chart: none of it moved the map', u.camera(page) == start)
     page.keyboard.press('Escape')
     u.popup_closed(page)
+    # The week box is in every chart as soon as it is drawn, also when the pointer rests: a county's, and the state's again.
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(300)
+    c.check('chart: the statewide chart shows the week box', week_box(page), week_box(page))
+    for where, go in (('a county\'s chart', lambda: u.js(page, 'location.hash += "&county=29145";')), ('Back', page.go_back)):
+        before = u.text_of(page, '#chart-title')
+        go()
+        u.wait_until(page, f'return document.getElementById("chart-title").textContent.trim() !== {json.dumps(before.strip())};', 10, where)
+        page.wait_for_timeout(500)
+        c.check(f'chart: {where} shows the week box without the pointer moving', week_box(page))
 
 
 def test_laptop(c, browser, base, out, forecast, errors):

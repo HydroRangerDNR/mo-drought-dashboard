@@ -82,14 +82,29 @@ class Words(unittest.TestCase):
                          "Streamflow drought is forecast to hold steady through Mar 31, at 9 to 12 of 30 gages")
         self.assertEqual(self.state([30] * 13), "Streamflow drought is forecast to hold steady through Mar 31, at 30 of 30 gages")
         self.assertEqual(self.state([0] * 13), "No streamflow drought is forecast through Mar 31 at any of 30 gages")
-        self.assertIn("stays out of streamflow drought at all 30", self.p["dcast_take"](None))
+        self.assertIn("is out of streamflow drought at all 30", self.p["dcast_take"](None))
+        # A count that falls and comes back does not simply "ease", nor "grow".
+        self.assertEqual(self.state([30, 20, 12, 8, 6, 5, 5, 6, 10, 15, 20, 25, 29]),
+                         "Streamflow drought is forecast to ease to 5 of 30 gages in early February, then rise to 29")
+        self.assertEqual(self.state([12, 11, 10, 9, 8, 7, 5, 5, 6, 7, 8, 9, 10]),
+                         "Streamflow drought is forecast to ease to 5 of 30 gages in mid-February, then rise to 10")
+        self.assertEqual(self.state([28, 20, 12, 8, 6, 5, 5, 6, 10, 15, 20, 25, 30]),
+                         "Streamflow drought is forecast to ease to 5 of 30 gages in early February, then rise to 30")
+        self.assertEqual(self.state([10, 9, 8, 6, 4, 3, 3, 3, 4, 4, 5, 5, 5]),
+                         "Streamflow drought is forecast to ease, from 10 of 30 gages on Jan 6 to 5 by Mar 31")
 
     def test_statewide_paragraph(self):
         self.state([5, 8, 10, 12, 15, 18, 20, 22, 19, 15, 12, 10, 8])
         self.assertEqual(self.p["dcast_take"](None),
                          "Low flow is forecast to be most widespread around Feb 24: 10 of 10 gages in the south, 10 of 10 in central Missouri "
-                         "and 2 of 10 in the north. It eases to 8 gages statewide by Mar 31. It is not certain: at all 22 gages in "
-                         "drought that week, the USGS's 90% range also includes no drought.")
+                         "and 2 of 10 in the north. This is the most likely outcome, not a sure one: at all 22 gages, the range the "
+                         "USGS is 90% sure of also covers flows above drought level.")
+        self.state([0, 0, 1, *[0] * 10])
+        self.assertIn("1 of 10 gages in the south, 0 of 10 in central", self.p["dcast_take"](None))
+        self.assertIn("at that one gage, the range", self.p["dcast_take"](None))
+        self.state([4] * 13)
+        self.p["DCAST_SITES"][0]["hi"] = [19.0] * 13
+        self.assertIn("at 3 of those 4 gages, the range", self.p["dcast_take"](None))
 
     def test_when_a_streamgage_is_in_drought(self):
         words = lambda dry, missing=(): self.p["dcast_weeks_words"](
@@ -112,19 +127,67 @@ class Words(unittest.TestCase):
         title, take = self.p["dcast_place_title"], self.p["dcast_take"]
         upper, middle, lower, empty = self.p["COUNTIES"]
         self.assertEqual(title(upper), "No drought is forecast at Big River at Upper through Mar 31")
-        self.assertIn("had no flow reading on Dec 29, and its most likely flow stays out of drought", take(upper))
+        self.assertIn("had no flow reading on Dec 29, and is forecast out of drought from Jan 6 through Mar 31.", take(upper))
         # Two streamgages on one river keep their whole names, and the one in the worse drought comes first.
         self.assertEqual(title(middle), "Driest of 2 forecast gages here: Big River near End, in drought all 13 weeks")
         self.assertEqual(title(lower), "Elk Fork at Lower is forecast in drought in 12 of the 12 weeks with a forecast")
         self.assertEqual(title(empty), "Empty County has no forecast gage. Central Missouri: up to 2 of 2 in drought")
-        self.assertIn("none of them in Empty County", take(empty))
+        self.assertTrue(take(empty).startswith("The nearest forecast gage, Big River at Middle (about 35 miles north), is forecast "
+                                               "in drought all 13 weeks."), take(empty))
+        self.assertTrue(take(middle).startswith("Over the next 13 weeks, both of the county's forecast gages are forecast in drought "
+                                                "for a week or more. Big River near End was in moderate"), take(middle))
         nearest, miles, way = self.p["dcast_nearest"](empty)
         self.assertEqual((nearest["fips"], way), ("29003", "north"))
         self.assertAlmostEqual(miles, 35, delta=1)            # half a degree of latitude is about 34.5 miles
 
+    def test_a_dry_spell_that_ends(self):
+        """In drought when last read, but not forecast in drought: the flow does not "stay" out of drought."""
+        upper = self.p["COUNTIES"][0]
+        self.load([site("1", "29001", [WET] * 13, "Big River at Upper")])
+        self.assertIn("Big River was in moderate streamflow drought on Dec 29, but is forecast out of drought from Jan 6 through "
+                      "Mar 31.", self.p["dcast_take"](upper))
+        self.load([site("1", "29001", [WET] * 13, "Big River at Upper", observed=WET)])
+        self.assertIn("was not in streamflow drought on Dec 29, and its most likely flow stays out of drought through Mar 31.",
+                      self.p["dcast_take"](upper))
+        self.load([site("1", "29001", [WET] * 13, "Big River at Upper"), site("2", "29001", [WET] * 13, "Elk Fork at Upper")])
+        self.assertIn("neither of the county's 2 forecast gages is forecast in drought.", self.p["dcast_take"](upper))
+
+    def test_last_weeks_without_a_forecast(self):
+        """The title and the paragraph end where the forecast ends."""
+        upper = self.p["COUNTIES"][0]
+        self.load([site("1", "29001", [WET] * 11 + [None, None], "Big River at Upper", observed=WET)])
+        self.assertEqual(self.p["dcast_place_title"](upper), "No drought is forecast at Big River at Upper through Mar 17")
+        self.assertIn("stays out of drought through Mar 17.", self.p["dcast_take"](upper))
+        self.assertEqual(self.p["dcast_hover"](upper), ["Big River: forecast out of drought through Mar 17"])
+
+    def test_how_many_of_a_countys_streamgages(self):
+        words = lambda *dry: self.p["dcast_how_many"]([site(str(i), "29001", [DRY if d else WET] * 13) for i, d in enumerate(dry)])
+        self.assertEqual(words(1), "")
+        self.assertEqual(words(1, 1, 1), "Over the next 13 weeks, all 3 of the county's forecast gages are forecast in drought for a week or more.")
+        self.assertEqual(words(1, 1, 0), "Over the next 13 weeks, 2 of the county's 3 forecast gages are forecast in drought for a week or more.")
+        self.assertEqual(words(1, 0), "Over the next 13 weeks, 1 of the county's 2 forecast gages is forecast in drought for a week or more.")
+        self.assertEqual(words(0, 0, 0), "Over the next 13 weeks, none of the county's 3 forecast gages is forecast in drought.")
+
+    def test_ties_in_the_list_of_severe_forecasts(self):
+        self.load([site(f"{i}", "29001", [4.0] * weeks + [DRY] * (13 - weeks), f"River {i}") for i, weeks in enumerate([9, 8, 7, 6, 5, 3, 3, 3, 1])])
+        card = self.p["dcast_state_numbers"]()
+        self.assertIn("River 5", card)
+        self.assertNotIn("River 6", card)
+        self.assertIn("2 more gages have 3 of 13 too.", card)
+
+    def test_values_keep_their_side_of_a_category_edge(self):
+        """USGS calls 19.974 moderate drought; rounded to one decimal it would be 20.0, which is none."""
+        self.assertEqual(self.p["dcast_class"](self.p["dcast_percentile"]("19.97436")), "moderate")
+        self.assertEqual(self.p["dcast_class"](self.p["dcast_percentile"]("4.98213")), "extreme")
+        self.assertEqual(self.p["dcast_class"](self.p["dcast_percentile"]("20")), "none")
+        self.assertIsNone(self.p["dcast_percentile"]("999"))
+
     def test_firm_ranges_are_called_firm(self):
         s = site("1", "29001", [DRY] * 13)
-        self.assertIn("in all 13 weeks forecast in drought", self.p["dcast_sure_words"](s))
+        self.assertEqual(self.p["dcast_sure_words"](s), "It is not certain: in all 13 weeks forecast in drought, the range the USGS "
+                         "is 90% sure of also covers flows above drought level.")
+        two = site("1", "29001", [DRY] * 2 + [WET] * 11)
+        self.assertIn("in both weeks forecast in drought", self.p["dcast_sure_words"](two))
         s["hi"] = [19.0] * 13
         self.assertIn("firm", self.p["dcast_sure_words"](s))
         s["hi"] = [None] * 13

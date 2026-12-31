@@ -206,7 +206,7 @@ function cardBody(site, followSlider) {
   const n = weekCount();
   const width = 300;
   const height = 116;
-  const left = 30;
+  const left = 58;   // room for the names of the bands
   const right = 6;
   const top = 4;
   const bottom = 16;
@@ -222,11 +222,10 @@ function cardBody(site, followSlider) {
     role: 'slider', 'aria-valuemin': 1, 'aria-valuemax': n, 'aria-label': forecast.card_title });
 
   BANDS.forEach(([, , key], index) => {
-    svg.append(svgElement('rect', { x: left, y: height - bottom - bandHeight * (index + 1), width: width - left - right,
-      height: bandHeight, fill: forecast.classes[key].color, 'fill-opacity': key === 'none' ? 0.35 : 0.5 }));
-  });
-  [[5, '5th'], [10, '10th'], [20, '20th']].forEach(([value, text]) => {
-    svg.append(svgText(text, { x: left - 4, y: yOf(value) + 3.5, 'text-anchor': 'end' }));
+    const y = height - bottom - bandHeight * (index + 1);
+    svg.append(svgElement('rect', { x: left, y, width: width - left - right, height: bandHeight,
+      fill: forecast.classes[key].color, 'fill-opacity': key === 'none' ? 0.35 : 0.5 }));
+    svg.append(svgText(forecast.classes[key].short, { x: left - 4, y: y + bandHeight / 2 + 3.5, 'text-anchor': 'end' }));
   });
   const marker = svgElement('rect', { y: top - 2, width: column, height: height - top - bottom + 4, fill: 'none',
     stroke: NAVY, 'stroke-width': 1.5, rx: 2 });

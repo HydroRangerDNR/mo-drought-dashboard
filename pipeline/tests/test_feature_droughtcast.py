@@ -128,7 +128,7 @@ class DroughtForecast(unittest.TestCase):
         text = re.sub(r"<[^>]+>", "|", panels["29000"][VIEW]["nums_html"])
         for label, count in (("Forecast in drought all 13 weeks", weeks.count(WEEKS)),
                              ("Forecast in drought some weeks", sum(0 < w < WEEKS for w in weeks)),
-                             ("Forecast to stay out of drought", weeks.count(0))):
+                             ("Not forecast in drought in any week", weeks.count(0))):
             self.assertRegex(text, rf"{label}\|+{count}\|")
 
     def test_no_bad_words(self):

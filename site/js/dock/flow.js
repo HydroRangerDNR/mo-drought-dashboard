@@ -52,10 +52,13 @@ function gageLines(gage, classes) {
   if (!Number.isFinite(gage.pctl)) {
     return [`${flowText(gage.flow)} cubic feet per second`, 'Too short a record to compare with normal'];
   }
-  const usual = gage.usual === 0 ? 'often dry on this date'
-    : Number.isFinite(gage.usual) ? `usually ${flowText(gage.usual)} on this date` : '';
-  return [`${classes[classOf(gage.pctl)].label}: ${rankWords(gage.pctl)}`,
-    [`${flowText(gage.flow)} cubic feet per second`, usual].filter(Boolean).join(', ')];
+  const name = classes[classOf(gage.pctl)].label;
+  const flow = `${flowText(gage.flow)} cubic feet per second`;
+  if (gage.flow <= 0) {   // no rank in words: it is as low as in every other dry year, often most of them
+    return [gage.usual ? `${name}: no flow now, usually ${flowText(gage.usual)}` : `${name} on the map, but often dry on this date`, flow];
+  }
+  return [`${name}: ${rankWords(gage.pctl)}`,
+    Number.isFinite(gage.usual) ? `${flow}, usually ${flowText(gage.usual)} on this date` : flow];
 }
 
 // ------------------------------------------------------------------ dots piled up along the percentile scale
@@ -441,15 +444,16 @@ function gageYear(place, county) {
     },
     tooltip: {
       callbacks: {
-        title: ([item]) => (item.datasetIndex ? gageAt(item).name : dayWords(item.dataIndex)),
+        title: ([item]) => (item.raw.gage ? item.raw.gage.name : dayWords(item.raw.i)),
         label: (item) => {
-          if (item.datasetIndex) {
-            return gageLines(gageAt(item), classes);
+          if (item.raw.gage) {
+            return gageLines(item.raw.gage, classes);
           }
-          const i = item.dataIndex;
+          const { i } = item.raw;
           const kind = kinds[i] === null ? '' : `: ${classes[kinds[i]].label.toLowerCase()}`;
           return [`${flowText(values[i])} cubic feet per second${kind}`,
-            kind ? `Normal for the date: ${flowText(p25[i])} to ${flowText(p75[i])}` : ''];
+            Number.isFinite(p50[i]) ? `Usually ${flowText(p50[i])} on this date` : '',
+            kind ? `Normal range ${flowText(p25[i])} to ${flowText(p75[i])}` : ''];
         },
       },
     },

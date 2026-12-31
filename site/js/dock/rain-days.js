@@ -1,7 +1,7 @@
-// What the daily rain charts (r7.js and qpf.js) share: the map's rain classes, the words for a rain day, and the marks for
+// What the rain charts share, above all the daily ones (r7.js and qpf.js): the map's rain classes, the words for a rain day, and the marks for
 // amounts and dry days. A rain day runs from 6 AM to 6 AM Central standard time and is named after the day it starts,
 // as in pipeline/features/g_rain.py.
-import { DAY_MS, FONT_FAMILY, INK, INK2, dayNumber, isoOf, shortDay } from './tools.js';
+import { DAY_MS, FONT_FAMILY, INK, INK2, dayNumber, shortDay } from './tools.js';
 
 export const WET = 0.01;           // inches in a day that count as rain: the map's first class with color
 export const GOOD_RAIN = 0.25;     // inches in a day: a rain that helps
@@ -33,10 +33,6 @@ export function daySpan(iso) {
 
 export function weekday(iso) {
   return new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
-}
-
-export function nextDay(iso) {
-  return isoOf(dayNumber(iso) + 1);
 }
 
 // Small open circles on the ground line for days (x values) without rain, so a dry spell is a visible row of them.

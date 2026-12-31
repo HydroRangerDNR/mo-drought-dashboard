@@ -2,7 +2,7 @@
 // map's blues, the last 7 (the map's days) on a tinted ground, an open circle for a day without rain, and a measured gap
 // since the last day that brought 0.25 in or more. Values: NWS daily rain, the map's source
 // (dock/r7.json, pipeline/features/g_rain.py); statewide the mean of the counties.
-import { chartConfig, bands, plural, shortDay, fixed, FONT_FAMILY, NAVY, INK2 } from './tools.js';
+import { chartConfig, bands, plural, shortDay, fixed, FONT_FAMILY, NAVY } from './tools.js';
 import { WET, GOOD_RAIN, EDGE, CIRCLE_TOP, rainClass, daySpan, dryMarks, amountLabels } from './rain-days.js';
 
 export const files = ['dock/r7.json'];

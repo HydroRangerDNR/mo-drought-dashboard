@@ -1021,6 +1021,8 @@ def test_preload_and_fonts(c, u, browser, base, out, errors):
     """Round 4 items 7 and 8: after the first map, the other views and the views' own data are loaded in idle moments
     (the Drought forecast data among them); the unused weight-600 font file is neither preloaded nor fetched."""
     page = u.new_page(browser, u.DESKTOP, errors)
+    asked = []   # (the browser's own list of resources stops at 250, which the map tiles alone can fill)
+    page.on('request', lambda request: asked.append(request.url))
     u.open_site(page, base, '#topic=Drought&view=dm')
     views = u.js(page, '''return fetch("data/meta.json").then((r) => r.json()).then((m) => m.view_buttons
       .map((b) => b.key).filter((k) => !["flow", "wlvl", "wtr"].includes(k)));''')
@@ -1029,22 +1031,20 @@ def test_preload_and_fonts(c, u, browser, base, out, errors):
     while time.time() < end and not ready:
         ready = u.js(page, f'return {json.dumps(views)}.every((k) => !!window.droughtMap.getLayer("view-" + k));')
         time.sleep(0.5)
-    fetched = u.js(page, '''return performance.getEntriesByType("resource").map((e) => e.name)
-      .filter((n) => n.includes("/data/")).map((n) => n.split("/data/")[1]);''')
+    fetched = [url.split('/data/')[1] for url in asked if '/data/' in url]
     c.check('round 4: every view\'s file is loaded and its layer added in idle moments after the first map',
             ready, views)
     c.check('round 4: the Drought forecast data and the Compare list are loaded in idle moments',
             all(f in fetched for f in ('dcast/sites.json', 'compare/index.json')), sorted(fetched)[:12])
     # Dec 31, 2026: every view's own chart (js/dock/) with its files too, so a chart shows at once.
     end = time.time() + 180   # drawing each view once out of sight takes long without a graphics card
-    asked = []
     modules = u.js(page, "return import('./js/dock/index.js').then((m) => [...new Set(Object.values(m.DOCK_CHARTS))]);")
-    while time.time() < end and not all(m in asked for m in modules):
-        asked = u.js(page, '''return performance.getEntriesByType("resource").map((e) => e.name)
-          .filter((n) => n.includes("/js/dock/")).map((n) => n.split("/js/dock/")[1].replace(".js", ""));''')
+    waiting = modules
+    while time.time() < end and waiting:
+        waiting = [m for m in modules if not any(url.endswith(f'/js/dock/{m}.js') for url in asked)]
+        u.js(page, 'return 1;')   # lets Playwright hand over the requests made meanwhile
         time.sleep(0.5)
-    c.check('every view\'s chart is loaded in idle moments', all(m in asked for m in modules),
-            [m for m in modules if m not in asked])
+    c.check('every view\'s chart is loaded in idle moments', not waiting, waiting)
     fonts = u.js(page, '''return { preload: [...document.querySelectorAll('link[rel=preload]')].map((l) => l.href),
       fetched: performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.includes("/fonts/")) };''')
     c.check('round 4: the weight-600 font file is neither preloaded nor fetched (weight 600 uses the 700 file)',

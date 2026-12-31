@@ -358,7 +358,7 @@ function lakeDays(file, id) {
 function levelsTitle(panels, today) {
   const known = panels.map(({ lake, days }) => {
     const compared = days.filter(({ feet }) => feet !== null);
-    return { lake, compared, worst: compared.reduce((a, b) => (b.feet < a.feet ? b : a), compared[0]) };
+    return { lake, worst: compared.reduce((a, b) => (b.feet < a.feet ? b : a), compared[0]) };
   }).filter(({ worst }) => worst);
   if (!known.length) {
     const pools = panels[0].days.map((d) => d.pool);
@@ -430,9 +430,10 @@ function levels(place, file, lakes) {
   });
   const today = TODAY_GAP + Math.ceil(Math.max(...measured.flatMap(({ words }) => words.map((text, k) => textWidth(text, TODAY_FONTS[k])))));
   const wide = plot / lakes.length - AXIS_PX - today;
-  const panels = measured.map((lake, k) => {
+  const panels = measured.map((one, k) => {
     const from = k * (plot / lakes.length) + AXIS_PX;
-    return { ...lake, from, to: from + wide, axis: k ? 'y2' : 'y', scale: feetScale(lake.days), x: (day) => from + ((day - first) / span) * wide };
+    const x = (day) => from + ((day - first) / span) * wide;
+    return { ...one, from, to: from + wide, axis: k ? 'y2' : 'y', scale: feetScale(one.days), x };
   });
   const step = [1, 2, 3, 6].find((months) => (months * wide) / 13 >= MONTH_LABEL_PX) || 6;
   const months = panels.flatMap((panel) => monthTicks(first, first + span, step).map(({ value }, i) => {

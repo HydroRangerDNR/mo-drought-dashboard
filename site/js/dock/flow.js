@@ -64,18 +64,28 @@ function gageLines(gage, classes) {
 // ------------------------------------------------------------------ dots piled up along the percentile scale
 const GAP = 0.7;   // px between two dots
 
-// Puts each dot in the free spot nearest the axis within its own percentile (a rank is a whole number, so a dot may
-// stand anywhere within that one; the two open ends, below the 5th and above the 95th, are as wide as they really are).
-// along: px per percentile. Returns [{ gage, along, up }] in px.
+// The stretch of the scale a rank stands for: one percentile (ranks are whole numbers), kept on its own side of a class
+// edge. The two open ends, below the 5th and above the 95th percentile, are as wide as they really are.
+function stretchOf(pctl) {
+  if (pctl < 5) {
+    return [0, 5];
+  }
+  if (pctl > 95) {
+    return [95, 100];
+  }
+  const from = [10, 25].includes(pctl) ? pctl : [75, 90].includes(pctl) ? pctl - 1 : pctl - 0.5;
+  return [from, from + 1];
+}
+
+// Puts each dot in the free spot nearest the axis within its own stretch. along: px per percentile. Returns
+// [{ gage, along, up }] in px.
 function pile(gages, along, radius) {
   const step = 2 * radius + GAP;
   const spots = [];
   gages.forEach((gage) => {
-    const p = gage.pctl;
-    const from = (p < 5 ? 0 : p > 95 ? 95 : p === EDGES[0] || p === EDGES[1] ? p : p === EDGES[2] || p === EDGES[3] ? p - 1 : p - 0.5) * along;
-    const to = (p < 5 ? 5 : p > 95 ? 100 : from / along + 1) * along;
-    const first = Math.min(from + (p < 5 ? radius + 1 : 0), to);
-    const last = Math.max(first, to - (p > 95 ? radius + 1 : 0));
+    const [from, to] = stretchOf(gage.pctl);
+    const first = from === 0 ? radius + 1 : from * along;                      // whole dots at the ends of the scale
+    const last = Math.max(first, to === 100 ? to * along - radius - 1 : to * along);
     const middle = (first + last) / 2;
     let best = null;
     for (let x = first; x <= last + 0.01; x += 1.5) {
@@ -466,7 +476,9 @@ function gageYear(place, county) {
     };
     config.options.scales.rank = { type: 'linear', display: false, min: 0, max: 100 };
   }
-  const title = compared ? `${gage.name} ran low on ${low} of the last ${compared} days` : `${gage.name}: daily flow over the past year`;
+  const span = kinds.findLastIndex((k) => k !== null) - kinds.findIndex((k) => k !== null) + 1;
+  const daysWords = span === compared ? `the last ${compared} days` : `${compared} days with readings`;
+  const title = compared ? `${gage.name} ran low on ${low} of ${daysWords}` : `${gage.name}: daily flow over the past year`;
   const note = whichGage(gage, county.gages);
   const keyOf = (k, text) => ({ color: classes[k].color, text: place.phone ? text.replace(' normal', '') : text });
   return {

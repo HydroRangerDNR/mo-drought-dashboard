@@ -23,9 +23,12 @@ def miles(a, b):
 
 
 def low_days(year):
-    """(days below the 25th percentile for their date, days that can be compared) of a hydro file's year."""
-    days = [v < q for v, q, top in zip(year['values'], year['p25'], year['p75']) if None not in (v, q, top)]
-    return sum(days), len(days)
+    """'172 of the last 365 days': the days of a hydro file's year below the 25th percentile for their date."""
+    days = [None if None in (v, q, top) else v < q for v, q, top in zip(year['values'], year['p25'], year['p75'])]
+    known = [i for i, low in enumerate(days) if low is not None]
+    whole = known[-1] - known[0] + 1 == len(known)
+    low = sum(days[i] for i in known)
+    return f'{low} of the last {len(known)} days' if whole else f'{low} of {len(known)} days with readings'
 
 
 def reading(gage):
@@ -85,9 +88,8 @@ def check_counties(c, lab, base, gages, points, counties):
                 wrong_gage.append((county['county'], spec['title']))
                 continue
             year = years[shown[0]['site_no']]
-            low, compared = low_days(year)
-            if not spec['title'].endswith(f'ran low on {low} of the last {compared} days'):
-                wrong_year.append((spec['title'], low, compared))
+            if not spec['title'].endswith(f'ran low on {low_days(year)}'):
+                wrong_year.append((spec['title'], low_days(year)))
             if [r[1:] for r in spec['table']['rows']] != [list(r) for r in zip(
                     year['values'], year['p10'], year['p25'], year['p50'], year['p75'], year['p90'])] \
                     or spec['table']['rows'][0][0] != year['start']:

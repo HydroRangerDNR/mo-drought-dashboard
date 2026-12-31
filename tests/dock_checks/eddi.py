@@ -35,10 +35,10 @@ def fetch(base, path):
         return json.load(answer)
 
 
-def title_of(name, turn, week):
-    """What the title must say, from the past week's percentile."""
+def title_of(name, turn, week, period='past week'):
+    """What the title must say, from the past week's percentile. period: 'week to Dec 10' for a ladder older than the map."""
     level = 'high' if week >= 80 else 'low' if week < 20 else 'normal'
-    return f'Air over {name} {SAID[turn, level]}: past week ' + \
+    return f'Air over {name} {SAID[turn, level]}: {period} ' + \
         (f'below {int(100 - week)} of 100 years' if level == 'low' else f'topped {int(week)} of 100 years')
 
 
@@ -87,8 +87,10 @@ def check_other_weather(c, lab, names):
     for turn in ('up', 'steady', 'down'):
         for week in (98.4, 80.0, 79.9, 50.0, 20.0, 19.9, 1.5):
             title = lab.page.evaluate(BUILD, [longest, file(turn, week)])['title']
-            if title != title_of(longest, turn, week) or len(title) > TITLE_MAX:
-                wrong.append((len(title), title))
+            late = lab.page.evaluate(BUILD, [longest, file(turn, week, '2026-07-20')])['title']
+            if title != title_of(longest, turn, week) or late != title_of(longest, turn, week, 'week to Jul 4') \
+                    or max(len(title), len(late)) > TITLE_MAX:
+                wrong.append((len(title), title, late))
     c.check('eddi: every title there can be says its level and direction, and fits', not wrong, wrong[:3])
     same, old = (lab.page.evaluate(BUILD, [longest, file('up', 90, day)]) for day in ('2026-07-04', '2026-07-20'))
     c.check('eddi: the note has the date, and only a ladder as new as the map marks the map in it',
@@ -140,13 +142,13 @@ def check(c, lab, base):
         c.check(f'eddi: {row[0]}: the Missouri average and the range are those of the counties',
                 abs(row[1] - average) <= 0.3 and row[1] == row[2] and row[3:] == [min(column), max(column)], (row, average))
 
-    wrong = []
+    wrong, period = [], 'past week' if ladder['date'] == ladder['map_date'] else f'week to {day}'
     for fips, chart in {**drawn, '29000': state}.items():
         values = [r[1] for r in chart['table']['rows']]
         change = NormalDist().inv_cdf(values[7] / 100) - NormalDist().inv_cdf(values[5] / 100)
         turns = {'up' if change > STEP else 'down' if change < -STEP else 'steady'}
         if abs(abs(change) - STEP) <= 0.03:      # percentiles are cut to 0.1, so an exact tie may fall on either side
             turns = {'steady', 'up' if change > 0 else 'down'}
-        if chart['title'] not in [title_of(names.get(fips, 'Missouri'), turn, values[7]) for turn in turns]:
+        if chart['title'] not in [title_of(names.get(fips, 'Missouri'), turn, values[7], period) for turn in turns]:
             wrong.append((chart['title'], round(change, 2), values[7]))
     c.check('eddi: every title says the direction and the level of its own numbers', not wrong, wrong[:3])

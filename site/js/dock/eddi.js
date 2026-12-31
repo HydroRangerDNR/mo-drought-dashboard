@@ -45,10 +45,11 @@ const yearsAbove = (pct) => `${Math.floor(pct)} of 100 years`;
 const yearsBelow = (pct) => `${Math.floor(100 - pct)} of 100 years`;
 const compared = (pct) => (isLow(pct) ? `Less thirsty than ${yearsBelow(pct)}` : `Thirstier than ${yearsAbove(pct)}`);
 
-function titleOf(who, { pct, turn }) {
+// period: "past week", or "week to Dec 10" when the ladder is older than the map.
+function titleOf(who, { pct, turn }, period) {
   const week = pct[pct.length - 1];
   const level = week >= HIGH ? 0 : isLow(week) ? 2 : 1;
-  return `Air over ${who} ${SAID[turn][level]}: past week ${
+  return `Air over ${who} ${SAID[turn][level]}: ${period} ${
     isLow(week) ? `below ${yearsBelow(week)}` : `topped ${yearsAbove(week)}`}`;
 }
 
@@ -129,7 +130,7 @@ export function build(place, [eddi]) {
   const recent = pct.length - RECENT;
   const radius = place.phone ? 9 : place.height < 110 ? 11 : 13;
   return {
-    title: titleOf(place.name, own),
+    title: titleOf(place.name, own, mapped ? 'past week' : `week to ${end}`),
     note: `All periods end ${end}. Number: years in 100 that were less thirsty`,
     key: [place.statewide ? { color: INK2, text: 'Lowest to highest county', mark: 'line' }
       : { color: INK2, text: 'Missouri average', mark: 'dash' },

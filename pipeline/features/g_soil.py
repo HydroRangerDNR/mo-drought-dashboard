@@ -186,8 +186,9 @@ def soil_numbers(place):
     if not row:
         return panel_html(head, empty_html(f"The soil moisture map has no values in {place['county_name']}."))
     rows = [(f"Soil moisture, 0-100 cm{day}", f"{SPORT_LABELS[k]} percentile" if k is not None else NA,
-             k is not None and k <= 2),                                    # headline.js reads this row by its label
-            ("Rank by share in the driest 10%", soil_standing(row), False)]
+             k is not None and k <= 2)]                                    # headline.js reads this row by its label
+    if row["tied"] < len(SOIL_RANKING) - 1:
+        rows.append(("Rank by share in the driest 10%", soil_standing(row), False))
     rule = small_html("Red: driest 10% for the date.") if rows[0][2] else ""
     return panel_html(head, shares_html("soil", place), rows_html(rows), rule)
 
@@ -231,6 +232,8 @@ LADDER_DATE = result("eddi_ladder", "date")
 if LADDER:
     LADDER[STATE_FIPS] = [sum(v[i] for v in LADDER.values()) / len(LADDER) for i in range(len(EDDI_LADDER))]
 WEEK, FOUR_WEEKS = -1, -3      # places in EDDI_LADDER
+# The ladder and the map are separate downloads: after a failed one, one of them can end on an older day.
+PAST_WEEK = "past week" if not LADDER_DATE or LADDER_DATE == EDDI_DATE else f"week to {day_text(LADDER_DATE)}"
 
 
 def eddi_cut(z):
@@ -238,7 +241,7 @@ def eddi_cut(z):
     return math.floor(10 * eddi_percentile(z)) / 10
 
 
-def eddi_words(z):
+def thirst_words(z):
     """'thirstier than 93 of 100 years': in how many years of 100 the demand was lower at this time of year. In the map's
     lowest class it is said the other way round: 'less thirsty than 84 of 100 years'."""
     p = eddi_cut(z)
@@ -280,8 +283,9 @@ def eddi_take(place):
     if place is None:
         means = {name: mean_of([EDDI.get(c["fips"]) for c in counties]) for name, counties in map_regions().items()}
         means = {name: z for name, z in means.items() if z is not None}
-        text += (f" In these 2 weeks it was strongest for the season in {max(means, key=means.get)} and weakest in"
-                 f" {min(means, key=means.get)}.")
+        strong, weak = max(means, key=means.get), min(means, key=means.get)
+        if means[strong] > means[weak]:
+            text += f" In these 2 weeks it was strongest for the season in {strong} and weakest in {weak}."
         return text + (winter if mean_of(EDDI.values()) >= EDDI_HIGH_Z else "")
     z, k = EDDI.get(place["fips"]), SOIL.get(place["fips"])
     if z is None:
@@ -318,7 +322,8 @@ def eddi_numbers(place):
         signals = sum(1 for c in COUNTIES if flash_signal(c["fips"]) == "Signal present")
         rows = [("Counties with high demand",
                  f"{sum(1 for z in EDDI.values() if z >= EDDI_HIGH_Z)} of {len(EDDI)}" if EDDI else NA, False),
-                ("Counties with a clear rise, past week vs 4 weeks", f"{rises} of {len(counties)}" if counties else NA, False),
+                (f"Counties with a clear rise, {PAST_WEEK} vs 4 weeks",
+                 f"{rises} of {len(counties)}" if counties else NA, False),
                 ("Counties with a flash drought signal", str(signals) if EDDI and SOIL else NA, False)]
         ends = rows_html([("Strongest", end_names(EDDI), False), ("Weakest", end_names(EDDI, largest=False), False)]
                          ) if EDDI else ""
@@ -326,8 +331,8 @@ def eddi_numbers(place):
                           small_html(f"A clear rise is about one map class or more. {EDDI_FLASH_NOTE}"))
     fips = place["fips"]
     z, zs, flash = EDDI.get(fips), LADDER.get(fips), eddi_flash(fips)
-    rows = [("Past 2 weeks, county average", eddi_words(z) if z is not None else NA, False),
-            (f"Past week, to {day_text(LADDER_DATE)}" if zs else "Past week", eddi_words(zs[WEEK]) if zs else NA, False),
+    rows = [("Past 2 weeks, county average", thirst_words(z) if z is not None else NA, False),
+            (f"Past week, to {day_text(LADDER_DATE)}" if zs else "Past week", thirst_words(zs[WEEK]) if zs else NA, False),
             ("Rank among counties, 2 weeks", eddi_rank(z) if z is not None else NA, False),
             ("Flash drought signal", flash, False)]
     note = small_html(EDDI_FLASH_NOTE + (EDDI_WATCH_NOTE if flash == "Watch" else ""))
@@ -345,14 +350,15 @@ def eddi_rank(z):
 
 def eddi_hover(place):
     z, zs = EDDI.get(place["fips"]), LADDER.get(place["fips"])
-    week = "Past week" if LADDER_DATE == EDDI_DATE or not zs else f"Week to {day_text(LADDER_DATE)}"
-    return [f"2 weeks: {eddi_words(z)}" if z is not None else "No values for this county",
-            f"{week}: {eddi_words(zs[WEEK])}" if zs else None]
+    if z is None and not zs:
+        return ["No values for this county"]
+    return [f"2 weeks: {thirst_words(z) if z is not None else 'not available'}",
+            f"{cap1(PAST_WEEK)}: {thirst_words(zs[WEEK]) if zs else 'not available'}"]
 
 
 tailor_view("eddi", take=eddi_take, numbers=eddi_numbers, hover=eddi_hover,
             hover_what="Evaporative demand" + (f", to {day_text(EDDI_DATE)}" if EDDI_DATE else ""))
-# map_date: the chart marks "2 weeks" as the map's only while both downloads end on the same day
+# map_date: the chart marks its "2 weeks" as the map's only while both end on the same day
 add_file("dock/eddi.json", {"date": LADDER_DATE, "map_date": EDDI_DATE, "windows": result("eddi_ladder", "windows", []),
                             "places": {f: {"pct": [eddi_cut(z) for z in zs], "turn": eddi_turn(zs[FOUR_WEEKS], zs[WEEK])}
                                        for f, zs in LADDER.items()}})

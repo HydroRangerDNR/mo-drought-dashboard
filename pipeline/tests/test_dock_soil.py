@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 FEATURES = os.path.join(ROOT, "pipeline", "features")
 RULES = {"g_soil.py": ["EDDI_STEP", "EDDI_HIGH_Z", "WEEK", "MAX_TIED", "part_words", "cap1", "end_names", "first_classes",
-                       "soil_standing", "soil_compared", "eddi_cut", "eddi_words", "eddi_turn", "eddi_level", "eddi_two_weeks",
+                       "soil_standing", "soil_compared", "eddi_cut", "thirst_words", "eddi_turn", "eddi_level", "eddi_two_weeks",
                        "eddi_flash", "eddi_rank"],
          "f_scorecard.py": ["eddi_percentile"]}
 NO_DATA = "is not available today"
@@ -95,8 +95,8 @@ class Rules(unittest.TestCase):
             self.assertLess(cut(below), floor)
             self.assertGreaterEqual(cut(above), floor)
         self.assertEqual(cut(0), 50.0)
-        self.assertEqual(self.r["eddi_words"](1.28), "thirstier than 89 of 100 years")
-        self.assertEqual(self.r["eddi_words"](-1.5), "less thirsty than 93 of 100 years")
+        self.assertEqual(self.r["thirst_words"](1.28), "thirstier than 89 of 100 years")
+        self.assertEqual(self.r["thirst_words"](-1.5), "less thirsty than 93 of 100 years")
 
     def test_a_turn_is_one_map_class(self):
         turn = self.r["eddi_turn"]

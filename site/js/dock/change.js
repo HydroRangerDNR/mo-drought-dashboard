@@ -40,7 +40,8 @@ const TIP = 5;                 // px over the tallest spike, for half the number
 const PEAK_LEAST = 15;         // counties: smaller spikes get no number
 const PEAKS = { page: 3, phone: 2 };   // numbers on each side
 const LAST_WEEKS = 8;          // the weeks the title counts when there was no clear turn
-const CLEAR_TURN = 10;         // counties that must have changed since a turn for the title to name it
+const TURN_WEEKS = 2;          // the title names a turn when at least this many weeks since went the new way
+const TURN_COUNTIES = 10;      // and at least this many counties did, twice as many as went the other way
 // A mouse picks a start week with a click; a finger's tap shows a week's numbers, and the card has the week list.
 const CAN_POINT = window.matchMedia('(hover: hover)').matches;
 
@@ -85,31 +86,25 @@ function compare(weekly, before, after) {
   return { better: steps.filter((s) => s < 0).length, worse: steps.filter((s) => s > 0).length };
 }
 
-// "The turn came after Nov 24: 87 counties have improved and none got worse", when the latest weeks all went one way
+// "The turn came after Nov 24: 77 counties have improved and none got worse", when the latest weeks all went one way
 // after a week that went the other; else how many of the last weeks were better or worse.
 function stateTitle(weekly, spikes) {
   const net = spikes.map((s) => Math.sign(s.better - s.worse));
-  const latest = weekly.weeks.length - 1;
-  let last = net.length - 1;
-  while (last >= 0 && !net[last]) {
-    last -= 1;
+  const way = net.findLast((s) => s) || 0;
+  const before = net.lastIndexOf(-way);                       // the last week that went the other way
+  const run = net.map((s, i) => (i > before && s ? i : -1)).filter((i) => i >= 0);   // the weeks since that moved
+  if (way && before >= 0 && run.length >= TURN_WEEKS) {
+    const since = compare(weekly, run[0], weekly.weeks.length - 1);
+    const [most, few] = way > 0 ? [since.better, since.worse] : [since.worse, since.better];
+    if (most >= TURN_COUNTIES && most >= 2 * few) {
+      const turn = `The turn came after ${shortDay(weekly.weeks[run[0]])}: ${countiesOf(most)}`;
+      return way > 0 ? `${turn} have improved and ${few || 'none'} got worse` : `${turn} got worse and ${few || 'none'} improved`;
+    }
   }
-  let turn = last;             // the first week of the run of weeks that all went the way of the last one
-  for (let i = last; i >= 0 && net[i] !== -net[last]; i -= 1) {
-    turn = net[i] ? i : turn;
-  }
-  const since = last >= 0 ? compare(weekly, turn, latest) : { better: 0, worse: 0 };
   const recent = net.slice(-LAST_WEEKS);
-  const up = recent.filter((s) => s > 0).length;
-  const down = recent.filter((s) => s < 0).length;
-  if (!up && !down) {
-    return `Hardly any county has changed category in the last ${recent.length} weeks`;
-  }
-  if (net.some((s, i) => i < turn && s === -net[last]) && Math.max(since.better, since.worse) >= CLEAR_TURN) {
-    const [most, few] = net[last] > 0 ? [since.better, since.worse] : [since.worse, since.better];
-    const day = shortDay(weekly.weeks[turn]);
-    return net[last] > 0 ? `The turn came after ${day}: ${countiesOf(most)} have improved and ${few || 'none'} got worse`
-      : `The turn came after ${day}: ${countiesOf(most)} got worse and ${few || 'none'} improved`;
+  const [up, down] = [1, -1].map((s) => recent.filter((n) => n === s).length);
+  if (!spikes.slice(-LAST_WEEKS).some((s) => s.better || s.worse)) {
+    return `No county has changed category in the last ${recent.length} weeks`;
   }
   if (up === down) {
     return `No clear direction: better in ${up} and worse in ${down} of the last ${recent.length} weeks`;
@@ -201,7 +196,7 @@ function stateChart(place, weekly, start) {
   const room = ((high + low) * TIP) / Math.max(40, place.height - UNDER - 2 * TIP);   // for the numbers at the tips
   return {
     title: stateTitle(weekly, spikes),
-    note: `Counties that changed category, by week.${CAN_POINT ? ' Click a week to start there.' : ''}`,
+    note: `Counties that changed category, by week.${CAN_POINT && !place.print ? ' Click a week to start there.' : ''}`,
     key: comparedKey(weeks, start),
     summary: `Counties that moved to a better or a worse Drought Monitor category each week, ${shortDay(weeks[0])} to `
       + `${shortDay(weeks[latest])}. Most better: ${best.better}, in the week to ${shortDay(best.week)}. Most worse: ${worst.worse}, in the week to `
@@ -318,7 +313,7 @@ function countyChart(place, weekly, start) {
   const highest = Math.max(...values);
   return {
     title: countyTitle(place.name, weekly, values),
-    note: CAN_POINT ? 'Click a week to start the map there.' : '',
+    note: CAN_POINT && !place.print ? 'Click a week to start the map there.' : '',
     key: comparedKey(weeks, start),
     summary: `The worst Drought Monitor category covering 10% or more of ${place.name}, week by week, ${shortDay(weeks[0])} to `
       + `${shortDay(weeks[latest])}. Highest: ${named(highest)}. On ${shortDay(weeks[start])}: ${named(values[start])}. Latest: ${named(values[latest])}.`,

@@ -26,12 +26,13 @@ def turn_title(maps, weeks):
     """The title when the latest weeks all went one way after a week that went the other way, else None."""
     signs = [(b > w) - (b < w) for b, w in (moved(maps[i], maps[i + 1]) for i in range(len(maps) - 1))]
     way = next((s for s in reversed(signs) if s), 0)
-    if not way or -way not in signs or not any(signs[-8:]):
+    if not way or -way not in signs:
         return None
     last_other = len(signs) - 1 - signs[::-1].index(-way)
     turn = next(i for i in range(last_other + 1, len(signs)) if signs[i])      # the week before the first of the run
     better, worse = moved(maps[turn], maps[-1])
-    if max(better, worse) < 10:
+    most, few = (better, worse) if way > 0 else (worse, better)
+    if sum(1 for s in signs[turn:] if s) < 2 or most < 10 or most < 2 * few:
         return None
     count = lambda n: f'{n} {"county" if n == 1 else "counties"}'
     if way > 0:

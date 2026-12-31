@@ -87,7 +87,7 @@ function countyTitle(name, mine, classes) {
     return `${name}'s one report, on ${shortDay(newest.date)}, says ${says}`;
   }
   if (mine.every((r) => r.level === newest.level)) {
-    return `${name}'s ${mine.length} reports all say ${says}`;
+    return `${name}'s ${mine.length} reports ${mine.length === 2 ? 'both' : 'all'} say ${says}`;
   }
   if (oldest.level === newest.level) {
     return `${name}'s newest report, on ${shortDay(newest.date)}, says ${says}, like its first`;
@@ -252,7 +252,7 @@ export function build(place, [points, period]) {
   const newest = picked[picked.length - 1];
   return {
     title,
-    note: 'Darker brown is drier. Point at a mark to read its report.',
+    note: `Darker brown is drier.${place.print ? '' : ' Point at a mark to read its report.'}`,
     key: keyOf(place, whose),
     summary: `${plural(picked.length, 'report')}${{ own: ` from ${place.name}`, near: ` from the counties around ${place.name}`, all: '' }[whose]}, `
       + `${shortDay(period.first)} to ${shortDay(period.last)}: ${countsText(picked, classes)}. `

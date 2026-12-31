@@ -345,7 +345,6 @@ function countyNumbers(fips) {
   return numberBlock(`${names[fips] || fips}, last 12 months`, [
     ['Weeks in drought (D1 or worse)', `${inDrought} of ${values.length}`],
     ['Worst category', categoryWords(worst)],
-    ['Weeks in that category', String(values.filter((c) => c === worst).length)],
     ['Last change', changed],
   ]);
 }

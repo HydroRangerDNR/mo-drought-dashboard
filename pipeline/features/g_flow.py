@@ -170,9 +170,9 @@ def state_flow_take():
     then = FLOW_SHARES.get(to_date(FLOW_TIME) - dt.timedelta(weeks=4))
     if then is not None:
         worst = max(FLOW_SHARES, key=FLOW_SHARES.get)
-        peak = (f" and peaked at {round(FLOW_SHARES[worst])}% in {part_of_month(worst)}"
+        peak = (f"; the year's peak was {round(FLOW_SHARES[worst])}%, in {part_of_month(worst)}"
                 if FLOW_SHARES[worst] >= max(now, then) + 3 else "")
-        parts.append(f"The share below normal was {round(then)}% four weeks ago{peak}.")
+        parts.append(f"Four weeks ago {round(then)}% were below normal{peak}.")
     return " ".join(parts)
 
 

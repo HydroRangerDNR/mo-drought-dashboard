@@ -83,11 +83,11 @@ class StreamflowView(unittest.TestCase):
             there = [g for g in ranked if region(self.counties[g["fips"]]) == found[1]]
             self.assertEqual((int(found[2]), int(found[3])), (sum(g["pctl"] > 75 for g in there), len(there)), take)
         shares = self.daily_shares()
-        found = re.search(r"(\d+)% four weeks ago", take)
+        found = re.search(r"Four weeks ago (\d+)% were below normal", take)
         if found:
             then = dt.date.fromisoformat(self.chart["time"][:10]) - dt.timedelta(weeks=4)
             self.assertEqual(int(found[1]), round(shares[(then - dt.date.fromisoformat(self.start)).days]), take)
-        found = re.search(r"peaked at (\d+)% in (early |mid-|late )(\w+)", take)
+        found = re.search(r"peak was (\d+)%, in (early |mid-|late )(\w+)", take)
         if found:
             most = max(s for s in shares if s is not None)
             last = dt.date.fromisoformat(self.start) + dt.timedelta(days=shares.index(most))

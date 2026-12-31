@@ -13,6 +13,7 @@ const ROOMY = 80;          // px: a lower plot has no room for the words under t
 
 const side = (gap) => (gap < 0 ? 'below' : 'above');
 const amount = (gap, digits = 1) => `${Number(Math.abs(gap).toFixed(digits))} in`;
+const gapText = (gap, digits) => (Math.abs(gap) < 0.05 ? 'about normal' : `${amount(gap, digits)} ${side(gap)}`);
 const countOf = (n) => plural(n, 'county', 'counties');
 
 // "68 counties are behind normal rain by 4.6 in on average, 31 are ahead by 5.4 in".
@@ -86,7 +87,7 @@ export function buildState(place, file) {
     type: 'line', data: pointsOf(gaps).map((p) => ({ x: p.day, y: p.gap, i: p.i })), pointRadius: 0, pointHoverRadius: 0, ...style,
   });
   const groups = [[above, classes[classes.length - 1][0], 'above'], [below, classes[0][0], 'below']].filter(([g]) => g);
-  const ends = [{ gap: all[newest], text: `Average ${amount(all[newest], 2)} ${side(all[newest])}`, short: amount(all[newest], 2) },
+  const ends = [{ gap: all[newest], text: `Average ${gapText(all[newest], 2)}`, short: amount(all[newest], 2) },
     ...groups.map(([g, , word]) => ({ gap: g.gaps[newest], text: `${amount(g.gaps[newest])} ${word}`, short: amount(g.gaps[newest]) }))];
   return {
     title: titleOf(below, above, state.length),
@@ -94,10 +95,13 @@ export function buildState(place, file) {
     key: [...groups.map(([g, color, word], i) => ({ color, text: `${i ? g.count : countOf(g.count)} ${word}${place.phone ? '' : ' normal'}` })),
       { color: NAVY, text: 'Average of all', mark: 'line' }],
     summary: `Average gap between rain and normal rain, day by day for ${state.length} days. `
-      + `${groups.map(([g, , word]) => `${countOf(g.count)} now 1 in or more ${word} normal: ${amount(g.gaps[newest])} ${word} on average`).join('. ')}`
-      + `${groups.length ? '. ' : ''}All counties: ${amount(all[newest], 2)} ${side(all[newest])} normal.`,
-    table: { columns: ['to the morning of', 'all counties, in from normal', 'counties now below, in from normal', 'counties now above, in from normal'],
-      rows: state.map((t, i) => [isoOf(t.day), ...[all, below && below.gaps, above && above.gaps].map((g) => (g ? Number(g[i].toFixed(2)) : null))]) },
+      + groups.map(([g, , word]) => `${countOf(g.count)} now 1 in or more ${word} normal: ${gapText(g.gaps[newest])} on average. `).join('')
+      + `All counties: ${gapText(all[newest], 2)}.`,
+    table: {
+      columns: ['to the morning of', ...['all counties', 'counties now below', 'counties now above'].map((who) => `${who}, in from normal`)],
+      rows: state.map((t, i) => [isoOf(t.day),
+        ...[all, below && below.gaps, above && above.gaps].map((gaps) => (gaps ? Number(gaps[i].toFixed(2)) : null))]),
+    },
     config: chartConfig({
       type: 'line',
       datasets: [
@@ -117,8 +121,8 @@ export function buildState(place, file) {
         filter: (item) => item.datasetIndex === 0 && item.raw.i !== undefined,
         callbacks: {
           title: (items) => (items.length ? `By ${hourAndDay(startOf(isoOf(state[items[0].raw.i].day)))}` : ''),
-          label: ({ raw: { i } }) => [...groups.map(([g, , word]) => `The ${countOf(g.count)} now ${word} normal: ${amount(g.gaps[i])} ${side(g.gaps[i])}`),
-            `Average of all counties: ${amount(all[i], i === newest ? 2 : 1)} ${side(all[i])}`],
+          label: ({ raw: { i } }) => [...groups.map(([g, , word]) => `The ${countOf(g.count)} now ${word} normal: ${gapText(g.gaps[i])}`),
+            `Average of all counties: ${gapText(all[i], i === newest ? 2 : 1)}`],
         },
       },
       padding: { right: place.phone ? 52 : 134 },

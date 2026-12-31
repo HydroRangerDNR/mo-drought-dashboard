@@ -54,7 +54,8 @@ def check(c, lab, base):
             wrong.append((fips, 'the last good rain', date, sure, good[-1:]))
         week = [v for v in values[-7:] if v is not None]
         if good and good[-1] in days[-7:]:
-            expected = [f' {sum(1 for v in week if v >= 0.01)} of the last 7 days ', f'on {short(days[-7:][values[-7:].index(max(week))])} ({max(week):.2f} in']
+            wettest = short(days[-7:][values[-7:].index(max(week))])
+            expected = [f' {sum(1 for v in week if v >= 0.01)} of the last 7 days ', f'on {wettest} ({max(week):.2f} in']
         elif date:
             gone = (dt.date.fromisoformat(days[-1]) - dt.date.fromisoformat(date)).days
             expected = [f' {short(date)}'] + ([f'{gone} days'] if sure and fips != '29000' else []) + ([] if sure else ['last known'])

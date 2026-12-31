@@ -125,8 +125,28 @@ def check_missing(c, lab):
             and 'config' not in found['none'], found)
 
 
+def check_map_link(c, lab):
+    """A tank stands for its lake on the map, the dams for nothing; a county on the map lights up its lakes' tanks."""
+    found = lab.page.evaluate('''async () => {
+      const { loadJSON } = await import("./js/data.js");
+      const { build } = await import("./js/dock/res.js");
+      const file = await loadJSON("dock/res.json");
+      const place = { view: "res", fips: "29000", statewide: true, name: "Missouri", county: null, counties: new Map(), width: 1390,
+                      height: 135, meta: await loadJSON("meta.json") };
+      const all = build(place, [file]);
+      const taney = build({ ...place, fips: "29213", statewide: false, name: "Taney County" }, [file]);
+      return { points: all.config.data.datasets[0].data.map((_, index) => (all.placeOf({ index }) || {}).point || null),
+               lakes: file.lakes.map((lake) => lake.id), lit: all.elementsOf({ fips: "29213" }).map(({ index }) => file.lakes[index].id),
+               own: [0, 2].map((datasetIndex) => taney.placeOf({ datasetIndex }).point) };
+    }''')
+    c.check('res: tanks and lines stand for their lakes on the map, and Taney County lights up its two lakes',
+            found['points'] == found['lakes'] + [None] and sorted(found['lit']) == ['bull_shoals', 'table_rock']
+            and found['own'] == ['bull_shoals', 'table_rock'], found)
+
+
 def check(c, lab, base):
     points = fetch(base, 'views/res.geojson')['features']
     check_tanks(c, lab, base, points)
     check_counties(c, lab, base, points)
     check_missing(c, lab)
+    check_map_link(c, lab)

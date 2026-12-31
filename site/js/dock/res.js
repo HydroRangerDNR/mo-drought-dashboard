@@ -87,7 +87,8 @@ function tanksTitle(place, file, nearest, shown) {
     return 'No lake level to compare with normal pool today';
   }
   const how = `${lake.full === null ? '' : `${fullText(lake)} and `}${poolText(lake.feet)}`;
-  return shown < file.lakes.length ? `The ${shown} lowest of ${file.lakes.length} lakes. ${lake.name}: ${how}`
+  const compared = file.lakes.filter(({ feet }) => feet !== null).length;   // the headline's count
+  return shown < compared ? `The ${shown} lowest of ${compared} lakes. ${lake.name}: ${how}`
     : `${lake.name} is the lowest: ${how}`;
 }
 

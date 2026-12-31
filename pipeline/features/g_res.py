@@ -2,6 +2,8 @@
 # The bottom chart (site/js/dock/res.js) shows every lake as a tank statewide, and the last 13 months of a county's own
 # lakes. Everything here comes from the numbers of f_reservoirs.py, so the chart, the card and the map agree.
 
+from itertools import takewhile
+
 # Where the lakes lie, for the paragraph: (words that end "The lowest lakes are ...", lake ids).
 LAKE_AREAS = [
     ("on the White River along the Arkansas line", ("table_rock", "bull_shoals", "norfork")),
@@ -19,12 +21,19 @@ def and_list(words):
 
 
 def low_sentence():
-    """The part of the state with the lowest lake, and the low lakes there."""
-    low = sorted((n for n in RES_NUMBERS if n["feet"] is not None and n["feet"] < LOW_FEET), key=lowest_first)
+    """The part of the state with the lowest lake, and the lowest lakes there. The list ends at the first lake of another
+    area, so that no lake left out is lower than one it names."""
+    ranked = sorted((n for n in RES_NUMBERS if n["feet"] is not None), key=lowest_first)
+    if not ranked:
+        return "No lake level can be compared with normal pool today."
+    low = [n for n in ranked if n["feet"] < LOW_FEET]
     if not low:
         return "No lake is more than 2 ft below its normal pool."
     words, ids = next(area for area in LAKE_AREAS if low[0]["lake"]["id"] in area[1])
-    here = [n["lake"]["short"] for n in low if n["lake"]["id"] in ids]
+    tied = [n["lake"] for n in low if n["feet"] == low[0]["feet"]]
+    if any(lake["id"] not in ids for lake in tied):      # equally low in two parts of the state
+        return f"The lowest lakes are {and_list([lake['short'] for lake in tied])}."
+    here = [n["lake"]["short"] for n in takewhile(lambda n: n["lake"]["id"] in ids, low)]
     return f"The lowest {'lake is' if len(here) == 1 else 'lakes are'} {words}: {and_list(here)}."
 
 
@@ -53,6 +62,8 @@ def lake_state(n):
         return f"{name} has no recent reading."
     if not n["compared"]:
         return f"Ameren Missouri lowers {name} each winter on a schedule, so it is not compared with a normal pool."
+    if n["feet"] is None:
+        return f"{name} is at {n['pool']:.1f} ft above sea level. Its normal pool is not available today."
     if n["since"]:
         return f"{name} has been below its normal pool since {since_text(n['since'])}."
     return f"{name} is {'at' if n['feet'] == 0 else 'above'} its normal pool."
@@ -62,10 +73,6 @@ def lake_sentences(n):
     """All a county's paragraph says about its one lake: how long it has been low, which way it goes, a year ago."""
     year = "" if n["feet_year_ago"] is None else f" A year ago it was {low_first(vs_normal_text(n['feet_year_ago']))}."
     return f"{lake_state(n)}{moved(n)}{year}"
-
-
-def low_first(text):
-    return text[:1].lower() + text[1:]
 
 
 def res_take(place):
@@ -84,21 +91,25 @@ def res_take(place):
     if place["fips"] in MISSOURI_RIVER_COUNTIES and full is not None:
         return ("Six dams upstream, from Montana to South Dakota, help feed the Missouri River here. Their storage for dry "
                 f"years is {'full' if full >= 100 else f'{round(full)}% full'}.")
-    return lake_state(lakes_by_distance(place)[0][1]) + " It is the nearest lake on this list."
+    return lake_state(lakes_by_distance(place)[0][1]) + " It is the nearest lake on the map."
 
 
 def lake_hover(n, sep=":"):
     """'Table Rock Lake: 6.7 ft below normal pool'."""
-    if n["pool"] is not None and not n["compared"]:
-        return f"{n['lake']['name']}{sep} {n['pool']:.1f} ft, not compared with normal"
-    return f"{n['lake']['name']}{sep} {low_first(vs_normal_text(n['feet']))}"
+    if n["pool"] is None:
+        words = "no recent reading"
+    elif n["feet"] is None:
+        words = f"{n['pool']:.1f} ft, {'normal pool not available' if n['compared'] else 'not compared with normal'}"
+    else:
+        words = low_first(vs_normal_text(n["feet"]))
+    return f"{n['lake']['name']}{sep} {words}"
 
 
 def res_hover(place):
     lakes = county_lakes(place)
     if lakes:
         return [lake_hover(n) for n in lakes]
-    return ["No lake on this list", f"Nearest: {lake_hover(lakes_by_distance(place)[0][1], ',')}"]
+    return ["No lake on the map is in this county", f"Nearest: {lake_hover(lakes_by_distance(place)[0][1], ',')}"]
 
 
 tailor_view("res", take=res_take, hover=res_hover,
@@ -113,19 +124,16 @@ def rounded(v, digits=1):
 def lake_entry(n):
     """One tank of the chart: the numbers of the card and the pop-up, plus the storage in acre-feet."""
     record = n["record"]
-    tops = record.get("conservation_days") or {}
     shown = n["conservation"] is not None
-    # The Wappapello summer pool is held in its flood storage: that is planned, not a flood.
-    winter = min(record["normal_days"].values()) if record.get("normal_days") else None
+    storage, top = storage_and_top(record)
     return {"id": n["lake"]["id"], "name": n["lake"]["name"], "short": n["lake"]["short"], "compared": n["compared"],
             "class": n["class"], "pool": rounded(n["pool"], 2), "normal": rounded(normal_today(record), 1) if n["feet"] is not None else None,
             "feet": n["feet"], "change_7_days": n["change"], "since": n["since"],
             "since_text": since_text(n["since"]) if n["since"] else None,
             "full": rounded(n["conservation"], 2), "flood": rounded(n["flood"], 2),
-            "storage": acre_feet(record["latest_storage"]) if shown else None,
+            "storage": acre_feet(storage) if shown else None,
             "lowest_storage": acre_feet(record["conservation_bottom"]) if shown else None,
-            "full_storage": acre_feet(tops[max(tops)]) if shown else None,
-            "summer_pool": bool(shown and n["lake"]["storage_levels"] and normal_today(record) > winter + 0.05)}
+            "full_storage": acre_feet(top) if shown else None}
 
 
 def system_entry():
@@ -137,10 +145,13 @@ def system_entry():
 
 
 def lake_days(n):
-    """13 months of the pool and the normal pool of a lake, one value per day (None = no reading)."""
-    first_day = dt.date.fromisoformat(RES_FIRST_DAY)
-    return {"pool": series_for_days(n["record"]["pool_days"], first_day, feet_2),
-            "normal": series_for_days(n["record"].get("normal_days") or {}, first_day, feet_2) if n["compared"] else None}
+    """13 months of the pool and the normal pool of a lake and the feet between them, rounded as on the card, one value
+    per day (None = no reading)."""
+    first_day, pools, normals = dt.date.fromisoformat(RES_FIRST_DAY), n["record"]["pool_days"], n["record"].get("normal_days") or {}
+    feet = {day: feet_from_normal(pool, normals.get(day)) for day, pool in pools.items()}
+    return {"pool": series_for_days(pools, first_day, feet_2),
+            "normal": series_for_days(normals, first_day, feet_2) if n["compared"] else None,
+            "feet": series_for_days(feet, first_day, tenths) if n["compared"] else None}
 
 
 def county_entry(place):

@@ -149,6 +149,7 @@ def check(c, lab, base):
         title, tied = lab.build('soil', fips)['title'], dry.count(share) - 1
         place = 'Last' if share == 0 else ordinal(rank)
         card = f'>{place}, tied with {tied}<' if tied else f'>{place} of {len(rows)}<'
-        if title != county_title(names[fips], share, rank, tied, len(rows)) or card not in panels[fips]['soil']['nums_html']:
+        ranked = tied == len(rows) - 1 or card in panels[fips]['soil']['nums_html']     # no rank when all are the same
+        if title != county_title(names[fips], share, rank, tied, len(rows)) or not ranked:
             wrong.append((title, rank, share, tied))
     c.check('soil: the title of each county has its share and rank, and its card the same', not wrong, wrong[:3])

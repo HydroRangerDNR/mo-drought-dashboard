@@ -230,7 +230,7 @@ def check_rail(c, page, base):
     u.open_site(page, base, f'{HASH}&county=29027')
     callaway = u.text_of(page, '#nums')
     c.check('county rail (Callaway, no lake): the nearest lake and the Missouri River dams',
-            'Nearest lake on the list: Mark Twain Lake' in callaway and 'Missouri River reservoirs upstream' in callaway, callaway[:200])
+            'Nearest: Mark Twain Lake' in callaway and 'Missouri River reservoirs upstream' in callaway, callaway[:200])
 
 
 def check_keyboard(c, page, base, features):

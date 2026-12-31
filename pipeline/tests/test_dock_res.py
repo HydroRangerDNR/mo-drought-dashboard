@@ -72,7 +72,8 @@ class ReservoirDock(unittest.TestCase):
                 self.assertIsNone(BAD_TEXT.search(text), f"{fips}: {text}")
             entry = self.dock["counties"].get(fips, {})
             for lake_id in entry.get("lakes") or entry.get("near", [])[:1]:
-                self.assertIn(self.lakes[lake_id]["name"], take, fips)
+                about_dams = "near" in entry and "Six dams upstream" in take     # a county on the Missouri River
+                self.assertTrue(about_dams or self.lakes[lake_id]["name"] in take, f"{fips}: {take}")
                 self.assertIn(self.lakes[lake_id]["name"], " ".join(lines), fips)
 
 

@@ -10,7 +10,7 @@ LAKE_AREAS = [
     ("in southeast Missouri", ("clearwater", "wappapello")),
 ]
 LOW_FEET = -2      # feet: the map's class "within 2 ft of normal" ends here
-NEAREST_LAKES = 6  # lakes the chart shows on a phone, where 13 tanks do not fit
+NEAREST_LAKES = 6  # the most lakes the chart can show on a phone, where 13 tanks do not fit
 
 
 def and_list(words):
@@ -18,18 +18,14 @@ def and_list(words):
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
-def low_sentences():
-    """The part of the state with the lowest lake and its low lakes, then the other low lakes."""
+def low_sentence():
+    """The part of the state with the lowest lake, and the low lakes there."""
     low = sorted((n for n in RES_NUMBERS if n["feet"] is not None and n["feet"] < LOW_FEET), key=lowest_first)
     if not low:
         return "No lake is more than 2 ft below its normal pool."
     words, ids = next(area for area in LAKE_AREAS if low[0]["lake"]["id"] in area[1])
     here = [n["lake"]["short"] for n in low if n["lake"]["id"] in ids]
-    others = [n["lake"]["short"] for n in low if n["lake"]["id"] not in ids]
-    text = f"The lowest {'lake is' if len(here) == 1 else 'lakes are'} {words}: {and_list(here)}."
-    if others:
-        text += f" {and_list(others)} {'is' if len(others) == 1 else 'are'} also more than 2 ft below normal pool."
-    return text
+    return f"The lowest {'lake is' if len(here) == 1 else 'lakes are'} {words}: {and_list(here)}."
 
 
 def year_sentence():
@@ -38,7 +34,7 @@ def year_sentence():
     if not pairs:
         return ""
     now, then = sum(a for a, _ in pairs), sum(b for _, b in pairs)
-    return f" A year ago {then} of these {len(pairs)} lakes were below normal pool. Now {now} {'is' if now == 1 else 'are'}."
+    return f" A year ago {then} of these {len(pairs)} lakes {'was' if then == 1 else 'were'} below normal pool. Now {now} {'is' if now == 1 else 'are'}."
 
 
 def moved(n):
@@ -72,33 +68,23 @@ def low_first(text):
     return text[:1].lower() + text[1:]
 
 
-def river_sentence(place):
-    full, _ = system_shares()
-    if place["fips"] not in MISSOURI_RIVER_COUNTIES or full is None:
-        return ""
-    return (" The Missouri River here gets part of its water from six dams upstream, from Montana to South Dakota. Their "
-            f"storage for dry years is {'full' if full >= 100 else f'{round(full)}% full'}.")
-
-
 def res_take(place):
+    """A county without a lake: the dams upstream where the Missouri River touches it, else how long its nearest lake has
+    been low. (Which lake is nearest, and its level, are in the chart's title and the card.)"""
     if RES_NEWEST is None:
         return "Reservoir levels are not available today."
     if place is None:
-        return low_sentences() + year_sentence()
+        return low_sentence() + year_sentence()
     lakes = county_lakes(place)
     if len(lakes) == 1:
-        return lake_sentences(lakes[0]) + river_sentence(place)
+        return lake_sentences(lakes[0])
     if lakes:
-        return " ".join(lake_state(n) for n in lakes) + river_sentence(place)
-    miles, n = lakes_by_distance(place)[0]
-    where = f"The nearest lake on this list is {n['lake']['name']}, about {round(miles)} miles away."
-    if n["pool"] is None:
-        how = " It has no recent reading."
-    elif n["feet"] is None:
-        how = " Ameren Missouri lowers it each winter on a schedule, so it is not compared with a normal pool."
-    else:
-        how = f" It is {low_first(vs_normal_text(n['feet']))}."
-    return where + how + river_sentence(place)
+        return " ".join(lake_state(n) for n in lakes)
+    full, _ = system_shares()
+    if place["fips"] in MISSOURI_RIVER_COUNTIES and full is not None:
+        return ("Six dams upstream, from Montana to South Dakota, help feed the Missouri River here. Their storage for dry "
+                f"years is {'full' if full >= 100 else f'{round(full)}% full'}.")
+    return lake_state(lakes_by_distance(place)[0][1]) + " It is the nearest lake on this list."
 
 
 def lake_hover(n, sep=":"):
@@ -134,6 +120,7 @@ def lake_entry(n):
     return {"id": n["lake"]["id"], "name": n["lake"]["name"], "short": n["lake"]["short"], "compared": n["compared"],
             "class": n["class"], "pool": rounded(n["pool"], 2), "normal": rounded(normal_today(record), 1) if n["feet"] is not None else None,
             "feet": n["feet"], "change_7_days": n["change"], "since": n["since"],
+            "since_text": since_text(n["since"]) if n["since"] else None,
             "full": rounded(n["conservation"], 2), "flood": rounded(n["flood"], 2),
             "storage": acre_feet(record["latest_storage"]) if shown else None,
             "lowest_storage": acre_feet(record["conservation_bottom"]) if shown else None,
@@ -146,7 +133,7 @@ def system_entry():
     if full is None:
         return None
     return {"date": SYSTEM_DATE, "full": rounded(full, 2), "flood": rounded(flood, 2), "storage": million_af(SYSTEM_DAYS[SYSTEM_DATE]),
-            "full_storage": million_af(SYSTEM_ZONES["flood_base"])}
+            "full_storage": million_af(SYSTEM_ZONES["flood_base"]), "lowest_storage": million_af(SYSTEM_ZONES["permanent_top"])}
 
 
 def lake_days(n):

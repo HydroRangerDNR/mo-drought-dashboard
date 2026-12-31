@@ -58,6 +58,9 @@ def check_tanks(c, lab, base, points):
     zones, stored = river['zones'], last(river['daily']['storage'])
     full = percent_full(stored, zones['flood_base'], zones['permanent_top'])
     dams = rows[next(name for name in rows if 'dams' in name)]
+    c.check('res: the dams\' row has its storage in all three columns',
+            [dams[k] for k in ('storage, acre-feet', 'storage at normal pool', 'storage at lowest working level')]
+            == [round(stored, 1), zones['flood_base'], zones['permanent_top']], dams)
     c.check('res: the dams\' tank is the Corps\' storage for dry years', abs(dams['percent full'] - full) <= 0.5, (dams, full))
 
 

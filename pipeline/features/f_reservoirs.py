@@ -435,8 +435,12 @@ def below_since(record):
 
 
 def since_text(since):
-    """'Jul 14', or 'before Nov 30, 2025' when the lake was already low on the first day of the 13 months."""
-    return f"before {day_text(since)}, {since[:4]}" if since <= RES_FIRST_DAY else day_text(since)
+    """'Jul 14'; 'Dec 5, 2025' when the day was nearly a year ago or more; 'before Nov 30, 2025' when the lake was
+    already low on the first day of the 13 months."""
+    if since <= RES_FIRST_DAY:
+        return f"before {day_text(since)}, {since[:4]}"
+    long_ago = TODAY - dt.date.fromisoformat(since) > dt.timedelta(days=330)
+    return f"{day_text(since)}, {since[:4]}" if long_ago else day_text(since)
 
 
 def week_change_text(change):
@@ -667,8 +671,7 @@ def system_rows():
     year_ago = (dt.date.fromisoformat(SYSTEM_DATE) - dt.timedelta(days=365)).isoformat()
     if year_ago in SYSTEM_DAYS:
         rows.append(("A year earlier", f"{million_af(SYSTEM_DAYS[year_ago]):.1f} million acre-feet", False))
-    return rows + [("Storage for dry years is full at", f"{million_af(SYSTEM_ZONES['flood_base']):.1f} million acre-feet", False),
-                   ("Storage for dry years now", storage_text(full, flood), False)]
+    return rows + [("Storage for dry years", storage_text(full, flood), False)]
 
 
 def wrapping_rows_html(rows):
@@ -715,16 +718,17 @@ NORMAL_POOL_NOTE = "Normal pool: the level the lake is normally held at for the 
 
 def lake_table_html(numbers):
     """Lake | vs normal pool | 30-day change | below normal since, in the design K table style (rows_html, four
-    columns), the lowest lake first. The storage and the 7-day change of each lake are in the bottom chart."""
+    columns), the lowest lake first. The storage and the 7-day change of each lake are in the bottom chart. Names and
+    headings stay on one line, so that the 13 lakes and the dams fit in the card above the chart at 1440 x 900."""
     cell = f'padding:1px 0 1px 6px;border-bottom:1px solid {LINE};text-align:right;white-space:nowrap;vertical-align:top'
     head_cell = f'padding:1px 0 2px 6px;border-bottom:1px solid {LINE};text-align:right;font-weight:600;color:{INK2};vertical-align:bottom'
     head = (f'<tr><td style="padding:1px 0 2px;border-bottom:1px solid {LINE};font-weight:600;color:{INK2};vertical-align:bottom">Lake</td>'
-            f'<td style="{head_cell}">Vs normal pool</td><td style="{head_cell}">30-day change</td>'
-            f'<td style="{head_cell}">Below since</td></tr>')
+            f'<td style="{head_cell}">Vs normal</td><td style="{head_cell}">30 days</td>'
+            f'<td style="{head_cell}">Low since</td></tr>')
     rows = []
     for n in sorted(numbers, key=lowest_first):
         vs_normal = "Not compared" if n["pool"] is not None and not n["compared"] else feet_cell(n["feet"])
-        rows.append(f'<tr><td style="padding:1px 0;border-bottom:1px solid {LINE};vertical-align:top;line-height:1.3">'
+        rows.append(f'<tr><td style="padding:1px 0;border-bottom:1px solid {LINE};vertical-align:top;line-height:1.3;white-space:nowrap">'
                     f'{esc(n["lake"]["short"])}</td><td style="{cell}">{esc(vs_normal)}</td>'
                     f'<td style="{cell}">{esc(change_cell(n["month_change"]))}</td>'
                     f'<td style="{cell}">{esc(since_text(n["since"]) if n["since"] else "")}</td></tr>')
@@ -755,19 +759,19 @@ def reservoir_numbers(place):
         return panel_html(head_html("Reservoir levels"), empty_html("Reservoir levels are not available. See Sources."))
     parts = [head_html(f"Reservoir levels, {day_text(RES_NEWEST.astimezone(CENTRAL))}")]
     if place is None:
-        parts += [lake_table_html(RES_NUMBERS), small_html(NORMAL_POOL_NOTE)]
+        lakes = RES_NUMBERS
+        parts.append(lake_table_html(lakes))
     else:
         lakes = county_lakes(place)
         heads = [n["lake"]["name"] for n in lakes]
         if not lakes:
             miles, nearest = lakes_by_distance(place)[0]
-            lakes, heads = [nearest], [f"Nearest lake on the list: {nearest['lake']['name']}, about {round(miles)} miles away"]
+            lakes, heads = [nearest], [f"Nearest: {nearest['lake']['name']}, about {round(miles)} miles away"]
         for head, n in zip(heads, lakes):
             parts += [group_html(head), wrapping_rows_html(lake_rows(n))]
-        parts.append(small_html(NORMAL_POOL_NOTE if any(n["compared"] for n in lakes) else NOT_COMPARED_LINE))
     if place is None or place["fips"] in MISSOURI_RIVER_COUNTIES:
-        parts += [group_html("Missouri River reservoirs upstream (six dams, Montana to South Dakota)"),
-                  wrapping_rows_html(system_rows())]
+        parts += [group_html("Missouri River reservoirs upstream (six dams)"), wrapping_rows_html(system_rows())]
+    parts.append(small_html(NORMAL_POOL_NOTE if any(n["compared"] for n in lakes) else NOT_COMPARED_LINE))
     return panel_html(*parts)
 
 

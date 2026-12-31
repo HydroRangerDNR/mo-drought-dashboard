@@ -105,7 +105,7 @@ function tankTip(lake) {
     capital(fullText(lake)),
     lake.summer_pool ? 'Its higher summer level is kept in the flood storage' : '',
     lake.change_7_days === null ? '' : changeText(lake.change_7_days),
-    lake.since ? `Below normal pool since ${shortDay(lake.since)}` : '',
+    lake.since ? `Below normal pool since ${lake.since_text}` : '',
   ].filter(Boolean);
 }
 

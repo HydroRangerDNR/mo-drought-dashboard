@@ -43,7 +43,7 @@ def rank_words(value, values, top, bottom, from_top):
     return f"{'' if n == 1 else ordinal(n) + ' '}{word}", len(values) - above - below - 1
 
 
-def rank_text(words, tied, count, unit=""):
+def rank_line(words, tied, count, unit=""):
     """'40th driest of 115', 'Tied for wettest of 115 counties' (unit " counties")."""
     return cap1(f"{'tied for ' if tied else ''}{words} of {count}{unit}")
 
@@ -104,7 +104,7 @@ SOIL_STATE = grid_shares("soil")
 
 
 def soil_rank_text(row, unit=""):
-    return rank_text(row["words"], row["tied"], len(SOIL_RANKING), unit)
+    return rank_line(row["words"], row["tied"], len(SOIL_RANKING), unit)
 
 
 def soil_end(rows):
@@ -169,8 +169,8 @@ def soil_numbers(place):
     rows = [(f"Soil moisture, 0-100 cm{day}", f"{SPORT_LABELS[k]} percentile" if k is not None else NA,
              k is not None and k <= 2),                                    # headline.js reads this row by its label
             ("Rank among counties", soil_rank_text(row), False),
-            (f"Share of {area_word(place)} in the driest 10%", cap1(part_words(row["driest10"])), False),
-            ("Share of Missouri in the driest 10%", cap1(part_words(sum(SOIL_STATE[:2]))), False)]
+            (f"Share of {area_word(place)} in the driest 10%", f"{round(row['driest10'])}%", False),
+            ("Share of Missouri in the driest 10%", f"{round(sum(SOIL_STATE[:2]))}%", False)]
     rule = small_html("Red: driest 10% for the date.") if rows[0][2] else ""
     return panel_html(head, shares_html("soil", place), rows_html(rows), rule)
 
@@ -277,7 +277,7 @@ def eddi_numbers(place):
         rows = [("County average, 2 weeks", f"above {eddi_years(z)}" if is_num(z) else NA, False),
                 ("Past week", f"above {eddi_years(zs[WEEK])}" if zs else NA, False),
                 ("Rank among counties",
-                 rank_text(*rank_words(z, list(EDDI.values()), "strongest", "weakest", from_top=z >= EDDI_HIGH_Z), len(EDDI))
+                 rank_line(*rank_words(z, list(EDDI.values()), "strongest", "weakest", from_top=z >= EDDI_HIGH_Z), len(EDDI))
                  if is_num(z) else NA, False),
                 ("Flash drought signal", flash_signal(place["fips"]), False)]
     note = small_html("Flash drought signal: high demand over dry soil, or a sudden jump in drought level.")

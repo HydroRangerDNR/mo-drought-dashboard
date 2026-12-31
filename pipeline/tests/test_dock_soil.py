@@ -18,7 +18,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 FEATURES = os.path.join(ROOT, "pipeline", "features")
-RULES = {"g_soil.py": ["EDDI_STEP", "WEEK", "part_words", "cap1", "rank_words", "rank_text", "area_word", "soil_dryness",
+RULES = {"g_soil.py": ["EDDI_STEP", "WEEK", "part_words", "cap1", "rank_words", "rank_line", "area_word", "soil_dryness",
                        "eddi_cut", "eddi_years", "eddi_turn"],
          "f_scorecard.py": ["eddi_percentile"]}
 BAD_TEXT = re.compile(r"\bNone\b(?! of| ?<)|\bNaN\b|\bnan\b|\bundefined\b|\bnull\b|—")
@@ -66,8 +66,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(words(3, values, "driest", "wettest", False), ("3rd wettest", 0))
         self.assertEqual(words(3, values, "driest", "wettest", True), ("5th driest", 0))
         self.assertEqual(words(1, values, "driest", "wettest", False), ("wettest", 1))
-        self.assertEqual(self.r["rank_text"]("2nd driest", 1, 7, " counties"), "Tied for 2nd driest of 7 counties")
-        self.assertEqual(self.r["rank_text"]("driest", 0, 7), "Driest of 7")
+        self.assertEqual(self.r["rank_line"]("2nd driest", 1, 7, " counties"), "Tied for 2nd driest of 7 counties")
+        self.assertEqual(self.r["rank_line"]("driest", 0, 7), "Driest of 7")
 
     def test_dryness_puts_the_driest_ten_percent_first(self):
         key = self.r["soil_dryness"]

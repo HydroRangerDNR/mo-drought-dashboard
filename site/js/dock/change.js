@@ -4,6 +4,7 @@
 // year. The time since the start week the reader picked, which is what the map compares, is shaded under a bracket.
 // A click on a week makes it the start week. All from data/dm_weekly.json, with the card's own 10% rule.
 import { extraParam } from '../state.js';
+import { dayText } from '../text.js';
 import {
   chartConfig, timeScale, dayNumber, shortDay, textOn, FONT_FAMILY, GRID, INK, INK2, NAVY,
 } from './tools.js';
@@ -15,17 +16,53 @@ export const START_PARAM = 'change';          // the start week in the page addr
 export const PICK_EVENT = 'dd:change-start';  // a week picked in the chart, for the mode: { detail: { week } }
 const DEFAULT_WEEKS_BACK = 4;
 
-// The index of the start week: the week named (in the file and not the latest one), else 4 weeks back.
-export function startIndexOf(weeks, date) {
-  const latest = weeks.length - 1;
-  const i = weeks.indexOf(date);
-  return i >= 0 && i < latest ? i : Math.max(0, latest - DEFAULT_WEEKS_BACK);
+// The weekly file without the weeks that have no category for any county: when the county statistics are late, the
+// newest week has only statewide numbers, and the mode then compares up to the week before.
+export function knownWeeks(weekly) {
+  const lists = Object.entries(weekly.county_worst);
+  const known = weekly.weeks.map((week, i) => i).filter((i) => lists.some(([, values]) => Number.isInteger(values[i])));
+  const pick = (values) => known.map((i) => values[i]);
+  return { ...weekly, weeks: pick(weekly.weeks), county_worst: Object.fromEntries(lists.map(([fips, values]) => [fips, pick(values)])) };
 }
 
-// A county's worst category in a week: -1 for no drought (not even abnormally dry), 0 to 4 for D0 to D4.
+// How many weeks before the latest map a week is.
+export function weeksBack(weeks, index) {
+  return Math.round((dayNumber(weeks[weeks.length - 1]) - dayNumber(weeks[index])) / 7);
+}
+
+// The index of the week that many weeks back (the first one when the file does not go back that far).
+export function indexBack(weeks, back) {
+  return Math.max(0, weeks.findLastIndex((week, i) => weeksBack(weeks, i) >= back));
+}
+
+// The index of the start week: the week named (in the file and not the latest one), else 4 weeks back.
+export function startIndexOf(weeks, date) {
+  const i = weeks.indexOf(date);
+  return i >= 0 && i < weeks.length - 1 ? i : indexBack(weeks, DEFAULT_WEEKS_BACK);
+}
+
+// A county's worst category in a week: -1 for no drought (not even abnormally dry), 0 to 4 for D0 to D4, null when the
+// week has no value for the county.
 export function categoryAt(weekly, fips, index) {
   const value = weekly.county_worst[fips][index];
-  return Number.isInteger(value) ? value : -1;
+  return Number.isInteger(value) ? value : null;
+}
+
+// Categories a county moved between two weeks: negative is better, positive is worse, null when a week has no value.
+export function stepsBetween(weekly, fips, before, after) {
+  const [then, now] = [categoryAt(weekly, fips, before), categoryAt(weekly, fips, after)];
+  return then === null || now === null ? null : now - then;
+}
+
+// ------------------------------------------------------------------ dates
+// The 12 months reach into another year for most of the year, so a date outside the latest map's year has its year.
+function dated(weeks, iso) {
+  return iso.slice(0, 4) === weeks[weeks.length - 1].slice(0, 4) ? shortDay(iso) : dayText(iso);
+}
+
+// Two dates in one sentence: "Dec 1" and "Dec 29", or "Jan 20, 2026" and "Jan 12, 2027".
+function datedPair(weeks, from, to) {
+  return from.slice(0, 4) === to.slice(0, 4) ? [shortDay(from), dated(weeks, to)] : [dayText(from), dayText(to)];
 }
 
 // ------------------------------------------------------------------ looks
@@ -37,6 +74,7 @@ const NAMES = { state: 76, county: 134, countyPhone: 44 };   // px left of the p
 const SHORT = 110;             // px: in a lower chart the names of the categories are smaller
 const UNDER = 34;              // px of the chart's height that is not plot (the dates and the space around)
 const TIP = 5;                 // px over the tallest spike, for half the number beside its tip
+const CLEAR = 16;              // px: a number keeps this far from the tip of a spike under it, or it would seem to be its
 const PEAK_LEAST = 15;         // counties: smaller spikes get no number
 const PEAKS = { page: 3, phone: 2 };   // numbers on each side
 const LAST_WEEKS = 8;          // the weeks the title counts when there was no clear turn
@@ -74,8 +112,8 @@ function comparedTime(from, to) {
 }
 
 function comparedKey(weeks, start) {
-  const latest = weeks[weeks.length - 1];
-  return [{ color: NAVY, mark: 'line', text: `The map compares ${shortDay(weeks[start])} with ${shortDay(latest)}` }];
+  const [from, to] = datedPair(weeks, weeks[start], weeks[weeks.length - 1]);
+  return [{ color: NAVY, mark: 'line', text: `The map compares ${from} with ${to}` }];
 }
 
 // ------------------------------------------------------------------ statewide: the spikes
@@ -83,12 +121,13 @@ const countiesOf = (n) => `${n || 'no'} ${n < 2 ? 'county' : 'counties'}`;
 
 // How many counties are in a better and in a worse category at one week than at an earlier one.
 function compare(weekly, before, after) {
-  const steps = Object.keys(weekly.county_worst).map((f) => categoryAt(weekly, f, after) - categoryAt(weekly, f, before));
+  const steps = Object.keys(weekly.county_worst).map((f) => stepsBetween(weekly, f, before, after));   // null counts as neither
   return { better: steps.filter((s) => s < 0).length, worse: steps.filter((s) => s > 0).length };
 }
 
-// "The turn came after Nov 24: 77 counties have improved and none got worse", when the latest weeks all went one way
-// after a week that went the other; else how many of the last weeks were better or worse.
+// "The turn came in the week to Dec 1: drought has eased since", when the latest weeks all went one way after a week
+// that went the other; else how many of the last weeks were better or worse. No count of counties: the card counts them
+// from the start week the reader picked, and a second count from another week would seem to disagree.
 function stateTitle(weekly, spikes) {
   const net = spikes.map((s) => Math.sign(s.better - s.worse));
   const way = net.findLast((s) => s) || 0;
@@ -98,8 +137,7 @@ function stateTitle(weekly, spikes) {
     const since = compare(weekly, run[0], weekly.weeks.length - 1);
     const [most, few] = way > 0 ? [since.better, since.worse] : [since.worse, since.better];
     if (most >= TURN_COUNTIES && most >= 2 * few) {
-      const turn = `The turn came after ${shortDay(weekly.weeks[run[0]])}: ${countiesOf(most)}`;
-      return way > 0 ? `${turn} have improved and ${few || 'none'} got worse` : `${turn} got worse and ${few || 'none'} improved`;
+      return `The turn came in the week to ${dated(weekly.weeks, spikes[run[0]].week)}: drought has ${way > 0 ? 'eased' : 'worsened'} since`;
     }
   }
   const recent = net.slice(-LAST_WEEKS);
@@ -143,7 +181,8 @@ function drawSpikes(spikes) {
   };
 }
 
-// The number of counties at the tips of the tallest spikes, and what up and down mean at the left.
+// The number of counties beside the tips of the tallest spikes, and what up and down mean at the left. A number stands
+// on the side of its tip where it cannot be taken for another spike's, or is left out (the tooltip has it).
 function spikeWords(spikes, phone) {
   const tallest = (side) => spikes.filter((s) => s[side] >= PEAK_LEAST)
     .sort((a, b) => b[side] - a[side]).slice(0, phone ? PEAKS.phone : PEAKS.page);
@@ -155,25 +194,31 @@ function spikeWords(spikes, phone) {
       const { ctx, chartArea: { left, right }, scales: { x, y } } = c;
       ctx.save();
       sides.forEach(({ side, look, sign, peaks }) => {
+        const tips = spikes.filter((s) => s[side]).map((s) => (
+          { s, x: x.getPixelForValue((s.from + s.to) / 2), y: y.getPixelForValue(sign * s[side]) }));
         ctx.fillStyle = look.text;
         ctx.font = `600 11px ${FONT_FAMILY}`;
         ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.lineWidth = 3;
         const placed = [];                                               // the tallest first, and none on another
-        peaks.forEach((s, i) => {
-          const words = i ? String(s[side]) : countiesOf(s[side]);      // the tallest says what the numbers are
-          const width = ctx.measureText(words).width;
-          const tip = x.getPixelForValue((s.from + s.to) / 2);
-          const at = tip + 5 + width <= right ? tip + 5 : tip - 5 - width;   // beside the tip, so spikes get the height
-          if (placed.some((p) => at < p.at + p.width + 4 && at + width + 4 > p.at)) {
-            return;
+        peaks.forEach((s) => {
+          const tip = tips.find((t) => t.s === s);
+          const level = tip.y + 4 * sign;                                // beside the tip, so spikes get the height
+          const free = ({ at, width }) => at >= left && at + width <= right
+            && !placed.some((p) => at < p.at + p.width + 4 && at + width + 4 > p.at)
+            && !tips.some((t) => t !== tip && t.x > at - 2 && t.x < at + width + 2 && Math.abs(t.y - level) < CLEAR);
+          const number = String(s[side]);
+          const spot = (placed.length ? [number] : [countiesOf(s[side]), number])   // the first says what is counted
+            .map((words) => ({ words, width: ctx.measureText(words).width }))
+            .flatMap(({ words, width }) => [{ words, width, at: tip.x + 5 }, { words, width, at: tip.x - 5 - width }])
+            .find(free);
+          if (spot) {
+            placed.push(spot);
+            ctx.strokeText(spot.words, spot.at, level);
+            ctx.fillText(spot.words, spot.at, level);
           }
-          placed.push({ at, width });
-          const level = y.getPixelForValue(sign * s[side]) + 4 * sign;
-          ctx.textAlign = 'left';
-          ctx.strokeText(words, at, level);
-          ctx.fillText(words, at, level);
         });
         ctx.font = `600 ${phone ? 11 : 12}px ${FONT_FAMILY}`;
         ctx.textAlign = 'right';
@@ -195,14 +240,16 @@ function stateChart(place, weekly, start) {
   const now = compare(weekly, start, latest);
   const high = Math.max(best.better, PEAK_LEAST);
   const low = Math.max(worst.worse, PEAK_LEAST);
+  const [from, to] = datedPair(weeks, weeks[0], weeks[latest]);
+  const on = (iso) => dated(weeks, iso);
   const room = ((high + low) * TIP) / Math.max(40, place.height - UNDER - 2 * TIP);   // for the numbers at the tips
   return {
     title: stateTitle(weekly, spikes),
     note: `Counties that changed category, by week.${CAN_POINT && !place.print ? ' Click a week to start there.' : ''}`,
     key: comparedKey(weeks, start),
-    summary: `Counties that moved to a better or a worse Drought Monitor category each week, ${shortDay(weeks[0])} to `
-      + `${shortDay(weeks[latest])}. Most better: ${best.better}, in the week to ${shortDay(best.week)}. `
-      + `Most worse: ${worst.worse}, in the week to ${shortDay(worst.week)}. Since ${shortDay(weeks[start])}: ${now.better} better, ${now.worse} worse.`,
+    summary: `Counties that moved to a better or a worse Drought Monitor category each week, ${from} to ${to}. `
+      + `Most better: ${best.better}, in the week to ${on(best.week)}. Most worse: ${worst.worse}, in the week to ${on(worst.week)}. `
+      + `Since ${on(weeks[start])}: ${now.better} better, ${now.worse} worse.`,
     table: { columns: ['week_to', 'counties_better', 'counties_worse'], rows: spikes.map((s) => [s.week, s.better, s.worse]) },
     config: chartConfig({
       datasets: [{   // the spikes are drawn by drawSpikes; these bars are what the pointer finds
@@ -222,10 +269,10 @@ function stateChart(place, weekly, start) {
       padding: { top: 4 },
       tooltip: {
         callbacks: {
-          title: ([item]) => (item ? `${shortDay(item.raw.before)} to ${shortDay(item.raw.week)}` : ''),
+          title: ([item]) => (item ? datedPair(weeks, item.raw.before, item.raw.week).join(' to ') : ''),
           label: ({ raw }) => (raw.better || raw.worse
             ? [`Better: ${countiesOf(raw.better)}`, `Worse: ${countiesOf(raw.worse)}`] : ['No county changed category']),
-          footer: ([item]) => (item && CAN_POINT ? `Click to compare the map from ${shortDay(item.raw.before)}` : ''),
+          footer: ([item]) => (item && CAN_POINT ? `Click to compare the map from ${on(item.raw.before)}` : ''),
         },
       },
       options: { onClick: (event, [found]) => { if (found && CAN_POINT) pickWeek(spikes[found.index].before); } },
@@ -239,32 +286,42 @@ function stateChart(place, weekly, start) {
 // ------------------------------------------------------------------ a county: the staircase
 const wordOf = (weekly, category) => (category < 0 ? 'no drought' : weekly.words[category].toLowerCase());
 
-// "Howell County got better on Dec 8, from exceptional to extreme drought".
+// "Howell County got better by Dec 8, from exceptional to extreme drought" (the change came between two maps, and the
+// staircase draws it at the start of the week up to the later one).
 function countyTitle(name, weekly, values) {
-  let i = values.length - 1;
-  while (i > 0 && values[i] === values[i - 1]) {
-    i -= 1;
+  const { weeks } = weekly;
+  const known = values.map((category, i) => i).filter((i) => values[i] !== null);
+  if (values[weeks.length - 1] === null) {
+    return `${name}'s category for ${dated(weeks, weeks[weeks.length - 1])} is not available yet`;
   }
-  const now = values[values.length - 1];
-  if (!i) {
-    return now < 0 ? `${name} had no drought in the last 12 months` : `${name} has not changed in 12 months: ${wordOf(weekly, now)}`;
+  let k = known.length - 1;
+  while (k > 0 && values[known[k]] === values[known[k - 1]]) {
+    k -= 1;
   }
-  const from = wordOf(weekly, values[i - 1]);
-  const both = values[i - 1] > 0 && now > 0;    // "from severe to extreme drought"
-  return `${name} got ${now < values[i - 1] ? 'better' : 'worse'} on ${shortDay(weekly.weeks[i])}, from `
+  const now = values[weeks.length - 1];
+  if (!k) {
+    const time = known.length === weeks.length ? '12 months' : `${known.length} weeks with data`;
+    return now < 0 ? `${name} had no drought in the last ${time}` : `${name} has not changed in the last ${time}: ${wordOf(weekly, now)}`;
+  }
+  const [before, i] = [known[k - 1], known[k]];
+  const from = wordOf(weekly, values[before]);
+  const both = values[before] > 0 && now > 0;    // "from severe to extreme drought"
+  return `${name} got ${now < values[before] ? 'better' : 'worse'} by ${dated(weeks, weeks[i])}, from `
     + `${both ? from.replace(' drought', '') : from} to ${wordOf(weekly, now)}`;
 }
 
-// The weeks as spells in one category: { category, from, to (day numbers), first, last (weeks), weeks (how many) }.
+// The weeks as spells in one category: { category, from, to (day numbers), first, last (weeks), weeks (how many) }. A
+// week is the seven days up to its map, as in the statewide chart; a week with no value is in no spell.
 function spellsOf(weekly, values) {
   const spells = [];
   values.forEach((category, i) => {
     const week = weekly.weeks[i];
+    const [from, to] = [dayNumber(week) - 7, dayNumber(week)];
     const now = spells[spells.length - 1];
-    if (now && now.category === category) {
-      Object.assign(now, { to: dayNumber(week) + 7, last: week, weeks: now.weeks + 1 });
-    } else {
-      spells.push({ category, from: dayNumber(week), to: dayNumber(week) + 7, first: week, last: week, weeks: 1 });
+    if (now && now.category === category && now.to === from) {
+      Object.assign(now, { to, last: week, weeks: now.weeks + 1 });
+    } else if (category !== null) {
+      spells.push({ category, from, to, first: week, last: week, weeks: 1 });
     }
   });
   return spells;
@@ -308,32 +365,36 @@ function countyChart(place, weekly, start) {
   const spells = spellsOf(weekly, values);
   const latest = weeks.length - 1;
   const days = weeks.map(dayNumber);
-  const pointAt = (i, x) => ({ x, y: values[i] + 1, i, spell: spells.find((s) => days[i] >= s.from && days[i] < s.to) });
-  // One point in the middle of each week, and one at each end of the plot so the line reaches both.
-  const points = [pointAt(0, days[0]), ...days.map((day, i) => pointAt(i, day + 3.5)), pointAt(latest, days[latest] + 7)];
-  const named = (category) => (category < 0 ? 'No drought' : `D${category} ${weekly.words[category]}`);
+  // The line along the stairs: three points a week, at its start, middle and end (just inside, so the pointer finds the
+  // week it is in), and a point with no value after a spell that ends in weeks without data, so the line breaks there.
+  const points = spells.flatMap((spell, k) => [
+    ...days.flatMap((day, i) => (day > spell.from && day <= spell.to
+      ? [day - 6.99, day - 3.5, day - 0.01].map((x) => ({ x, y: spell.category + 1, i, spell })) : [])),
+    ...(spells[k + 1] && spells[k + 1].from > spell.to ? [{ x: spell.to, y: null }] : []),
+  ]);
+  const named = (category) => (category === null ? 'Not available' : category < 0 ? 'No drought' : `D${category} ${weekly.words[category]}`);
   const codeOf = (category) => (category < 0 ? 'None' : `D${category}`);
-  const highest = Math.max(...values);
+  const highest = Math.max(...spells.map((s) => s.category));
+  const [from, to] = datedPair(weeks, weeks[0], weeks[latest]);
+  const on = (iso) => dated(weeks, iso);
   return {
     title: countyTitle(place.name, weekly, values),
     note: CAN_POINT && !place.print ? 'Click a week to start the map there.' : '',
     key: comparedKey(weeks, start),
-    summary: `The worst Drought Monitor category covering 10% or more of ${place.name}, week by week, `
-      + `${shortDay(weeks[0])} to ${shortDay(weeks[latest])}. Highest: ${named(highest)}. `
-      + `On ${shortDay(weeks[start])}: ${named(values[start])}. Latest: ${named(values[latest])}.`,
+    summary: `The worst Drought Monitor category covering 10% or more of ${place.name}, week by week, ${from} to ${to}. `
+      + `Highest: ${named(highest)}. On ${on(weeks[start])}: ${named(values[start])}. Latest: ${named(values[latest])}.`,
     table: { columns: ['week', 'category'], rows: weeks.map((week, i) => [week, named(values[i])]) },
     config: chartConfig({
       type: 'line',
       datasets: [{
         data: points,
-        stepped: 'middle',
         borderColor: NAVY,
         borderWidth: 1.8,
         pointRadius: 0,
         pointHoverRadius: 4,
         pointHoverBackgroundColor: NAVY,
       }],
-      x: timeScale(days[0], days[latest] + 7),
+      x: timeScale(days[0] - 7, days[latest]),
       y: {
         min: 0,
         max: 5.15,
@@ -347,22 +408,23 @@ function countyChart(place, weekly, start) {
       },
       tooltip: {
         callbacks: {
-          title: ([item]) => (item ? `Week of ${shortDay(weeks[item.raw.i])}` : ''),
+          title: ([item]) => (item ? `Week to ${on(weeks[item.raw.i])}` : ''),
           label: ({ raw: { i, spell } }) => [named(values[i]), spell.weeks === 1 ? 'For this week only'
-            : `${spell.weeks} weeks in a row, ${shortDay(spell.first)} to ${shortDay(spell.last)}`],
-          footer: ([item]) => (item && CAN_POINT && item.raw.i < latest ? `Click to compare the map from ${shortDay(weeks[item.raw.i])}` : ''),
+            : `${spell.weeks} weeks in a row, ${datedPair(weeks, spell.first, spell.last).join(' to ')}`],
+          footer: ([item]) => (item && CAN_POINT && item.raw.i < latest ? `Click to compare the map from ${on(weeks[item.raw.i])}` : ''),
         },
       },
       options: { onClick: (event, [found]) => { if (found && CAN_POINT) pickWeek(weeks[points[found.index].i]); } },
       plugins: [
-        comparedTime(days[start], days[latest] + 7), drawStairs(spells, weekly.colors, days[start]),
+        comparedTime(days[start], days[latest]), drawStairs(spells, weekly.colors, days[start]),
       ],
     }),
   };
 }
 
-export function build(place, [weekly]) {
-  const known = weekly && (place.statewide || weekly.county_worst[place.fips]);
+export function build(place, [file]) {
+  const weekly = file && knownWeeks(file);
+  const known = weekly && (place.statewide || (weekly.county_worst[place.fips] || []).some(Number.isInteger));
   if (!known || weekly.weeks.length < 2) {
     return { title: `${place.name}: better or worse`, empty: 'No weekly Drought Monitor history for this place yet.' };
   }

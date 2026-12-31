@@ -228,6 +228,29 @@ def report_condition_text(r):
     return r["condition"] or NA
 
 
+# Many reports come from few people: a CoCoRaHS station or a rancher who writes every week. Reports of one program at
+# one point (rounded to about 1 km) are from one place, and what such a place says over time is the fairest measure of
+# change, because the number of reports only says how many people chose to write.
+REPORT_OFTEN = 4                         # reports with a condition in the 60 days that make a place report often
+
+
+def report_places(reports):
+    """[[report, ...], ...]: the reports of each place, oldest first."""
+    places = {}
+    for r in sorted(reports, key=lambda r: (r["date"], r["id"])):
+        places.setdefault((r["source"], r["lon"], r["lat"]), []).append(r)
+    return list(places.values())
+
+
+def report_rated(reports):
+    return [r for r in reports if r["condition"]]
+
+
+def report_frequent_places(reports):
+    """The places that report often: each place's reports, oldest first."""
+    return [place for place in report_places(reports) if len(report_rated(place)) >= REPORT_OFTEN]
+
+
 def report_color(r):
     return REPORT_COLORS.get(r["condition"], REPORT_NO_CONDITION_COLOR)
 
@@ -244,9 +267,10 @@ def report_topics(reports):
 
 # ---------------------------------------------------------------- neighboring counties
 # Most counties send no report in 60 days, so the page then says what its neighbors report.
-NEIGHBOR_STEP = 0.02       # degrees between the points tested along a county line
-NEIGHBOR_REACH = 0.012     # degrees: county shapes are simplified by 0.002, and a river line can differ a little more
-NEIGHBOR_POINTS = 3        # points in reach that make a shared line (about 5 km), so a touching corner does not count
+# The settings give the same list as the Census Bureau's county adjacency file (294 pairs, checked on Dec 31, 2026).
+NEIGHBOR_STEP = 0.005      # degrees between the points tested along a county line
+NEIGHBOR_REACH = 0.006     # degrees: county shapes are simplified by 0.002, so two copies of a line differ a little
+NEIGHBOR_POINTS = 3        # points in reach that make a shared line, also a short one (Macon and Monroe)
 
 
 def county_outline(place):
@@ -382,12 +406,14 @@ def report_recent_rows(reports, n=3, named=False):
     return outlook_rows_html(rows)
 
 
-def report_most_dry_rows(n=3):
-    """Counties with the most dry reports (mildly, moderately or severely dry), most first: "8 of 9"."""
-    dry = [(sum(1 for r in reports if report_is_dry(r)), len(reports), BY_FIPS[fips]["county_name"])
-           for fips, reports in REPORTS_BY_FIPS.items()]
-    top = sorted([d for d in dry if d[0]], key=lambda d: (-d[0], d[2]))[:n]
-    return rows_html([(name, f"{count} of {total}", False) for count, total, name in top])
+def report_frequent_rows(n=8):
+    """The places that report often, first and newest condition, the driest now first: "Moderately dry, now mildly dry"."""
+    order = [name for name, _ in REPORT_CONDITIONS]
+    ends = [(p[0]["condition"], p[-1]["condition"], BY_FIPS[p[-1]["fips"]]["county_name"])
+            for p in map(report_rated, report_frequent_places(REPORTS))]
+    ends.sort(key=lambda e: (order.index(e[1]), e[2]))
+    return rows_html([(name, f"{first}, now {now.lower()}" if first != now else f"Still {now.lower()}", False)
+                      for first, now, name in ends[:n]])
 
 
 def report_topic_rows(dry, n=4):
@@ -404,6 +430,17 @@ def report_head(reports):
     return head_html(f"{count} in the last {REPORT_DAYS} days")
 
 
+def report_statewide_groups():
+    """What the dry reports are about, and what the places that report often said first and say now ([] when neither)."""
+    parts = []
+    dry = [r for r in REPORTS if report_is_dry(r)]
+    if report_topics(dry):
+        parts += [group_html("What the dry reports are about"), report_topic_rows(dry)]
+    if report_frequent_places(REPORTS):
+        parts += [group_html(f"Places with {REPORT_OFTEN} or more reports, first and newest"), report_frequent_rows()]
+    return parts
+
+
 def report_numbers(place):
     name = "Missouri" if place is None else place["county_name"]
     reports = REPORTS if place is None else REPORTS_BY_FIPS.get(place["fips"], [])
@@ -413,15 +450,10 @@ def report_numbers(place):
         return panel_html(head_html(f"Condition reports, last {REPORT_DAYS} days"),
                           empty_html(f"No condition reports from {name} in the last {REPORT_DAYS} days."),
                           *(near if around else []), small_html(REPORT_ABOUT))
-    parts = [report_head(reports), report_condition_bar(reports)]
-    dry = [r for r in reports if report_is_dry(r)]
-    if place is None and dry:
-        if report_topics(dry):
-            parts += [group_html("What the dry reports are about"), report_topic_rows(dry)]
-        parts += [group_html("Counties with the most dry reports"), report_most_dry_rows()]
-    else:
-        parts += [group_html("Most recent"), report_recent_rows(reports)]
-    return panel_html(*parts, small_html(REPORT_ABOUT))
+    more = report_statewide_groups() if place is None else []
+    if not more:
+        more = [group_html("Most recent"), report_recent_rows(reports, named=place is None)]
+    return panel_html(report_head(reports), report_condition_bar(reports), *more, small_html(REPORT_ABOUT))
 
 
 # ---------------------------------------------------------------- legend and Sources rows
@@ -430,11 +462,18 @@ def report_legend_note():
     return f"Newest {day_text(newest)}" if newest else "No reports in this period"
 
 
-def report_legend_items():
+def report_legend_html():
+    """The legend in two columns on every screen (the page's own is one class per line on a desktop), so its nine lines
+    leave room for the paragraph under it. The two shapes start a line of their own."""
     items = [(color, name, "box") for name, color in REPORT_CONDITIONS]
     if any(r["condition"] is None for r in REPORTS):
         items.append((REPORT_NO_CONDITION_COLOR, NA, "box"))
-    return items + [(INK2, "CMOR", "circle"), (INK2, "CoCoRaHS", "square")]
+    items += [(INK2, "CMOR", "circle"), (INK2, "CoCoRaHS", "square")]
+    html = legend_items_html(f"Condition reports, last {REPORT_DAYS} days", report_legend_note(), items)
+    html = html.replace("<tr>", '<tr style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 6px">')
+    html = html.replace("margin-left:5px;", "margin-left:5px;font-size:13.5px;")
+    shapes = html.rindex("<td", 0, html.index(">CMOR<"))
+    return html[:shapes] + '<td style="grid-column:1;' + html[shapes:].removeprefix('<td style="')
 
 
 def report_newest(source):
@@ -448,8 +487,7 @@ add_view("Drought", "reports", "Condition reports", "points", after="rare",
          classes=[(color, name) for name, color in REPORT_CONDITIONS])
 add_file("views/reports.geojson", feature_collection(report_point(r) for r in REPORTS))
 add_view_panels("reports", report_numbers)
-add_legend("reports", legend_items_html(f"Condition reports, last {REPORT_DAYS} days", report_legend_note(),
-                                        report_legend_items()))
+add_legend("reports", report_legend_html())
 add_source(("cmor",), "Condition reports (CMOR)", "National Drought Mitigation Center, University of Nebraska-Lincoln: "
            "Condition Monitoring Observer Reports, with the National Integrated Drought Information System and the "
            "U.S. Department of Agriculture Climate Hubs", "When observers report",

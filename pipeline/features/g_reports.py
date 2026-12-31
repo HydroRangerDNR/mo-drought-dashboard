@@ -22,8 +22,19 @@ def report_dry_count(reports, where):
     if n == 1:
         return f"The one report from {where} {'describes' if dry else 'does not describe'} dry conditions."
     if dry == n:
-        return f"All {n} reports from {where} describe dry conditions."
+        return f"{'Both' if n == 2 else f'All {n}'} reports from {where} describe dry conditions."
+    if n == 2 and not dry:
+        return f"Neither report from {where} describes dry conditions."
     return f"Of the {n} reports from {where}, {dry or 'none'} {'describe' if dry > 1 else 'describes'} dry conditions."
+
+
+def report_neighbors_where(around):
+    """Where the neighbors' reports come from, so that one person who writes every week does not read as many:
+    'neighboring counties', '4 places in neighboring counties', 'one place in neighboring Ste. Genevieve County'."""
+    fips = {r["fips"] for r in around}
+    where = f"neighboring {BY_FIPS[min(fips)]['county_name']}" if len(fips) == 1 else "neighboring counties"
+    places = len(report_places(around))
+    return where if places == len(around) else f"{'one place' if places == 1 else f'{places} places'} in {where}"
 
 
 def report_region_words(names):
@@ -55,22 +66,38 @@ def report_topic_sentence(reports, who):
     return f"{who} about {report_list(topics)}." if topics else ""
 
 
+def report_places_sentence(reports):
+    """How many places the reports come from, and how much of it is places that report often: 'The 75 reports come from
+    28 places; the 8 that report often sent 55.', '6 of the 7 reports come from one place.' ('' when each is from its
+    own place)."""
+    n, places, often = len(reports), len(report_places(reports)), report_frequent_places(reports)
+    if n == places:
+        return ""
+    if places == 1:
+        return f"{'Both' if n == 2 else f'All {n}'} reports come from one place."
+    if len(often) == 1:
+        return f"{len(often[0])} of the {n} reports come from one place."
+    more = f"; the {len(often)} that report often sent {sum(len(p) for p in often)}" if often else ""
+    return f"The {n} reports come from {places} places{more}."
+
+
 def report_take(place):
     choose = "Observers send reports when they choose to, so"
     if place is None:
         if not REPORTS:
             return f"{choose} none in {REPORT_DAYS} days does not mean conditions are normal."
-        dry = [r for r in REPORTS if report_is_dry(r)]
-        return " ".join(report_region_sentences() + [report_topic_sentence(dry, "The dry ones are most often")]).strip()
+        return " ".join(report_region_sentences() + [report_places_sentence(REPORTS)]).strip()
     own, around = REPORTS_BY_FIPS.get(place["fips"], []), reports_around(place)
     dry = [r for r in own if report_is_dry(r)]
     if own:
-        first = report_topic_sentence(dry, "The report is" if len(own) == 1 else "The dry one is" if len(dry) == 1
-                                      else "The dry ones are most often")
+        sentences = [report_places_sentence(own),
+                     report_topic_sentence(dry, "The report is" if len(own) == 1 else "The dry one is" if len(dry) == 1
+                                           else "The dry ones are most often")]
     else:
-        first = f"{choose} none from here does not mean conditions are normal."
-    second = report_dry_count(around, "neighboring counties") if around else "No one in a neighboring county has sent one."
-    return f"{first} {second}".strip()
+        sentences = [f"{choose} none from here does not mean conditions are normal."]
+    sentences.append(report_dry_count(around, report_neighbors_where(around)) if around
+                     else "No one in a neighboring county has sent one.")
+    return " ".join(s for s in sentences if s)
 
 
 def report_hover(place):

@@ -39,7 +39,8 @@ class ConditionReportsWords(unittest.TestCase):
         cls.reports = []
         for f in load("views", "reports.geojson")["features"]:
             p = f["properties"]
-            cls.reports.append({"fips": p["fips"], "date": p["date"], "condition": p["hover_line"].split(" · ")[1],
+            cls.reports.append({"id": p["id"], "fips": p["fips"], "date": p["date"], "condition": p["hover_line"].split(" · ")[1],
+                                "place": (p["shape"], *f["geometry"]["coordinates"]),
                                 "impacts": set(p["lines"][1].removeprefix("Impacts: ").split(", "))})
         cls.dry = [r for r in cls.reports if r["condition"] in DRY]
 
@@ -65,6 +66,11 @@ class ConditionReportsWords(unittest.TestCase):
         self.assertEqual({names[f] for f in near["29091"]}, {"Douglas", "Oregon", "Ozark", "Shannon", "Texas"})     # Howell
         self.assertEqual({names[f] for f in near["29510"]}, {"St. Louis"})                                          # St. Louis City
         self.assertEqual({names[f] for f in near["29155"]}, {"Dunklin", "New Madrid"})                              # Pemiscot
+        # As many pairs as in the Census Bureau's county adjacency file, among them those with a short shared line.
+        self.assertEqual(sum(len(others) for others in near.values()), 2 * 294)
+        code = {name: f for f, name in names.items()}
+        for a, b in (("Adair", "Linn"), ("Gasconade", "Warren"), ("Lafayette", "Pettis"), ("Macon", "Monroe"), ("Montgomery", "Osage")):
+            self.assertIn(code[b], near[code[a]], f"{a} and {b}")
 
     def test_every_place_speaks_of_the_reports_only(self):
         for fips in self.panels:
@@ -75,20 +81,58 @@ class ConditionReportsWords(unittest.TestCase):
             self.assertIsNone(re.search(r"\bNone\b|\bNaN\b|\bnull\b|—", self.words(fips, "take_html")), fips)
             self.assertLess(len(self.words(fips, "take_html")), 330, fips)
 
+    def places(self, reports):
+        """place -> its reports, oldest first."""
+        found = {}
+        for r in sorted(reports, key=lambda r: (r["date"], r["id"])):
+            found.setdefault(r["place"], []).append(r)
+        return found
+
     def test_paragraph_counts_the_neighbors(self):
         for fips in self.counties:
             near = self.of(self.chart["neighbors"][fips])
-            n, dry = len(near), sum(1 for r in near if r["condition"] in DRY)
+            n, dry, places = len(near), sum(1 for r in near if r["condition"] in DRY), len(self.places(near))
             text = self.words(fips, "take_html")
+            self.assertEqual(not self.of([fips]), "none from here does not mean" in text, fips)
             if n == 0:
                 self.assertIn("No one in a neighboring county has sent one.", text)
-            elif n == 1:
-                self.assertIn("The one report from neighboring counties " + ("describes" if dry else "does not"), text)
+                continue
+            fips_near = {r["fips"] for r in near}
+            where = f"neighboring {self.counties[min(fips_near)]['county_name']}" if len(fips_near) == 1 else "neighboring counties"
+            if places < n:
+                where = f"{'one place' if places == 1 else f'{places} places'} in {where}"
+            if n == 1:
+                want = f"The one report from {where} " + ("describes" if dry else "does not")
             elif dry == n:
-                self.assertIn(f"All {n} reports from neighboring counties describe", text)
+                want = f"{'Both' if n == 2 else f'All {n}'} reports from {where} describe"
+            elif n == 2 and not dry:
+                want = f"Neither report from {where} describes"
             else:
-                self.assertIn(f"Of the {n} reports from neighboring counties, {dry or 'none'} describe", text)
-            self.assertEqual(not self.of([fips]), "none from here does not mean" in text, fips)
+                want = f"Of the {n} reports from {where}, {dry or 'none'} describe"
+            self.assertIn(want, text, fips)
+
+    def test_paragraph_counts_the_places(self):
+        for fips in [STATEWIDE, *self.counties]:
+            own = self.reports if fips == STATEWIDE else self.of([fips])
+            places = self.places(own)
+            text = self.words(fips, "take_html")
+            if len(places) == len(own):
+                self.assertNotRegex(text, r"reports come from", fips)
+            elif len(places) == 1:
+                self.assertRegex(text, r"^(Both|All \d+) reports come from one place", fips)
+            else:
+                self.assertRegex(text, rf"The {len(own)} reports come from {len(places)} places|of the {len(own)} reports come from one place", fips)
+
+    def test_places_that_report_often(self):
+        text = self.words(STATEWIDE, "nums_html")
+        rated = self.places([r for r in self.reports if r["condition"] != "Not available"])
+        often = [reports for reports in rated.values() if len(reports) >= 4]
+        self.assertEqual(bool(often), "Places with 4 or more reports, first and newest" in text)
+        self.assertEqual(len(re.findall(r", now |Still ", text)), min(8, len(often)))      # the list holds eight places
+        for reports in often if len(often) <= 8 else []:
+            first, now = reports[0]["condition"], reports[-1]["condition"]
+            says = f"Still {now.lower()}" if first == now else f"{first}, now {now.lower()}"
+            self.assertIn(f"{self.counties[reports[0]['fips']]['county_name']} {says}", text)
 
     def test_statewide_paragraph_adds_up(self):
         counts = re.findall(r"(?:Of the|All) (\d+) reports from [^,.]*Missouri(?:, (\d+|none))?", self.words(STATEWIDE, "take_html"))

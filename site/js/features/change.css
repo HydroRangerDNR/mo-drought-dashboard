@@ -110,6 +110,12 @@
   line-height: 1.4;
 }
 
+/* The story card has its own padding, so the text lines up with the other views' and the week list shows whole. */
+#story-card > .change-card {
+  padding-right: 0;
+  padding-left: 0;
+}
+
 .change-card[hidden],
 .change-lists[hidden] {
   display: none;
@@ -155,9 +161,10 @@
 }
 
 .change-quick-btn {
-  flex: 1;
+  flex: 1 1 auto;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 4px;
+  white-space: nowrap;
   border: 1px solid #C9D1DC;
   border-radius: 13px;
   background: #FFFFFF;

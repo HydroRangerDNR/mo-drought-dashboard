@@ -326,7 +326,14 @@ POPUP_TITLE = 'const t = document.querySelector(".popup-title"); return t ? t.te
 
 
 def test_chart(c, page, base, out, forecast):
+    # The chart's week box needs the slider, which the feature module makes. Holding the list of feature modules back
+    # makes the chart draw first, as on a slow connection.
+    page.route('**/js/features/index.js', lambda route: (time.sleep(3), route.continue_()))
     open_view(page, base, fresh=True)
+    page.unroute('**/js/features/index.js')
+    u.wait_until(page, 'return !document.querySelector(".dcast-week").hidden;', 10, 'the slider')
+    c.check('chart: it can be dragged as soon as the week slider is there',
+            u.js(page, 'return document.getElementById("chart").classList.contains("scrubbable");'))
     start = u.camera(page)
     site_no = drought_site(forecast)
     site = forecast['sites'][site_no]

@@ -185,7 +185,9 @@ export const scrubHandle = {
 
 // ------------------------------------------------------------------ the streamflow drought forecast
 // features/droughtcast.js owns the forecast week and its own slider (.dcast-week-range); the chart drives that slider
-// as a reader would, so the module, its pop-up cards and the page link (&week=) all follow.
+// as a reader would, so the module, its pop-up cards and the page link (&week=) all follow. The module calls refreshScrub
+// each time it shows a week, however it was picked, also the first time: the chart may have been drawn before the
+// slider was there, and would otherwise have no handle.
 function forecastRange() {
   const range = document.querySelector('.dcast-week-range');
   return range && range.isConnected ? range : null;
@@ -198,14 +200,5 @@ setChartScrubber('dcast', {
     const range = forecastRange();
     range.value = String(i + 1);
     range.dispatchEvent(new Event('input', { bubbles: true }));
-    refreshScrub();
   },
 });
-
-// The forecast slider moved by itself (dragged, or a link's &week=): move the handle too.
-document.addEventListener('input', (event) => {
-  if (event.target.classList && event.target.classList.contains('dcast-week-range')) {
-    refreshScrub();
-  }
-});
-window.addEventListener('hashchange', refreshScrub);

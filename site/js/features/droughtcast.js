@@ -7,6 +7,7 @@
 //     In this view the card opens on the slider's week and follows the slider; elsewhere it opens on week 1.
 // Every word comes from the daily job (data/dcast/sites.json, written by pipeline/features/f_droughtcast.py); this
 // module only picks the week and draws. Nothing here moves the map or animates.
+import { refreshScrub } from '../chart-scrub.js';
 
 const VIEW = 'dcast';
 const PARAM = 'week';
@@ -72,6 +73,7 @@ function showWeek(n, ctx) {
   label.textContent = info.slider_label;
   ctx.setPointColors(VIEW, colorsFor(n));
   ctx.state.setParam(PARAM, n);
+  refreshScrub();   // the box around this week in the bottom chart
   openCards.forEach((card) => {
     if (card.node.isConnected) {
       card.pick(n);

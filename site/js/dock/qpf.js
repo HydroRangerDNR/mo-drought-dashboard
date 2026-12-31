@@ -185,7 +185,7 @@ export function build(place, [file]) {
   return {
     title: titleOf(place, week, parts),
     note: !parts.length ? 'The forecast by day is not available today'
-      : `Stripes: from the low to the high end of the forecast. ${whole ? 'A day runs from 6 AM to 6 AM' : 'The last days are from a newer forecast'}`,
+      : `Stripes: low to high end of the forecast. ${whole ? 'Days run 6 AM to 6 AM' : 'Last days: a newer forecast'}`,
     summary: `Forecast for the 7 days from ${hourAndDay(weekStart)}: ${amountText(range, statewide)}`
       + `${Number.isFinite(normal) ? `; a normal week brings ${fixed(normal, 2)} in` : ''}. `
       + `${coming.map((k, i) => `${datesOf(parts[i])}: ${k.text}`).join('. ')}.`,

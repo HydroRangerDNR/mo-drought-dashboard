@@ -86,7 +86,7 @@ export function build(place, [charts]) {
   return {
     title: `${place.name} was drier than normal in ${dry} of the last ${seen.length} weeks`
       + `${long ? `, ${lasting ? `the last ${run.weeks}` : run.weeks === dry ? 'all' : `${run.weeks} of them`} in a row` : ''}`,
-    note: 'Each bar: rain in the 30 days before the week, PRISM data. The map uses NWS rain',
+    note: '30 days before each week. PRISM; the map is NWS',
     key: [{ color: classes[2][0], text: 'Drier than normal' }, { color: classes[5][0], text: 'Wetter than normal' }],
     summary: `Weekly bars, ${shortDay(weeks[0])} to ${shortDay(weeks[weeks.length - 1])}. Lowest ${Math.round(Math.min(...seen))}%, `
       + `highest ${Math.round(Math.max(...seen))}%, latest ${Math.round(seen[seen.length - 1])}% of normal.`

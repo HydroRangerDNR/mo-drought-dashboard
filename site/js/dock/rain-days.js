@@ -5,7 +5,7 @@ import { DAY_MS, FONT_FAMILY, INK, INK2, dayNumber, isoOf, shortDay } from './to
 
 export const WET = 0.01;           // inches in a day that count as rain: the map's first class with color
 export const GOOD_RAIN = 0.25;     // inches in a day: a rain that helps
-const CIRCLE_TOP = 10;             // px from the ground line to the top of a dry day's circle
+export const CIRCLE_TOP = 10;      // px from the ground line to the top of a dry day's circle
 export const EDGE = '#2F73B3';     // outline of the columns, so the palest class still shows on white
 
 const LIMITS = [0.01, 0.25, 0.5, 1, 2];   // where the 7-day map's classes begin (K_BREAKS["r7"] in the pipeline)

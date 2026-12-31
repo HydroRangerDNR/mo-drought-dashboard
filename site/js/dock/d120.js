@@ -181,7 +181,7 @@ export function build(place, [file]) {
   const top = Math.max(now.rain, now.normal);
   return {
     title: titleOf(place.name, totals, low, high),
-    note: 'NWS daily rain added up, as on the map. Fill: the gap, in the map\'s colors',
+    note: 'NWS rain, as on the map. The gap is in the map\'s colors',
     key: [{ color: NAVY, text: 'Rain that fell', mark: 'line' }, { color: INK2, text: 'Normal rain', mark: 'dash' }],
     summary: `Rain added up over ${totals.length} days to ${onDay(now)}: ${fixed(now.rain, 1)} in, normal ${fixed(now.normal, 1)} in. `
       + `Furthest ${low.gap < 0 ? `below normal: ${amount(low.gap)} on ${onDay(low)}` : `above normal: ${amount(high.gap)} on ${onDay(high)}`}.`,

@@ -3,16 +3,18 @@
 // since the last day that brought 0.25 in or more. Values: NWS daily rain, the map's source
 // (dock/r7.json, pipeline/features/g_rain.py); statewide the mean of the counties.
 import { chartConfig, bands, plural, shortDay, fixed, FONT_FAMILY, NAVY, INK2 } from './tools.js';
-import { WET, GOOD_RAIN, EDGE, rainClass, daySpan, dryMarks, amountLabels } from './rain-days.js';
+import { WET, GOOD_RAIN, EDGE, CIRCLE_TOP, rainClass, daySpan, dryMarks, amountLabels } from './rain-days.js';
 
 export const files = ['dock/r7.json'];
 
 const WEEK = 7;                    // the map's days: the last 7 columns
 const TINT = '#EDF3F9';            // ground of the last 7 days
 const LABEL_FROM = 0.1;            // inches: amounts worth a label
+const AXIS_PX = 32;                // px of the chart's height below and above the plot
 const SHORT_SPELL = 3;             // days: a shorter gap since the last good rain is not worth measuring
 
-// The gap since the last good rain, drawn at the height of 0.25 in: no column in it reaches that line.
+// The gap since the last good rain, drawn at the height of 0.25 in, which no column in it reaches, or just above the dry
+// days' circles where that is lower.
 function dryGap(from, to, texts) {
   return {
     id: 'dryGap',
@@ -20,7 +22,7 @@ function dryGap(from, to, texts) {
       const { ctx, scales: { x, y } } = c;
       const x0 = x.getPixelForValue(from) + 3;
       const x1 = x.getPixelForValue(to) - 1;
-      const at = Math.round(y.getPixelForValue(GOOD_RAIN)) - 0.5;
+      const at = Math.round(Math.min(y.getPixelForValue(GOOD_RAIN), y.getPixelForValue(0) - CIRCLE_TOP - 4)) - 0.5;
       ctx.save();
       ctx.strokeStyle = NAVY;
       ctx.lineWidth = 1.4;
@@ -88,6 +90,9 @@ export function build(place, [file]) {
   const last = rain.findLastIndex((v) => v >= GOOD_RAIN);
   const since = count - 1 - last;
   const top = Math.max(0.5, ...seen);
+  // px above the tallest column for its amount, and for the words "Last 7 days" when it is one of those
+  const room = Math.max(...rain.slice(-WEEK)) > 0.6 * top ? 30 : 15;
+  const plot = Math.max(place.height - AXIS_PX, room + 20);
   const xs = days.map((d, i) => i + 0.5);
   const is = (test) => xs.filter((x, i) => Number.isFinite(rain[i]) && test(rain[i]));
   const columns = rain.map((v, i) => ({ x: xs[i], from: i + 0.12, to: i + 0.88, y: v || 0 }));
@@ -132,8 +137,7 @@ export function build(place, [file]) {
       },
       y: {
         min: 0,
-        // room for the amounts, and more when a tall column would reach the words "Last 7 days"
-        max: top * ((place.phone ? 1.3 : 1.16) + (Math.max(...rain.slice(-WEEK)) > 0.7 * top ? (place.phone ? 0.45 : 0.2) : 0)),
+        max: top * (plot / (plot - room)),
         ticks: { callback: (v) => (v === 0 ? '0 in' : `${v} in`) },
         afterBuildTicks: (scale) => {
           scale.ticks = [0, top >= 3 ? Math.floor(top) : top >= 1 ? 1 : 0.5].map((value) => ({ value }));

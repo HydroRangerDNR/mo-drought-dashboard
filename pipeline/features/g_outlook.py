@@ -13,7 +13,6 @@
 OUTLOOK_KIND = {"c610p": "Precipitation", "c814p": "Precipitation", "c610t": "Temperature", "c814t": "Temperature"}
 OUTLOOK_PAIR = {"c610p": "c814p", "c814p": "c610p", "c610t": "c814t", "c814t": "c610t"}   # the same kind, other days
 EVEN_ODDS = 33          # percent: one of three equal groups
-HAZARD_ABOUT = "https://www.wpc.ncep.noaa.gov/threats/about_hazards.pdf"
 
 
 # ---------------------------------------------------------------- normal temperatures: what "warmer than normal" starts from

@@ -70,10 +70,11 @@ function titleOf(place, file, inside, severe) {
 
 // ------------------------------------------------------------------ the layout
 // Where every square goes, in px: the largest squares with which all groups fit side by side. pick: the county the
-// reader chose; its square is at the bottom of its group's first column, so its name fits under it.
+// reader chose; its square is at the bottom of its group's first column, so its name fits under it (a low dock and a
+// phone have no room for the name; the square's thick frame and the title say it).
 function layout(groups, width, height, pick, { phone, low }) {
   const top = (low ? 1 : 2) * LINE + 9;
-  const bottom = pick && !low ? LINE + 3 : 1;
+  const bottom = pick && !low && !phone ? LINE + 3 : 1;
   const least = phone ? 44 : low ? 135 : 152;   // the width of a group's words
   const between = phone || low ? 8 : 16;
   let size = phone ? 14 : 34;
@@ -148,7 +149,7 @@ function drawing({ groups, squares, side, purple, colors, pick, phone, low, name
         ctx.strokeStyle = picked ? NAVY : county.in ? INK : '#8A97A6';
         ctx.lineWidth = picked ? 2.6 : 0.8;
         ctx.strokeRect(x0, y0, side, side);
-        if (picked && !low) {
+        if (picked && !low && !phone) {
           const most = c.width - 6 - ctx.measureText(name).width;   // a name near the right edge moves left
           text(name, Math.min(x0 - 1, most), y0 + side + LINE / 2 + 3, true, NAVY);
         }

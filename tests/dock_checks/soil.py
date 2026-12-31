@@ -53,7 +53,8 @@ def check(c, lab, base):
     state = lab.build('soil')
     rows = state['table']['rows']            # rank, county, fips, then the six classes
     want = shares_by_county(base)
-    c.check('soil: one column for each county the map has values in', sorted(r[2] for r in rows) == sorted(f for f in want if want[f]),
+    c.check('soil: one column for each county the map has values in',
+            sorted(r[2] for r in rows) == sorted(f for f in want if want[f]),
             len(rows))
     c.check('soil: every column adds up to 100%', all(abs(sum(r[3:]) - 100) <= 0.3 for r in rows))
     off = [(r[1], r[3:], want[r[2]]) for r in rows
@@ -75,6 +76,8 @@ def check(c, lab, base):
         place = re.search(r'the ((?:(\d+)\w\w )?(driest|wettest)) soil', title)
         n = int(place.group(2) or 1)
         expect = rank if place.group(3) == 'driest' else 1 + sum(1 for r in ranks if r > rank)
-        if n != expect or f'>{place.group(1)} of {len(rows)}' not in panels[fips]['soil']['nums_html'].lower():
+        card = re.search(f'>(tied for )?{place.group(1)} of {len(rows)}<', panels[fips]['soil']['nums_html'].lower())
+        tied = ranks.count(rank) > 1
+        if n != expect or ('ties for' in title) != tied or not card or bool(card.group(1)) != tied:
             wrong.append((name, title, rank))
     c.check('soil: the title of each county has its rank, and its card the same', not wrong, wrong[:3])

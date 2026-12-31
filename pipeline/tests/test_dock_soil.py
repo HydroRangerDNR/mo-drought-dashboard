@@ -66,7 +66,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(words(3, values, "driest", "wettest", False), ("3rd wettest", 0))
         self.assertEqual(words(3, values, "driest", "wettest", True), ("5th driest", 0))
         self.assertEqual(words(1, values, "driest", "wettest", False), ("wettest", 1))
-        self.assertEqual(self.r["rank_text"]("2nd driest", 1, 7, " counties"), "2nd driest of 7 counties (tied with 1)")
+        self.assertEqual(self.r["rank_text"]("2nd driest", 1, 7, " counties"), "Tied for 2nd driest of 7 counties")
+        self.assertEqual(self.r["rank_text"]("driest", 0, 7), "Driest of 7")
 
     def test_dryness_puts_the_driest_ten_percent_first(self):
         key = self.r["soil_dryness"]

@@ -44,8 +44,8 @@ def rank_words(value, values, top, bottom, from_top):
 
 
 def rank_text(words, tied, count, unit=""):
-    """'40th driest of 115', 'Wettest of 115 counties (tied with 3)' (unit " counties")."""
-    return cap1(f"{words} of {count}{unit}" + (f" (tied with {tied})" if tied else ""))
+    """'40th driest of 115', 'Tied for wettest of 115 counties' (unit " counties")."""
+    return cap1(f"{'tied for ' if tied else ''}{words} of {count}{unit}")
 
 
 def area_word(place):
@@ -232,7 +232,7 @@ def eddi_turn(zs):
 
 
 def eddi_take(place):
-    text = "Evaporative demand is how hard the air pulls water out of soil, plants and ponds."
+    text = "Evaporative demand is how hard the air pulls water from soil and plants."
     if not EDDI:
         return text + " It is not available today. See Sources."
     if place is None:

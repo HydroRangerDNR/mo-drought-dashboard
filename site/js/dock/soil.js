@@ -90,11 +90,14 @@ function frames(own) {
   };
 }
 
-// The `span` columns side by side in which class k has the tallest band that crosses all of them: { i (the first
-// column), low, high (percent) }, or null.
-function roomiest(rows, k, span) {
+// The `span` columns side by side in which class k has the tallest band that crosses all of them, clear of the framed
+// column `own` (-1: none): { i (the first column), low, high (percent) }, or null.
+function roomiest(rows, k, span, own) {
   let best = null;
   for (let i = 0; i + span <= rows.length; i += 1) {
+    if (own >= 0 && own >= i - 1 && own <= i + span) {
+      continue;
+    }
     const part = rows.slice(i, i + span);
     const low = Math.max(...part.map((r) => sum(r.shares.slice(0, k))));
     const high = Math.min(...part.map((r) => sum(r.shares.slice(0, k + 1))));
@@ -106,7 +109,7 @@ function roomiest(rows, k, span) {
 }
 
 // The names of the classes, each written once inside its part of the skyline, in the roomiest spot that holds it.
-function classNames(rows, classes) {
+function classNames(rows, classes, own) {
   return {
     id: 'soilClassNames',
     afterDatasetsDraw(c) {
@@ -122,7 +125,7 @@ function classNames(rows, classes) {
       classes.forEach(([color], k) => {
         for (const text of CLASS_WORDS[k]) {
           const span = Math.ceil((ctx.measureText(text).width + 2 * LABEL.pad) / step);
-          const spot = roomiest(rows, k, span);
+          const spot = roomiest(rows, k, span, own);
           if (spot && y.getPixelForValue(spot.low) - y.getPixelForValue(spot.high) >= LABEL.height) {
             const at = [text, x.getPixelForValue(spot.i + (span - 1) / 2), y.getPixelForValue((spot.low + spot.high) / 2)];
             ctx.strokeStyle = color;      // covers the hairlines between the columns behind the letters
@@ -188,7 +191,8 @@ export function build(place, [soil]) {
     title: own >= 0 ? countyTitle(place, rows, rows[own]) : stateTitle(rows, all, none),
     note: `One column per county, ${none === rows.length ? 'driest to wettest' : 'sorted by its share in the driest 10%'}`,
     summary: `${rows.length} counties from driest (${names[0]}) to wettest (${names[last]}), by the share of each `
-      + `in the driest 10% for the date.${own >= 0 ? ` ${place.name}: ${rows[own].words}, ${whole(rows[own].driest10)} in the driest 10%.` : ''}`,
+      + `in the driest 10% for the date.${own >= 0
+        ? ` ${place.name}: ${rows[own].words}, ${whole(rows[own].driest10)} in the driest 10%.` : ''}`,
     table: {
       columns: ['rank, driest first', 'county', 'fips', ...classes.map(([, label]) => `${label}, % of area`)],
       rows: rows.map((r, i) => [r.rank, names[i], r.fips, ...r.shares]),
@@ -218,7 +222,7 @@ export function build(place, [soil]) {
           label: (item) => `${item.dataset.label}: ${whole(item.raw)}`,
         },
       },
-      plugins: [classNames(rows, classes), countyNames(names, own), frames(own),
+      plugins: [classNames(rows, classes, own), countyNames(names, own), frames(own),
         own >= 0 ? pins([{ value: own, label: `${names[own]}: ${rows[own].words}` }]) : brackets(ends)],
     }),
   };

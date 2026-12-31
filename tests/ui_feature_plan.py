@@ -6,10 +6,12 @@ data/views/plan.json), the legend (title on a line of its own, on a phone run on
 off, the five phases), the rail scorecard (summary line first, no row wider than the rail, every "Phase n" cell on its
 phase color, "Not available" rows across both value cells, no NaN, null, undefined or None; on a phone behind the
 Numbers button), a county click (selects, never moves the map, the pop-up does not cover the clicked spot), the hover
-tooltip (the indicated phase while the view is shown, the Drought Monitor category again after leaving it), the keyboard
+tooltip (the indicated phase and how many indices agree while the view is shown, the Drought Monitor category again after
+leaving it), the keyboard
 (arrow keys and the focused button reach the view) and a shared link to a county (never zoomed in to it, the whole state
-in view); and the "How does this work?" window: its button only on this view, three steps with the county's own numbers
-(Howell County statewide), for all 115 counties the window's phase equals the county's phase in data/views/plan.json
+in view); and the "How does this work?" window: its button only on this view, the dashboard's judgment first (what the plan
+says, why the middle, and a table of the counties in each phase had the highest, the middle or the lowest index decided,
+as in data/dock/plan.json), then three steps with the county's own numbers (Howell County statewide), for all 115 counties the window's phase equals the county's phase in data/views/plan.json
 (its color on the map), each outlined trigger range holds the county's value, Tab stays in the window, Esc closes it and
 keeps the county, and on a phone it fits the screen. Screenshots go to --out.
 
@@ -120,8 +122,8 @@ def check_rail(c, page, where, heading, size):
     blocks = rail_blocks(page)
     c.check(f'{size} {where}: rail starts with "{heading}"', blocks and blocks[0] == heading, blocks[:1])
     summary = blocks[1] if len(blocks) > 1 else ''
-    first_ok = (summary.startswith('In ') and 'counties, the primary indices point to Phase 1' in summary) \
-        if where == 'statewide' else (' primary ind' in summary and ' to Phase ' in summary)
+    first_ok = summary.startswith('In ') and ', the primary indices point to Phase ' in summary \
+        if where == 'statewide' else re.match(r'(Middle of \d indices: |The one index with a value points to )Phase \d', summary)
     c.check(f'{size} {where}: the summary line comes first', first_ok, summary)
     layout = js(page, RAIL_LAYOUT)
     c.check(f'{size} {where}: no horizontal scrolling in the rail', layout['numsScroll'] <= 0 and not layout['wide'],
@@ -160,8 +162,8 @@ def check_map_and_legend(c, page, size, plan):
     head = [lines[0].strip(), lines[1].strip()] if size != 'phone' and len(lines) > 1 \
         else [part.strip() for part in lines[0].split('·', 1)]
     c.check(f'{size}: legend names the plan and the five phases',
-            len(head) == 2 and head[0] == '2023 drought plan triggers'
-            and head[1].lstrip('· ') == 'Middle phase of the primary indices'
+            len(head) == 2 and head[0] == '2023 drought plan phases'
+            and head[1].lstrip('· ') == "This dashboard's reading, not a declaration"
             and all(f'Phase {i} {n}' in lines for i, n in enumerate(PHASE_NAMES)), lines[:8])
     # The legend's title row: [its text width, its width, the title's height, how far the note reaches past it].
     row = js(page, '''const d = document.querySelector("#legend > div");
@@ -198,6 +200,7 @@ def check_county_click(c, page, size, out):
 
 def check_hover(c, page, size, plan):
     """Desktop sizes only: a phone has no pointer to hover with."""
+    said = js(page, 'return fetch("data/hover.json").then((r) => r.json());')['plan']
     open_fresh(page, PLAN)
     point = screen_point(page, county_center(page, HOWELL))
     page.mouse.move(point['x'], point['y'])
@@ -205,7 +208,8 @@ def check_hover(c, page, size, plan):
     tip = page.locator('.hover-tip')
     tip_text = tip.inner_text() if tip.is_visible() else ''
     c.check(f'{size}: hover names the county and the phase its indices point to',
-            tip_text.startswith('Howell County') and plan['hover'][HOWELL] in tip_text, tip_text)
+            tip_text.startswith('Howell County') and f'Phase {plan["fips"][HOWELL]}' in tip_text
+            and all(line in tip_text for line in [*said['fips'][HOWELL], said['what']]), tip_text)
     page.mouse.move(2, 2)
     page.get_by_role('radio', name='Drought Monitor').click()
     smoke.wait_map_idle(page, 90)
@@ -215,7 +219,7 @@ def check_hover(c, page, size, plan):
     time.sleep(0.3)
     tip_text = tip.inner_text() if tip.is_visible() else ''
     c.check(f'{size}: after leaving the view, hover shows the Drought Monitor category again',
-            tip_text.startswith('Howell County') and 'Indices point to' not in tip_text and 'drought' in tip_text.lower(),
+            tip_text.startswith('Howell County') and 'indices' not in tip_text and 'drought' in tip_text.lower(),
             tip_text)
     page.mouse.move(2, 2)
 
@@ -313,7 +317,7 @@ def range_holds(index, value, rng):
     """True when the outlined Table E1 range holds the index's value: the window's printed ranges agree with the phase
     the pipeline gave the index."""
     if index.startswith('U.S. Drought Monitor'):
-        category = 'None' if value.startswith('No drought') else value[:2]
+        category = 'None' if value == 'No drought' else value
         return category in rng.replace(' or ', ' ').split()
     v = number_in(value)
     words = rng.split()
@@ -366,9 +370,13 @@ def check_explain_open(c, page, size, plan, out):
     howell = js(page, 'return document.querySelector(".plan-explain .answer").innerText;')
     c.check(f'{size}: Howell lines up its phases and points to its map phase, Phase {plan["fips"][HOWELL]}',
             'Middle of ' in howell and f'Points to Phase {plan["fips"][HOWELL]}' in howell, howell)
-    for words in ('Table E1', "this dashboard's choice", 'any single index', 'State officials declare drought phases',
-                  'An index with no value is skipped'):
+    for words in ("The phase on this map is this dashboard's judgment, not a State declaration", 'It gives no formula',
+                  'takes the middle phase', 'used in concert with each other', 'does not mandate a declaration',
+                  'What it can miss', 'Table E1', "this dashboard's choice", 'any single index',
+                  'State officials declare drought phases', 'An index with no value is skipped'):
         c.check(f'{size}: the window says "{words}"', words in text)
+    c.check(f'{size}: the judgment comes before the steps', 0 < text.index('judgment') < text.index('1. Match'))
+    check_rules(c, page, size, plan)
     c.check(f'{size}: the window never says a county "is in Phase"', 'is in Phase' not in text)
     shot(page, f'{out}/plan-{size}-explain-howell.png')
     page.locator('.plan-explain summary').click()
@@ -378,6 +386,23 @@ def check_explain_open(c, page, size, plan, out):
             and 'The middle phase' in more and 'is skipped' in more and 'not counted' in more, more[:200])
     bad = js(page, EXPLAIN_BAD_TEXT)
     c.check(f'{size}: no NaN, null or undefined in the window ("None" only as a trigger)', not bad, bad)
+
+
+def check_rules(c, page, size, plan):
+    """The table of what the choice changes: the counts of the data file, the middle row those of the map, and nothing
+    to scroll sideways for."""
+    rows = js(page, '''return [...document.querySelectorAll(".plan-explain .rules tbody tr")]
+      .map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent.trim()));''')
+    rules = js(page, 'return fetch("data/dock/plan.json").then((r) => r.json());')['statewide']['rules']
+    counts = [[int(n) for n in row[:5]] for row in rows]
+    c.check(f'{size}: the window counts the counties in each phase under the three rules',
+            counts == [rules['highest'], rules['middle'], rules['lowest']], counts)
+    colors = list(plan['fips'].values())
+    c.check(f'{size}: its middle row is the map\'s', len(counts) == 3 and counts[1] == [colors.count(p) for p in range(5)]
+            and rows[1][5] == f'Phase {plan["fips"][HOWELL]}', rows)
+    fit = js(page, '''const t = document.querySelector(".plan-explain .rules").getBoundingClientRect();
+      const b = document.querySelector(".plan-explain .judgment").getBoundingClientRect(); return [t.right, b.right];''')
+    c.check(f'{size}: that table fits the window', fit[0] <= fit[1], fit)
 
 
 def check_explain_all(c, page, size, plan):

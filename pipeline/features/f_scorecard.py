@@ -30,8 +30,7 @@ PLAN_CMI_EDGES = [0.00, -1.00, -2.00, -3.00]
 # EDDI percentiles where categories ED0, ED1, ED2 and ED3 begin (EDDI User Guide, NOAA, 2017). The plan: Phase 0 normal
 # or below normal (EW0-EW4), Phase 1 ED0, Phase 2 ED1, Phase 3 ED2, Phase 4 ED3 or ED4.
 PLAN_EDDI_EDGES = [70, 80, 90, 95]
-PLAN_EDDI_NAMES = [(98, "ED4"), (95, "ED3"), (90, "ED2"), (80, "ED1"), (70, "ED0"), (30, "near normal"), (20, "EW0"),
-                   (10, "EW1"), (5, "EW2"), (2, "EW3"), (0, "EW4")]
+PLAN_EDDI_LOW = 30                    # below this percentile the category is EW0 to EW4 (lower demand than usual)
 
 
 def phase_at_or_below(value, edges):
@@ -63,10 +62,6 @@ def eddi_phase(pct):
     return None if not is_num(pct) else sum(1 for edge in PLAN_EDDI_EDGES if pct >= edge)
 
 
-def eddi_category(pct):
-    return next(name for low, name in PLAN_EDDI_NAMES if pct >= low)
-
-
 def middle_phase(phases):
     """The median of the phases that have a value; with an even count, the lower of the two middle ones."""
     have = sorted(p for p in phases if p is not None)
@@ -83,12 +78,9 @@ def dry_wet_words(v):
     return "drier than normal" if v < 0 else "wetter than normal" if v > 0 else "normal"
 
 
-def eddi_words(pct, category):
-    """'84th percentile, higher than usual (ED1)'."""
-    if category == "near normal":
-        return f"{ordinal(pct)} percentile, near normal"
-    side = "higher" if pct >= 70 else "lower"
-    return f"{ordinal(pct)} percentile, {side} than usual ({category})"
+def eddi_words(pct):
+    return ("higher than usual" if pct >= PLAN_EDDI_EDGES[0] else "near normal" if pct >= PLAN_EDDI_LOW else
+            "lower than usual")
 
 
 def months_text(end_month, months):
@@ -173,7 +165,7 @@ def fetch_plan_ncei():
 # CPC's weekly Palmer and Crop Moisture Index tables are marked discontinued for data quality, with a replacement in
 # progress (checked Dec 22, 2026), and Drought.gov's weekly file has no Missouri values. An empty file is not a failure
 # (no warning every day); the row explains, and the values are used as soon as they come back.
-PLAN_CMI_NOTE = "NOAA discontinued the weekly Crop Moisture Index; a replacement is in progress"
+PLAN_CMI_NOTE = "NOAA stopped publishing it"
 PLAN_CMI_JSON = "https://storage.googleapis.com/noaa-nidis-drought-gov-data/current-conditions/json/v1/us/cmi/climdiv-CMI.json"
 
 
@@ -380,14 +372,19 @@ def fetch_plan_flow28(gages):
 
 
 # ---------------------------------------------------------------- the scorecard rows for one place
-def index_row(name, when, value, phase, counted):
-    return {"name": name, "when": when, "value": value, "phase": phase, "counted": counted}
+def index_row(name, when, value, words, phase, counted):
+    """One index of one place: its period, its value ("-4.88") and what that means in words ("drier than normal"), and
+    the phase it points to. Without a value the phase is None and `words` says why."""
+    return {"name": name, "when": when, "value": value, "words": words, "phase": phase, "counted": counted}
 
 
 def usdm_row(place):
     k = worst10(DM_STATE.get(DM_NOW)) if place is None else county_worst(place["fips"])
-    when = f"{day_text(DM_NOW)} map" if DM_NOW else NA
-    return index_row("U.S. Drought Monitor", when, cat_name(k) if k is not None else NA, usdm_phase(k), True)
+    when = f"{day_text(DM_NOW)} map" if DM_NOW else ""
+    if k is None:
+        return index_row("U.S. Drought Monitor", when, NA, "", None, True)
+    value, words = (f"D{k}", DM_WORDS[k]) if k >= 0 else (cat_name(k), "")
+    return index_row("U.S. Drought Monitor", when, value, words, usdm_phase(k), True)
 
 
 def spi_value(place, months):
@@ -397,19 +394,20 @@ def spi_value(place, months):
     return (spi.get("divisions") or {}).get((PLAN_NCEI.get("division_of") or {}).get(place["fips"]))
 
 
+def number_row(name, when, v, edges, counted):
+    """The row of an index whose value is a number below 0 when it is drier than normal (SPI, PDSI, CMI)."""
+    if not is_num(v):
+        return index_row(name, when, NA, "", None, counted)
+    return index_row(name, when, f"{v:+.2f}", dry_wet_words(v), phase_at_or_below(v, edges), counted)
+
+
 def spi_row(place, months, counted):
     v = spi_value(place, months)
     month = PLAN_NCEI.get("month")
-    division = None if place is None else (PLAN_NCEI.get("division_of") or {}).get(place["fips"])
-    period = f"{months} month{'s' if months > 1 else ''}"
-    when = months_text(month, months) if month else NA
+    when = months_text(month, months) if month else ""
     if counted:
-        when = f"{period}, {when}"
-    if division and counted:
-        when += f", climate division {int(division[2:])}"
-    name = "Precipitation index (SPI)" if counted else f"SPI, {period}"
-    return index_row(name, when, f"{v:+.2f}, {dry_wet_words(v)}" if is_num(v) else NA,
-                     phase_at_or_below(v, PLAN_SPI_EDGES), counted)
+        return number_row("Precipitation (SPI)", f"{months} months, {when}", v, PLAN_SPI_EDGES, True)
+    return number_row(f"Precipitation, {months} month{'s' if months > 1 else ''}", when, v, PLAN_SPI_EDGES, False)
 
 
 def pdsi_row(place):
@@ -418,9 +416,8 @@ def pdsi_row(place):
         v, month = state.get("value"), state.get("month")
     else:
         v, month = PALMER.get(place["fips"]), PALMER_MONTH
-    when = MONTHS[int(month[5:7]) - 1] if month else NA
-    return index_row("Palmer index (PDSI)", when, f"{v:+.2f}, {dry_wet_words(v)}" if is_num(v) else NA,
-                     phase_at_or_below(v, PLAN_PDSI_EDGES), True)
+    when = MONTHS[int(month[5:7]) - 1] if month else ""
+    return number_row("Palmer index (PDSI)", when, v, PLAN_PDSI_EDGES, True)
 
 
 def cmi_row(place):
@@ -428,55 +425,46 @@ def cmi_row(place):
     division = None if place is None else (PLAN_NCEI.get("division_of") or {}).get(place["fips"])
     v = divisions.get(division) if division else None
     if not divisions:
-        return index_row("Crop Moisture Index", "", f"{NA}: {PLAN_CMI_NOTE}", None, True)
+        return index_row("Crop Moisture Index", "", NA, PLAN_CMI_NOTE, None, True)
     when = f"Week to {day_text(PLAN_CMI['week_end'])}"
-    if division:
-        when += f", climate division {int(division[2:])}"
-    if not is_num(v):
-        return index_row("Crop Moisture Index", when, f"{NA}: no statewide value" if place is None else NA, None, True)
-    return index_row("Crop Moisture Index", when, f"{v:+.2f}, {dry_wet_words(v)}", phase_at_or_below(v, PLAN_CMI_EDGES),
-                     True)
+    if place is None:
+        return index_row("Crop Moisture Index", when, NA, "no statewide value", None, True)
+    return number_row("Crop Moisture Index", when, v, PLAN_CMI_EDGES, True)
 
 
 def flow_row(place):
     gages = PLAN_FLOW_BY_FIPS.get(place["fips"], []) if place else [g for g in PLAN_FLOW if g["pctl"] is not None]
     name = "Streamflow (28-day)"
     if not gages and place is not None and not GAGES_BY_FIPS.get(place["fips"]):
-        return index_row(name, "Streamgages in neighboring counties are on the Streams tab", "No streamgage", None, True)
+        return index_row(name, "", "No streamgage", "nearby ones are on the Streams tab", None, True)
     if not gages:
-        return index_row(name, "", f"{NA}: no streamgage here has 10 years of record and 25 of the last 28 days", None,
+        return index_row(name, "", NA, "no streamgage here has 10 years of record and 25 of the last 28 days", None,
                          True)
     pct = round(float(np.median([g["pctl"] for g in gages])))      # whole numbers, as the plan's bands
     end = max(g["end"] for g in gages)
-    value = f"{ordinal(pct)} percentile, {percentile_class(pct).lower()}"
-    if len(gages) > 1:
-        value += f" (middle of {len(gages)} streamgages)"
-    return index_row(name, f"28 days to {day_text(end)}", value, flow_phase(pct), True)
+    when = f"To {day_text(end)}" + (f", {len(gages)} gages" if len(gages) > 1 else "")
+    return index_row(name, when, f"{ordinal(pct)} percentile", percentile_class(pct).lower(), flow_phase(pct), True)
 
 
 def eddi_row(place, weeks):
     d = PLAN_EDDI.get(str(weeks)) or {}
-    z = (d.get("county") or {}).get(place["fips"]) if place else None
-    name = "Evaporative demand (EDDI)"
+    z = (d.get("county") or {}).get(place["fips"])
+    name = "Evaporative demand"
     when = f"{weeks} week{'s' if weeks > 1 else ''} to {day_text(d['date'])}" if d.get("date") else NA
-    if place is None:
-        return index_row(name, when, f"{NA}: no statewide value", None, False)
     if not is_num(z):
-        return index_row(name, when, NA, None, False)
+        return index_row(name, when, NA, "", None, False)
     pct = math.floor(eddi_percentile(z))     # whole numbers, cut down so the category is the same as the exact value's
-    return index_row(name, when, eddi_words(pct, eddi_category(pct)), eddi_phase(pct), False)
-
-
-def quickdri_row():
-    return index_row("QuickDRI", "", f"{NA}: published as a map only (quickdri.unl.edu)", None, False)
+    return index_row(name, when, f"{ordinal(pct)} percentile", eddi_words(pct), eddi_phase(pct), False)
 
 
 def scorecard_rows(place):
-    """(primary rows, other SPI periods, secondary rows) for one place (None = statewide)."""
+    """(primary rows, rows shown for comparison and not counted) for one place (None = statewide: the primary ones only,
+    because the plan works county by county and the card also counts the counties)."""
     primary = [usdm_row(place), spi_row(place, PLAN_SPI_ROW, True), pdsi_row(place), cmi_row(place), flow_row(place)]
-    other_spi = [spi_row(place, months, False) for months in PLAN_SPI_ELEMENTS if months != PLAN_SPI_ROW]
-    secondary = [eddi_row(place, 1), eddi_row(place, 4), quickdri_row()]
-    return primary, other_spi, secondary
+    if place is None:
+        return primary, []
+    other_periods = [spi_row(place, months, False) for months in PLAN_SPI_ELEMENTS if months != PLAN_SPI_ROW]
+    return primary, other_periods + [eddi_row(place, weeks) for weeks in PLAN_EDDI_FILES]
 
 
 def place_phase(place):
@@ -488,41 +476,42 @@ def summary_line(primary):
     phases = [r["phase"] for r in primary if r["phase"] is not None]
     if not phases:
         return "No primary index has a value yet."
-    p = middle_phase(phases)
-    agree = phases.count(p)
-    counted = f"{len(phases)} primary {'index' if len(phases) == 1 else 'indices'}"
-    if len(phases) < len(primary):
-        counted += " with a value"
-    return f"{agree} of {counted} {'points' if agree == 1 else 'point'} to {phase_text(p)}."
+    if len(phases) == 1:
+        return f"The one index with a value points to {phase_text(phases[0])}."
+    return f"Middle of {len(phases)} indices: {phase_text(middle_phase(phases))}"
 
 
 # ---------------------------------------------------------------- HTML (inline styles and tables, as design K)
 def phase_cell_html(phase):
     """The phase an index points to, on that phase's color."""
     color, name = PLAN_PHASES[phase]
-    return (f'<td style="padding:2px 4px;border-bottom:1px solid {LINE};border-left:1px solid rgba(0,0,0,.12);width:74px;'
+    return (f'<td style="padding:2px 4px;border-bottom:1px solid {LINE};border-left:1px solid rgba(0,0,0,.12);width:66px;'
             f'background:{color};color:{PLAN_PHASE_TEXT[phase]};font-size:11px;line-height:1.2;text-align:center;'
             f'vertical-align:middle">Phase {phase}<br>{esc(name)}</td>')
 
 
 def value_cells_html(row):
-    """The value, then the phase it points to; a row with no phase lets its words use both cells."""
-    style = f"padding:2px 6px;border-bottom:1px solid {LINE};vertical-align:top;line-height:1.25"
+    """The value with its meaning under it, then the phase it points to; a row with no phase says why across both."""
+    style = f"padding:2px 4px;border-bottom:1px solid {LINE};vertical-align:top;line-height:1.25"
     if row["phase"] is None:
-        return f'<td colspan="2" style="{style}">{esc(row["value"])}</td>'
-    return f'<td style="{style}">{esc(row["value"])}</td>{phase_cell_html(row["phase"])}'
+        why = f": {row['words']}" if row["words"] else ""
+        return f'<td colspan="2" style="{style}">{esc(row["value"] + why)}</td>'
+    words = f'<div style="font-size:11px;color:{INK2}">{esc(row["words"])}</div>' if row["words"] else ""
+    return (f'<td style="{style}"><b style="white-space:nowrap">{esc(row["value"])}</b>{words}</td>'
+            f'{phase_cell_html(row["phase"])}')
 
 
 def scorecard_table_html(rows):
     cells = "".join(
-        f'<tr><td style="padding:2px 0;border-bottom:1px solid {LINE};vertical-align:top;line-height:1.25">{esc(r["name"])}'
+        f'<tr><td style="padding:2px 0;border-bottom:1px solid {LINE};width:42%;vertical-align:top;line-height:1.25">'
+        f'{esc(r["name"])}'
         + (f'<div style="font-size:11px;color:{INK2}">{esc(r["when"])}</div>' if r["when"] else "")
         + f'</td>{value_cells_html(r)}</tr>' for r in rows)
     return f'<table style="border-collapse:collapse;width:100%;font-size:12px;color:{INK}">{cells}</table>'
 
 
 def hover_line(place):
-    """The map tooltip line for a county while this view is shown (site/js/features/plan.js)."""
+    """One line about a county, read by the headline (site/js/features/headline.js) and the guided tour (tour.js)."""
     phases = [r["phase"] for r in scorecard_rows(place)[0] if r["phase"] is not None]
     if not phases:
         return "No primary index has a value yet"
@@ -531,10 +520,18 @@ def hover_line(place):
 
 
 def statewide_summary_line():
-    """Statewide, the plan works county by county, so the line counts counties instead of reading statewide values."""
-    phases = [place_phase(c) for c in COUNTIES]
-    n = sum(1 for p in phases if p is not None and p >= 1)
-    return f"In {n} of {len(COUNTIES)} counties, the primary indices point to Phase 1 (Incipient) or higher."
+    """The counties at the highest phase on the map, by name when they are few. (The headline has their number.)"""
+    phases = {c["fips"]: place_phase(c) for c in COUNTIES}
+    top = max((p for p in phases.values() if p is not None), default=None)
+    if top is None:
+        return "No primary index has a value yet."
+    if top == 0:
+        return "In every county, the primary indices point to Phase 0 (Advisory)."
+    names = [c["county_name"] for c in COUNTIES if phases[c["fips"]] == top]
+    if len(names) > 3:
+        return f"In {len(names)} counties, the primary indices point to {phase_text(top)}, the highest on the map."
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"In {who}, the primary indices point to {phase_text(top)}, the highest on the map."
 
 
 def summary_html(text, phase):
@@ -560,23 +557,17 @@ def county_counts_html():
 
 
 def scorecard_html(place):
-    primary, other_spi, secondary = scorecard_rows(place)
-    head = head_html("Drought plan indices across Missouri" if place is None else
-                     f"Drought plan indices, {place['county_name']}")
+    primary, not_counted = scorecard_rows(place)
+    source = "Trigger values: 2023 Missouri Drought Mitigation and Response Plan, Table E1."
     if place is None:
-        parts = [head, summary_html(statewide_summary_line(), None),
-                 group_html("Counties by the phase their primary indices point to"), county_counts_html(),
-                 group_html("Primary indices, statewide values")]
-    else:
-        parts = [head, summary_html(summary_line(primary), middle_phase([r["phase"] for r in primary])),
-                 group_html("Primary indices")]
-    parts += [scorecard_table_html(primary),
-              group_html("Precipitation index, other periods (not counted)"), scorecard_table_html(other_spi),
-              group_html("Secondary indices (rapid change)"), scorecard_table_html(secondary)]
-    parts.append(small_html("Trigger values from Table E1 of the 2023 Missouri Drought Mitigation and Response Plan. "
-                            "Drought Monitor: the worst category covering 10% or more of the area. The summary and "
-                            "map use the middle phase of the primary indices."))
-    return panel_html(*parts)
+        return panel_html(head_html("Drought plan indices across Missouri"), summary_html(statewide_summary_line(), None),
+                          group_html("Counties by the phase their primary indices point to"), county_counts_html(),
+                          group_html("Primary indices, statewide values"), scorecard_table_html(primary), small_html(source))
+    return panel_html(head_html(f"Drought plan indices, {place['county_name']}"),
+                      summary_html(summary_line(primary), middle_phase([r["phase"] for r in primary])),
+                      group_html("Primary indices"), scorecard_table_html(primary),
+                      group_html("Also watched, not counted"), scorecard_table_html(not_counted),
+                      small_html(f"{source} Precipitation is for the county's climate division, a group of counties."))
 
 
 # ---------------------------------------------------------------- run
@@ -595,14 +586,15 @@ for _g in PLAN_FLOW:
 
 
 # ---------------------------------------------------------------- the map view, its panels, legend and Sources rows
+# The view's paragraph, hover lines and chart are in g_plan.py.
 PLAN_CLASSES = [(color, f"Phase {i} {name}") for i, (color, name) in enumerate(PLAN_PHASES)]
 add_view("Drought", "plan", "Plan indices", "counties", classes=PLAN_CLASSES, after="rare", module="plan",
-         rail="tall")   # the scorecard table needs the chart's space too
+         rail="tall")   # keeps the scorecard's small table text, so it fits beside the chart
 add_file("views/plan.json", {"classes": [list(c) for c in PLAN_CLASSES],
                              "fips": {c["fips"]: place_phase(c) for c in COUNTIES},
                              "hover": {c["fips"]: hover_line(c) for c in COUNTIES}})
 add_view_panels("plan", scorecard_html)
-add_legend("plan", legend_items_html("2023 drought plan triggers", "Middle phase of the primary indices",
+add_legend("plan", legend_items_html("2023 drought plan phases", "This dashboard's reading, not a declaration",
                                      [(c, l, "box") for c, l in PLAN_CLASSES]))
 
 

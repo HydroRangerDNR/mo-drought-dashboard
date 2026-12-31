@@ -630,12 +630,15 @@ def test_phone(c, browser, base, out, errors):
 
 def test_numbers_dialog(c, page):
     """Audit of Dec 31: the phone's Numbers sheet is a modal dialog (focus moves in and stays in, the page behind is
-    inert, Esc closes it and the focus goes back to the Numbers button) and shows the story's takeaway."""
+    inert, Esc closes it and the focus goes back to the Numbers button) and shows the story's takeaway. "Behind" is
+    checked outside <main> too (the top bar's topic pills and the skip link), since the sheet now sits inside <main>.
+    (Its name may read "Numbers, scrolls" when its text overflows: rail-scroll.js names the scrolling card so.)"""
     page.click('#numbers-btn')
     sheet = js(page, '''const card = document.getElementById("data-card");
       return { role: card.getAttribute("role"), modal: card.getAttribute("aria-modal"),
                name: card.getAttribute("aria-label") || "", focus: card.contains(document.activeElement),
-               behind: document.getElementById("dock").inert && document.getElementById("topic-pills").closest("[inert]") !== null };''')
+               behind: document.getElementById("dock").inert && document.getElementById("topic-pills").closest("[inert]") !== null
+                       && document.getElementById("skip-link").closest("[inert]") !== null };''')
     c.check('phone: the Numbers sheet is a labeled modal dialog that takes the focus and makes the page behind inert',
             sheet['role'] == 'dialog' and sheet['modal'] == 'true' and sheet['name'] and sheet['focus'] and sheet['behind'],
             sheet)
@@ -859,6 +862,15 @@ IN_SOURCES = 'return document.getElementById("sources").contains(document.active
 FOCUS_RING = '''const s = getComputedStyle(document.activeElement);
                 return [document.activeElement.id, s.outlineStyle, s.outlineColor, parseFloat(s.outlineOffset)];'''
 
+# WCAG 1.4.11: a focus ring needs 3:1 against what it is drawn on. Returns the ratio of the focused element's outline
+# color to the top bar's background.
+RING_CONTRAST = '''const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => {
+                    v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+                  return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+                const a = lum(getComputedStyle(document.activeElement).outlineColor);
+                const b = lum(getComputedStyle(document.getElementById("topbar")).backgroundColor);
+                return Math.round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) * 100) / 100;'''
+
 
 def test_focus(c, page, base):
     """Fixes 9, 10 and 18: the keyboard focus never drops to the page itself, and its ring shows."""
@@ -889,14 +901,21 @@ def test_focus(c, page, base):
     page.keyboard.press('Escape')
     # the browser hands the focus back to the menu button as the window closes; wait for that before moving it
     page.wait_for_function('() => !document.getElementById("sources").open && document.activeElement.id === "menu-btn"')
+    # The window's "close" event (sources.js gives the focus back to its opener) comes a task after "open" turns false;
+    # on a slow runner it moved the focus after the pill below had it (CI, Dec 31). Let it run, then start from the
+    # picked topic pill and make sure the focus really is there before the keys.
+    js(page, 'return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))));')
     page.focus('#topic-pills .pill[aria-checked=true]')
+    page.wait_for_function('() => document.activeElement.matches("#topic-pills .pill[aria-checked=true]")')
     page.keyboard.press('Shift+Tab')
     page.keyboard.press('Tab')
     page.keyboard.press('Tab')
-    ring = js(page, FOCUS_RING)
-    # Layout 1A (Dec 30): the top bar is white, so the ring is the blue focus color (not white), still drawn inside.
-    c.check('fix 18: the menu button focus ring shows on the white top bar and is drawn inside the button',
-            ring[0] == 'menu-btn' and ring[1] == 'solid' and ring[2] != 'rgb(255, 255, 255)' and ring[3] < 0, ring)
+    ring = js(page, FOCUS_RING) + [js(page, RING_CONTRAST)]
+    # Layout 1A (Dec 30): the top bar is white, so the ring is the blue focus color, drawn inside the button. Round 2
+    # (contrast fixes) holds rings to 3:1 against what they sit on (WCAG 1.4.11), so that is checked, not just "not
+    # white".
+    c.check('fix 18: the menu button focus ring shows on the white top bar (3:1) and is drawn inside the button',
+            ring[0] == 'menu-btn' and ring[1] == 'solid' and ring[4] >= 3 and ring[3] < 0, ring)
 
 
 def test_stale_tooltip(c, page, base):

@@ -16,9 +16,19 @@ let card = null;
 let button = null;
 let modal = false;
 
-// Everything in the page frame except the sheet itself: what the open sheet covers.
+// The parts made inert while the sheet is a modal dialog, kept so that closing it frees exactly these.
+let madeInert = [];
+
+// Everything in the page except the sheet and what holds it: what the open sheet covers. The sheet sits inside the
+// <main> landmark, so the siblings of each element on its way up to <body> are taken (the top bar with the topic
+// pills and the skip link are outside <main>, the chart dock and the map inside it), not only the sheet's own
+// siblings. Parts already inert for another reason are left alone, so closing the sheet does not free them.
 function partsBehindSheet() {
-  return [...card.parentElement.children].filter((el) => el !== card);
+  const parts = [];
+  for (let el = card; el && el !== document.body; el = el.parentElement) {
+    parts.push(...[...el.parentElement.children].filter((part) => part !== el && part.tagName !== 'SCRIPT'));
+  }
+  return parts.filter((part) => !part.inert);
 }
 
 function setOpen(open, asDialog = false) {
@@ -34,7 +44,9 @@ function setOpen(open, asDialog = false) {
     card.removeAttribute('role');
     card.removeAttribute('aria-modal');
   }
-  partsBehindSheet().forEach((el) => { el.inert = modal; });
+  madeInert.forEach((el) => { el.inert = false; });
+  madeInert = modal ? partsBehindSheet() : [];
+  madeInert.forEach((el) => { el.inert = true; });
   if (!open && hadFocus) {
     button.focus();
   }

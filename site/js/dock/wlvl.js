@@ -5,7 +5,7 @@
 // ticks say the feet. Values: dock/wlvl.json (pipeline/features/g_wells.py), the map's own wells.
 // County: the last 12 months of its featured well, depth to water against the normal range of each date
 // (dock/wells/<fips>.json). A county without a well keeps the statewide chart, with the nearest well marked.
-import { chartConfig, timeScale, refLine, dayNumber, shortDay, isoOf, fixed, INK, INK2, NAVY, FONT_FAMILY } from './tools.js';
+import { chartConfig, timeScale, refLine, dayNumber, shortDay, isoOf, fixed, plural, INK, INK2, NAVY, FONT_FAMILY } from './tools.js';
 
 const FAR = 20;                        // feet below normal counted in the title
 const TICKS = [-150, -50, -10, 0, 10, 50, 150];
@@ -42,6 +42,9 @@ function middle(values) {
 function stateTitle(wells) {
   const mid = middle(wells.map((w) => w.ft)).value;
   const far = wells.filter((w) => w.ft <= -FAR).length;
+  if (Math.abs(mid) < 0.05) {
+    return 'Half of the wells are at normal or below';
+  }
   return `Half of the wells are ${feet(mid)} or more ${mid < 0 ? 'below' : 'above'} normal`
     + (mid < 0 && far ? `, ${far} are ${FAR} feet or more` : '');
 }
@@ -57,7 +60,7 @@ function stemTitle(place, wells, own, nearest) {
   return `${place.name} has no monitoring well${nearest ? `; the nearest is ${nearest.name}` : ''}`;
 }
 
-function stemChart(place, { wells, date }, own) {
+function stemChart(place, { wells, date, unranked }, own) {
   const colors = Object.fromEntries(place.meta.site_classes.map((c) => [c.label, c.color]));
   const low = wells[0];
   const high = wells[wells.length - 1];
@@ -70,7 +73,8 @@ function stemChart(place, { wells, date }, own) {
     note: 'Each stem is one well, lowest first',
     key: place.meta.site_classes.slice(0, 5).map((c) => ({ color: c.color, text: place.phone ? c.label.replace(' normal', '') : c.label })),
     summary: `One stem for each of ${wells.length} wells, ${shortDay(date)}, from the farthest below normal, ${low.name} in ${low.county} `
-      + `(${against(low.ft)}), to the farthest above, ${high.name} in ${high.county} (${against(high.ft)}).`,
+      + `(${against(low.ft)}), to the farthest above, ${high.name} in ${high.county} (${against(high.ft)}).`
+      + (unranked ? ` Not drawn: ${plural(unranked, 'well')} with too short a record.` : ''),
     table: { columns: ['site_no', 'well', 'county', 'feet_from_normal', 'class'],
       rows: wells.map((w) => [w.site_no, w.name, w.county, w.ft, w.level]) },
     placeOf: ({ index }) => (wells[index] ? { well: wells[index].site_no } : null),
@@ -193,7 +197,7 @@ function countyChart(place, own) {
       ? [{ color: INK2, text: 'Normal', mark: 'dash' }, { color: RANGE, text: 'Normal range', mark: 'band' }] : [])],
     summary: `Daily depth to water in the ${well.name}, ${shortDay(start)} to ${shortDay(well.date)}, in feet below the ground: `
       + `from ${fixed(Math.min(...seen))} (highest water) to ${fixed(Math.max(...seen))} (lowest water), latest ${fixed(seen[seen.length - 1])}.`
-      + (ranked ? ` It is ${against(well.ft)} for the date.` : ''),
+      + (ranked ? ` It is ${against(well.ft)} for the date; for this well that is: ${well.level.toLowerCase()}.` : ''),
     table: { columns: ['date', 'depth_ft', 'normal_low_depth_ft', 'normal_depth_ft', 'normal_high_depth_ft'],
       rows: days.map((x, i) => [isoOf(x), ...[values, p25, p50, p75].map((list) => list[i] ?? null)]) },
     placeOf: () => ({ well: well.site_no }),

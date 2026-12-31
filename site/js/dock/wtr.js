@@ -69,7 +69,7 @@ function tideChart(place, state, own) {
   return {
     title: place.statewide || !own ? tideTitle(state)
       : `${place.name} has no ${own.wells ? 'well with daily levels today' : 'monitoring well'}; statewide, ${rising[last]} wells are rising and ${falling[last]} falling`,
-    note: 'Share of wells, by their change over the 30 days before',
+    note: 'Share of wells, by their change over the 30 days before. Usual: the past 10 years',
     key: [{ color: blue, text: 'Rising' }, { color: brown, text: 'Falling' },
       ...(usual.some(Number.isFinite) ? [{ color: INK, text: 'Usual share rising', mark: 'dash' }] : [])],
     summary: `Weekly shares of wells rising and falling, ${shortDay(weeks[0])} to ${shortDay(weeks[last])}. Now ${rising[last]} of `

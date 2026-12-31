@@ -199,7 +199,7 @@ def county_file(place):
     f = WELL_FACTS[w["site_id"]]
     return {"wells": len(wells), "nearest": None,
             "well": {"site_no": w["site_no"], "name": well_title(w["name"]), "date": w["date"], "ft": w["ft"],
-                     "level": percentile_class(w["pctl"]), "trend": w["trend"], "threshold": round(f["threshold"], 2),
+                     "level": percentile_class(w["pctl"]), "threshold": round(f["threshold"], 2),
                      "steps": trend_steps(f)},
             **{key: f["daily"][key] for key in ("start", "values", "p25", "p50", "p75")}}
 

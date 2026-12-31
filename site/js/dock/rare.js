@@ -133,16 +133,15 @@ export function build(place, [record, about]) {
   const isDark = (d) => facts.spells.some(([a, b]) => months[a].slice(0, 7) <= d.to && months[b].slice(0, 7) >= d.from);
   const area = { borderWidth: 0, pointRadius: 0, pointHoverRadius: 0 };
   const dot = { pointHoverRadius: 3.5, pointHoverBackgroundColor: INK, pointHoverBorderWidth: 0 };   // the month pointed at
-  const keyWords = place.phone
-    ? [{ dry: 'Got this dry', wet: 'Got this wet', near: 'Got very dry' }[facts.side], 'Drier', 'Wetter than normal']
-    : [{ dry: 'Dry spells that got this dry', wet: 'Wet spells that got this wet',
-      near: 'Dry spells that got very dry (-3 or lower)' }[facts.side], 'Drier than normal', 'Wetter than normal'];
+  const darkWords = place.phone ? { dry: 'Got this dry', wet: 'Got this wet', near: 'Got very dry' }
+    : { dry: 'Dry spells that got this dry', wet: 'Wet spells that got this wet', near: 'Dry spells that got very dry (-3 or lower)' };
   const average = place.statewide && Number.isFinite(about.average)
     ? `; the Palmer index view averages counties (${signed(about.average)})` : '';
   return {
     title: titleOf(who, facts),
     note: place.statewide ? `NOAA's statewide index${average}` : 'Palmer index, by month (NOAA)',
-    key: [beyond, rare[TAN][0], rare[GREEN][0]].map((color, i) => ({ color, text: keyWords[i] })),
+    key: [{ color: beyond, text: darkWords[facts.side] }, { color: rare[TAN][0], text: 'Drier than normal' },
+      { color: rare[GREEN][0], text: 'Wetter than normal' }],
     summary: `The Palmer index every month from ${label(months[0])} to ${label(months[months.length - 1])}. Lowest `
       + `${signed(low)} in ${label(months[values.indexOf(low)])}, highest ${signed(high)} in `
       + `${label(months[values.indexOf(high)])}, latest ${signed(facts.value)}.`

@@ -1,5 +1,6 @@
 """Streamflow vs normal: the chart's numbers recomputed from the raw files of the map and the pop-ups (gages.geojson,
 hydro/<site_no>.json, counties.geojson), and what is drawn looked at in the chart itself."""
+import datetime as dt
 import json
 import math
 import re
@@ -22,13 +23,23 @@ def miles(a, b):
     return 3958.8 * math.acos(min(1, math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(lon1 - lon2)))
 
 
-def low_days(year):
-    """'172 of the last 365 days': the days of a hydro file's year below the 25th percentile for their date."""
-    days = [None if None in (v, q, top) else v < q for v, q, top in zip(year['values'], year['p25'], year['p75'])]
-    known = [i for i, low in enumerate(days) if low is not None]
-    whole = known[-1] - known[0] + 1 == len(known)
-    low = sum(days[i] for i in known)
-    return f'{low} of the last {len(known)} days' if whole else f'{low} of {len(known)} days with readings'
+def low_days(name, year):
+    """The titles a year may have: the days below the 25th percentile for their date, of the days with a reading, and a
+    quarter of these as the usual number (for a long name only a part of it)."""
+    days = [v < q for v, q, top in zip(year['values'], year['p25'], year['p75']) if None not in (v, q, top)]
+    name, low, usual = name.split(',')[0], sum(days), f'(usually {math.floor(len(days) / 4 + 0.5)})'
+    if not low:
+        return [f'{name} was never low in {len(days)} days']
+    plain = f'{name} ran low on {low} of {len(days)} days'
+    return [f'{plain} {usual}', plain] + ([f'{name} ran low on {low} days {usual}'] if len(days) >= 350 else [])
+
+
+def on_day(year, key, gage):
+    """A percentile of a hydro file for the date of the streamgage's reading ('..., Dec 31, 7:30 AM')."""
+    start = dt.date.fromisoformat(year['start'])
+    days = [(start + dt.timedelta(days=i)).strftime('%b %-d') for i in range(len(year['values']))]
+    word = gage['line1'].split(', ')[-2]
+    return year[key][len(days) - 1 - days[::-1].index(word)]
 
 
 def reading(gage):
@@ -71,6 +82,40 @@ def check_state(c, lab, gages, colors):
         close = [(a['gage']['name'], b['gage']['name']) for i, a in enumerate(dots) for b in dots[:i]
                  if math.hypot(a['px'] - b['px'], a['py'] - b['py']) < 2 * a['r'] - 0.2]
         c.check(f'flow, {size}: no dot covers another', not close, close[:3])
+    lab.draw('flow', '29000')
+    for height in ('74px', '120px'):     # a window made lower or higher: the dots are piled anew
+        lab.js(f'document.getElementById("chart-box").style.height = "{height}"; window.chartNow.resize(); return 1;')
+        dots = lab.js(DOTS)
+        close = [1 for i, a in enumerate(dots) for b in dots[:i] if math.hypot(a['px'] - b['px'], a['py'] - b['py']) < 2 * a['r'] - 0.2]
+        c.check(f'flow, chart of {height}: the dots fit without covering each other', not close and all(d['inside'] for d in dots))
+    lab.js('document.getElementById("chart-box").style.height = "";')
+
+
+def check_rank_words(c, lab, gages):
+    """'More than 95 of 100 past years' only where a 5th or 95th percentile is on file for the date."""
+    lab.draw('flow', '29000')
+    said = lab.js("""const c = window.chartNow; const words = c.options.plugins.tooltip.callbacks.label;
+      return c.data.datasets[0].data.map((d) => ({ site: d.gage.site_no, known: d.gage.known, lines: words({ raw: d }) }));""")
+    ranks = {g['site_no']: g['pctl'] for g in gages}
+    wrong = []
+    for s in said:
+        found = re.search(r'(lower|higher) than in (more than )?(\d+) of 100', s['lines'][0])
+        rank = ranks[s['site']]
+        if not found:
+            ok = 'no flow now' in s['lines'][0] or 'often dry' in s['lines'][0]
+        elif found[2]:
+            ok = (rank < 5 and int(found[3]) == 100 - s['known'][0]) or (rank > 95 and int(found[3]) == s['known'][1])
+        else:
+            ok = 5 <= rank <= 95 and int(found[3]) == (100 - rank if rank < 50 else rank)
+        if not ok:
+            wrong.append((s, rank))
+    c.check('flow: the rank in words goes no further than the percentiles known for the streamgage', said and not wrong, wrong[:3])
+
+
+# The words drawn in the chart (Canvas), which no element of the page holds.
+DRAWN = '''const own = CanvasRenderingContext2D.prototype.fillText; const words = [];
+  CanvasRenderingContext2D.prototype.fillText = function (text, ...at) { words.push(String(text)); return own.call(this, text, ...at); };
+  window.chartNow.draw(); CanvasRenderingContext2D.prototype.fillText = own; return words;'''
 
 
 # The labels of the flow scale, from the lowest: their words and where they stand (px).
@@ -79,7 +124,7 @@ TICKS = '''const s = window.chartNow.scales.y;
 
 
 def check_counties(c, lab, base, gages, points, counties):
-    wrong_year, wrong_gage, wrong_near, bad_scale = [], [], [], []
+    wrong_year, wrong_gage, wrong_near, no_name, bad_scale = [], [], [], [], []
     for county in counties:
         fips = county['fips']
         spec = lab.build('flow', fips)
@@ -88,8 +133,11 @@ def check_counties(c, lab, base, gages, points, counties):
         rated = [g for g in mine if g['pctl'] is not None and any(v is not None for v in years[g['site_no']]['values'])]
         if rated:
             lowest = min(g['pctl'] for g in rated)
-            shown = [g for g in rated if spec['title'].startswith(f"{g['site_name']} ran low on ")]
-            if not shown or shown[0]['pctl'] != lowest:
+            tied = [g for g in rated if g['pctl'] == lowest]
+            most = max(on_day(years[g['site_no']], 'p50', g) or 0 for g in tied)
+            shown = [g for g in tied if spec['title'].startswith(g['site_name'].split(',')[0] + ' ')
+                     and (on_day(years[g['site_no']], 'p50', g) or 0) == most]
+            if not shown:
                 wrong_gage.append((county['county'], spec['title']))
                 continue
             for height in ('', '76px'):      # as on a desktop and on a low laptop window
@@ -100,22 +148,31 @@ def check_counties(c, lab, base, gages, points, counties):
                     bad_scale.append((county['county'], height, ticks))
             lab.js('document.getElementById("chart-box").style.height = "";')
             year = years[shown[0]['site_no']]
-            if not spec['title'].endswith(f'ran low on {low_days(year)}'):
-                wrong_year.append((spec['title'], low_days(year)))
+            if spec['title'] not in low_days(shown[0]['site_name'], year):
+                wrong_year.append((spec['title'], low_days(shown[0]['site_name'], year)))
             if [r[1:] for r in spec['table']['rows']] != [list(r) for r in zip(
                     year['values'], year['p10'], year['p25'], year['p50'], year['p75'], year['p90'])] \
                     or spec['table']['rows'][0][0] != year['start']:
                 wrong_year.append((county['county'], 'the table is not the pop-up\'s year'))
         elif not mine:
-            near = sorted(points, key=lambda p: miles((county['cx'], county['cy']), p['at']))[0]
-            far = round(miles((county['cx'], county['cy']), near['at']))
-            river = re.split(r' (?:at|near|above|below|ab) ', near['site_name'], flags=re.I)[0]
-            if spec['title'] != f"No streamgage in {county['county_name']}. Nearest: {river}, {far} miles away":
-                wrong_near.append((spec['title'], river, far))
+            around = sorted(points, key=lambda p: miles((county['cx'], county['cy']), p['at']))
+            near = next(p for p in around if p['pctl'] is not None)
+            kind = 'streamgage' if near is around[0] else 'long-record streamgage'
+            state = near['flow_class'].lower() + (' for the date' if near['flow_class'] == 'Normal' else '')
+            if spec['title'] != f"Nearest {kind} to {county['county_name']} is {state}":
+                wrong_near.append((spec['title'], near['site_name'], state))
+            name = f"{near['site_name']}, {round(miles((county['cx'], county['cy']), near['at']))} mi"
+            for height in ('', '76px'):
+                lab.js(f'document.getElementById("chart-box").style.height = "{height}";')
+                lab.draw('flow', fips)
+                if name not in lab.js(DRAWN):
+                    no_name.append((county['county'], height, name))
+            lab.js('document.getElementById("chart-box").style.height = "";')
     c.check('flow: every county chart has a readable flow scale', not bad_scale, bad_scale[:4])
-    c.check('flow: a county shows a streamgage that is its lowest for the date', not wrong_gage, wrong_gage[:3])
+    c.check('flow: a county shows its lowest streamgage for the date, of several as low the largest', not wrong_gage, wrong_gage[:3])
     c.check('flow: its low days and its year are those of the pop-up\'s record', not wrong_year, wrong_year[:3])
-    c.check('flow: a county without a streamgage names the nearest one and its distance', not wrong_near, wrong_near[:3])
+    c.check('flow: a county without a streamgage tells how the nearest one stands', not wrong_near, wrong_near[:3])
+    c.check('flow: and always names it in the chart, with its distance', not no_name, no_name[:3])
 
 
 # The tooltip's text once the pointer is at a place on the canvas (px); waits for it to change, at most 2 s.
@@ -156,5 +213,6 @@ def check(c, lab, base):
     points = [{**f['properties'], 'at': f['geometry']['coordinates']} for f in shapes]
     counties = [f['properties'] for f in fetch(base, 'counties.geojson')['features']]
     check_state(c, lab, gages, {k['label']: k['color'] for k in meta['site_classes']})
+    check_rank_words(c, lab, gages)
     check_counties(c, lab, base, gages, points, counties)
     check_pointing(c, lab, gages)

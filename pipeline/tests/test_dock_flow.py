@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 STATE = "29000"
+STATS = os.path.join(ROOT, "pipeline", "cache", "flow_stats.json")      # USGS percentiles by date, kept by section 5
 BAD_TEXT = re.compile(r"\bNone\b|\bNaN\b|\bnan\b|\bundefined\b|\bnull\b|—|Drought Monitor")
 
 
@@ -59,6 +60,32 @@ class StreamflowView(unittest.TestCase):
             self.assertTrue(g["usual"] is None or g["usual"] >= 0, g)
             self.assertEqual(g["usual"] is None and g["pctl"] is not None, False, g)
 
+    @unittest.skipUnless(os.path.exists(STATS), "no saved USGS statistics")
+    def test_ranks_say_how_far_the_percentiles_go(self):
+        with open(STATS, encoding="utf-8") as f:
+            stats = json.load(f)
+        times = {g["site_no"]: g["line1"].split(", ")[-2] for g in self.gages}
+        for g in self.chart["gages"]:
+            if g["pctl"] is None:
+                self.assertIsNone(g["known"], g)
+                continue
+            day = dt.datetime.strptime(f"2024 {times[g['site_no']]}", "%Y %b %d").strftime("%m-%d")
+            past = stats[f"USGS-{g['site_no']}"]["doy"][day]
+            known = [p for p, v in zip((5, 10, 25, 50, 75, 90, 95), past) if v is not None]
+            self.assertEqual(g["known"], [known[0], known[-1]], g)
+            if g["pctl"] < 5:
+                self.assertLess(g["flow"], past[(5, 10, 25).index(known[0])], g)
+
+    def test_words_of_beyond_match_what_is_known(self):
+        known = {g["name"]: g for g in self.chart["gages"] if g["pctl"] is not None}
+        for fips, panel in self.panels.items():
+            numbers = words(panel["nums_html"])
+            for name, g in known.items():
+                if g["fips"] == fips and g["flow"] > 0 and (g["pctl"] < 5 or g["pctl"] > 95):
+                    said = (f"Lower than in more than {100 - g['known'][0]} of 100" if g["pctl"] < 5
+                            else f"Higher than in more than {g['known'][1]} of 100")
+                    self.assertIn(said, numbers[numbers.index(name):], (fips, name))
+
     def test_every_county_has_a_file(self):
         for fips in self.counties:
             file = load(f"dock/flow/{fips}.json")
@@ -67,18 +94,21 @@ class StreamflowView(unittest.TestCase):
             if file["featured"]:
                 self.assertEqual(file["year"], load(f"hydro/{file['featured']}.json")["daily"], fips)
                 self.assertFalse(file["nearest"], fips)
+            elif mine:
+                self.assertFalse(file["nearest"], fips)      # it has streamgages, only no daily flow for them
             else:
-                self.assertEqual(len(file["nearest"]), 3, fips)
+                ranks = {g["site_no"]: g["pctl"] for g in self.gages}
+                self.assertEqual(sum(ranks[n["site_no"]] is not None for n in file["nearest"]), 3, fips)
                 self.assertEqual([n["miles"] for n in file["nearest"]], sorted(n["miles"] for n in file["nearest"]), fips)
 
     def test_the_statewide_paragraph(self):
         take = words(self.panels[STATE]["take_html"])
         ranked = [g for g in self.gages if g["pctl"] is not None]
-        found = re.search(r"lowest in ([\w-]+) Missouri \((\d+) of (\d+) ranked streamgages below normal\)", take)
+        found = re.search(r"lowest in ([\w-]+) Missouri \((\d+) of (\d+) streamgages below normal\)", take)
         if found:
             there = [g for g in ranked if region(self.counties[g["fips"]]) == found[1]]
             self.assertEqual((int(found[2]), int(found[3])), (sum(g["pctl"] < 25 for g in there), len(there)), take)
-        found = re.search(r"highest in ([\w-]+) Missouri \((\d+) of (\d+) above normal\)", take)
+        found = re.search(r"highest in ([\w-]+) Missouri \((\d+) of (\d+) above\)", take)
         if found:
             there = [g for g in ranked if region(self.counties[g["fips"]]) == found[1]]
             self.assertEqual((int(found[2]), int(found[3])), (sum(g["pctl"] > 75 for g in there), len(there)), take)
@@ -110,6 +140,12 @@ class StreamflowView(unittest.TestCase):
                 continue
             featured = next(g for g in file["gages"] if g["site_no"] == file["featured"])
             self.assertIn(featured["name"], take)
+            ranked = [g["pctl"] for g in file["gages"] if g["pctl"] is not None]
+            if "Compared with its own past" in take:      # "lowest" is said only of the lowest, and only of a low one
+                self.assertEqual(featured["pctl"], min(ranked), take)
+                self.assertLess(featured["pctl"], 25, take)
+                self.assertEqual("among the lowest" in take, ranked.count(featured["pctl"]) > 1, take)
+            self.assertEqual("at normal or above" in take, len(ranked) > 1 and min(ranked) >= 25, take)
             year = file["year"]
             low = [None if v is None or q is None else v < q for v, q in zip(year["values"], year["p25"])]
             day = lambda i: (dt.date.fromisoformat(year["start"]) + dt.timedelta(days=i)).strftime("%b %-d")
@@ -132,7 +168,7 @@ class StreamflowView(unittest.TestCase):
             if any(g["fips"] == fips for g in self.gages):
                 continue
             take = words(self.panels[fips]["take_html"])
-            found = re.match(r"Within (\d+) miles of the center of the county, (all|none of the|\d+ of the) (\d+) ranked", take)
+            found = re.match(r"Within (\d+) miles of the center of the county, (all|none of the|\d+ of the) (\d+) streamgages", take)
             self.assertTrue(found, take)
             near = [g for g in self.gages if g["pctl"] is not None
                     and miles((county["cx"], county["cy"]), places[g["site_no"]]) <= int(found[1])]
@@ -150,10 +186,12 @@ class StreamflowView(unittest.TestCase):
                 self.assertIn(g["site_name"], numbers)
             if not mine:
                 self.assertIn(f"nearest to {county['county_name']}", numbers)
+                self.assertIn(f"from the center of {county['county_name']}", numbers)
                 self.assertTrue(lines[0].startswith("No streamgage"), lines)
             elif len(mine) > 1 and any(g["pctl"] is not None for g in mine):
                 below = sum(g["pctl"] is not None and g["pctl"] < 25 for g in mine)
                 self.assertEqual(lines[0], f"{below} of {len(mine)} streamgages below normal")
+                self.assertEqual(len(lines) == 2, below > 0, lines)      # no "Lowest" where none is low
 
     def test_the_largest_low_rivers_are_low(self):
         by_name = {}

@@ -25,11 +25,13 @@ MADE_UP = '''async ([fips, change]) => {
 
 
 def share_of(county, risk):
-    """Percent of about 400 points inside the county that are in the risk area."""
+    """Percent of about 400 points inside the county that are in the risk area as the map draws it, and how far that can be
+    from the share of the area itself: the map's cells are 0.05 degrees wide, about 60 to a county."""
     x0, y0, x1, y1 = county['properties']['bbox']
     points = [(x0 + (i + 0.5) * (x1 - x0) / 20, y0 + (j + 0.5) * (y1 - y0) / 20) for i in range(20) for j in range(20)]
     inside = [p for p in points if in_shape(*p, county['geometry'])]
-    return 100 * sum(any(in_shape(*p, f['geometry']) for f in risk) for p in inside) / len(inside)
+    cells = (x1 - x0) * (y1 - y0) * len(inside) / 400 / 0.05 ** 2
+    return 100 * sum(any(in_shape(*p, f['geometry']) for f in risk) for p in inside) / len(inside), 110 / cells ** 0.5
 
 
 def severe_by_week(base):
@@ -60,9 +62,10 @@ def check_todays(c, base, facts):
     for county in counties:
         name = county['properties']['county_name']
         _, inside, share = table[name]
-        measured = share_of(county, risk)
-        # The site's share counts map cells (about 60 per county), so the two may differ by a few percent at an edge.
-        if abs(measured - share) > 7 or (measured > 3 and inside != 'yes') or (inside == 'yes' and share > 0) != (share > 0):
+        measured, slack = share_of(county, risk)
+        if share == 'Not available':         # the map was read from NOAA's picture today: only in or out is said
+            share = measured if inside == 'yes' else 0
+        if abs(measured - share) > slack or (measured > slack / 2 and inside != 'yes') or (inside != 'yes' and share > 0):
             off.append((name, inside, share, round(measured, 1)))
     c.check("haz: every county's share in the risk area is what the map draws", not off, off[:5])
     wrong = [n for n in counties if table[n['properties']['county_name']][0] != NAMES[n['properties']['dm_k']]]
@@ -73,8 +76,9 @@ def check_todays(c, base, facts):
     # that rule (whole counties in, dry counties out), its edges must too: a map that loses the cells along the edge of the
     # area, as the one read from NOAA's picture did, has too small a share in the counties the edge crosses.
     share = {f['properties']['fips']: table[f['properties']['county_name']][2] for f in counties}
+    share = {fips: v for fips, v in share.items() if v != 'Not available'}
     weeks = [week for week in severe_by_week(base).values() if len(week) == 115]
-    if weeks:
+    if weeks and len(share) == 115:
         week = min(weeks, key=lambda w: sum(abs(share[f] - v) for f, v in w.items()))
         follows = all(share[f] > 90 for f, v in week.items() if v > 99.5) and all(share[f] < 10 for f, v in week.items() if v == 0)
         crossed = [share[f] - v for f, v in week.items() if 10 < v < 90]
@@ -96,7 +100,7 @@ def check_made_up(c, lab):
     c.check('haz: no county in the area says so', got['drawn'] and got['title'].startswith('No Missouri county is in the drought risk area'), got)
     got = made({'every': {'now': None}}, '29091')
     c.check('haz: without a Drought Monitor the county title leaves it out', got['drawn'] and '(' not in got['title'], got)
-    got = made({'every': {'share': 0, 'now': 1}}, '29091')
+    got = made({'every': {'share': 0.4, 'now': 1}}, '29091')
     c.check('haz: a county the area only touches is at its edge', 'is at the edge of the risk area' in got['title'], got)
     got = made({'today': '2099-01-06'})
     c.check('haz: an outlook that has passed is not drawn', not got['drawn'] and 'has passed' in got['empty'], got)

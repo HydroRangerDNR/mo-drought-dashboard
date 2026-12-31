@@ -4,7 +4,7 @@
 # of their bottom charts, dock/outlook.json (site/js/dock/outlook.js) and dock/haz.json (site/js/dock/haz.js).
 #
 # What the sources say, and what is therefore never claimed:
-# - CPC sorts the years 1991-2020 into three equal groups (below, near and above normal), so 33% is even odds. It gives
+# - CPC sorts the years 1991-2020 into three equal groups (below, near and above normal), so 33% is equal chances. It gives
 #   only the leading group and its chance; the chances of the other two groups are not given, so they are not shown.
 # - The hazards outlook (Weather Prediction Center) draws its drought area by one rule: "Areas at or above D2 on the
 #   U.S. Drought Monitor" (https://www.wpc.ncep.noaa.gov/threats/about_hazards.pdf and the description of HAZARDS_URL;
@@ -12,7 +12,7 @@
 #   not say that drought will spread, start or worsen anywhere.
 OUTLOOK_KIND = {"c610p": "Precipitation", "c814p": "Precipitation", "c610t": "Temperature", "c814t": "Temperature"}
 OUTLOOK_PAIR = {"c610p": "c814p", "c814p": "c610p", "c610t": "c814t", "c814t": "c610t"}   # the same kind, other days
-EVEN_ODDS = 33          # percent: one of three equal groups
+EQUAL_CHANCES = 33      # percent: one of three equal groups
 
 
 # ---------------------------------------------------------------- the outlooks' own shapes: exact maps and county values
@@ -22,10 +22,11 @@ EVEN_ODDS = 33          # percent: one of three equal groups
 # (Cedar County 4% instead of 22%), and a gray line of "near normal" ran between two wetter areas. And simplified neighbors have
 # hairline gaps: a county center in one got "equal chances", which CPC did not say. Here the outlooks are read again from the
 # shapes, with exact edges, and take the place of the notebook's: the map, legend, headline, cards and charts all show them.
-# When this download fails and its last good copy is of another issue, the notebook's stay, and the cards leave out the
-# map shares.
+# When this download fails and its last good copy is of another issue, the notebook's stay, and the cards leave out the map
+# shares and say "part of the county" for the hazards area.
 IN_STATE = missouri_cells(OUTLINE)
 CELL_LONS, CELL_LATS = (a.ravel() for a in np.meshgrid(GRID_LONS, GRID_LATS))
+COUNTY_CELLS = cells_by_county(COUNTIES)
 
 
 def exact_areas(url, layer):
@@ -78,9 +79,19 @@ def fetch_cpc_areas(counties):
     return out
 
 
+def points_within(county, step=0.01):
+    """Longitudes and latitudes of points about 1 km apart over a county (its map cells, 0.05 degrees wide, are too few to
+    measure a share by: up to 6 points off)."""
+    x0, y0, x1, y1 = county["bbox"]
+    lon, lat = (a.ravel() for a in np.meshgrid(np.arange(x0 + step / 2, x1, step), np.arange(y0 + step / 2, y1, step)))
+    inside = points_in_rings(county["rings"], lon, lat)
+    return lon[inside], lat[inside]
+
+
 def fetch_hazard_areas(counties):
-    """The drought area of the hazards outlook from its shapes: the counties with a test point in it and the map cells in it.
-    The dates are those of the layer, as in the notebook: on a day without drought near Missouri it has no area here."""
+    """The drought area of the hazards outlook from its shapes: the map cells in it, the percent of each county in it, and
+    the counties it reaches (at least half a percent, or a cell on the map). The dates are those of the layer, as in the
+    notebook: on a day without drought near Missouri it has no area here."""
     areas = [f for f in exact_areas(HAZARDS_URL, 7) if "drought" in (f["attributes"].get("label") or "").lower()]
     dates = http_get(f"{HAZARDS_URL}/7/query", {"where": "1=1", "outFields": "start_date,end_date,idp_filedate", "f": "json",
                                                 "returnGeometry": "false", "resultRecordCount": 1}, timeout=NOAA_TIMEOUT, tries=2)
@@ -88,8 +99,19 @@ def fetch_hazard_areas(counties):
     grid = np.full(IN_STATE.shape, -1)
     for area in areas:
         grid[cells_inside(area)] = 0
+    share, reached, sizes = {}, {}, {}
+    for c in counties:
+        lon, lat = points_within(c)
+        inside = np.zeros(len(lon), dtype=bool)
+        for area in areas:
+            inside |= points_in_rings(area["geometry"]["rings"], lon, lat)
+        percent = 100.0 * float(inside.mean())
+        reached[c["fips"]] = percent >= 0.5 or bool((grid.ravel()[COUNTY_CELLS[c["fips"]]] >= 0).any())
+        share[c["fips"]] = round(percent, 2) if reached[c["fips"]] else 0.0
+        sizes[c["fips"]] = float(np.cos(np.radians(lat)).sum())          # a degree of longitude is shorter in the north
+    state = sum(share[f] * sizes[f] for f in share) / sum(sizes.values())
     return {"start": ms_date(a.get("start_date")), "end": ms_date(a.get("end_date")), "issued": ms_date(a.get("idp_filedate")),
-            "county": {c["fips"]: any(polygons_at(areas, *zip(*c["samples"]), lambda a: 1)) for c in counties}, "grid": grid.tolist()}
+            "county": reached, "share": share, "state_share": round(state, 2), "grid": grid.tolist()}
 
 
 def use_exact(key, exact):
@@ -330,7 +352,7 @@ def tilt_sentence(place, view):
             text += (f" in {'most of Missouri' if len(here) > 0.6 * len(STEPS[view]) else area_name(here)} ({odds(step)}) and "
                      f"{'less so' if strength(weaker) == strength(step) else strength(weaker)} in {area_name(there)} ({odds(weaker)})")
         else:
-            text += f" ({EVEN_ODDS}% means no tilt)"
+            text += f" ({EQUAL_CHANCES}% means no tilt)"
             if same_way:
                 most, there = max(same_way, key=lambda g: g[0]["lo"])
                 text += f" and strongest in {area_name(there)} ({odds(most)})"
@@ -446,7 +468,7 @@ def outlook_card(place, view):
             ("Daily high", f"{round(normal[0])}°F", False), ("Daily low", f"{round(normal[1])}°F", False)]
         when = outlook_when(view) if view.endswith("p") else MONTHS[outlook_month(view) - 1]
         parts += [group_html(f"Normal for {when}" + (", county average" if place is None else "")), rows_html(rows)]
-    parts.append(small_html(f"{EVEN_ODDS}% means equal chances: a third of past years were " + (
+    parts.append(small_html(f"{EQUAL_CHANCES}% means equal chances: a third of past years were " + (
         "wet, a third near normal and a third dry for these days." if view.endswith("p")
         else "warm, a third near normal and a third cold for these days.")))
     return panel_html(*parts)
@@ -507,20 +529,24 @@ add_file("dock/outlook.json", outlook_chart())
 HAZARD_START, HAZARD_END, HAZARD_ISSUED = (result("hazards", k) for k in ("start", "end", "issued"))
 HAZARD_WHEN = range_text(HAZARD_START, HAZARD_END) if HAZARD_START and HAZARD_END else "days 3-7"
 _hazard_grid = view_grid("haz")
-_cells = cells_by_county(COUNTIES)
+
 
 def hazard_share(place):
-    """Percent of a place inside the drought area (map cells); None without data."""
-    if not HAZARD or _hazard_grid is None:
+    """Percent of a place inside the drought area. None without data, and for a place partly inside when the map was read from
+    NOAA's picture, which loses the edge of the area."""
+    if not HAZARD:
         return None
-    cells = _hazard_grid[IN_STATE] if place is None else _hazard_grid.ravel()[_cells[place["fips"]]]
-    return 100.0 * float(np.mean(cells >= 0)) if len(cells) else None
+    if "haz" in EXACT:
+        return result("hazards", "state_share") if place is None else result("hazards", "share")[place["fips"]]
+    if _hazard_grid is None:
+        return None
+    cells = _hazard_grid[IN_STATE] if place is None else _hazard_grid.ravel()[COUNTY_CELLS[place["fips"]]]
+    share = 100.0 * float(np.mean(cells >= 0)) if len(cells) else 0.0
+    return share if share >= 99.5 or (share == 0 and not (place and HAZARD.get(place["fips"]))) else None
 
 
 HAZARD_SHARE = {c["fips"]: hazard_share(c) for c in COUNTIES}
-# A county is in the area when one of its test points is (HAZARD, the notebook's rule) or the map draws the area in it: the
-# first misses an edge between the points, the second one between cell centers.
-IN_HAZARD = {f: bool(inside) or (HAZARD_SHARE.get(f) or 0) > 0 for f, inside in HAZARD.items()}
+IN_HAZARD = {f: bool(inside) or HAZARD_SHARE[f] != 0 for f, inside in HAZARD.items()}
 HAZARD_FIPS = [f for f, inside in IN_HAZARD.items() if inside]
 WORST_NOW = {c["fips"]: county_worst(c["fips"]) for c in COUNTIES}      # -1 none, 0 to 4 = D0 to D4, None = no data
 
@@ -545,7 +571,8 @@ def is_now(fips):
     """'is in severe drought (D2) now', 'has no dryness now', and for a county whose category is lower but which has some
     severe drought: 'is in moderate drought (D1) now, with severe drought in about 9% of it'."""
     k, severe = WORST_NOW[fips], severe_share(fips)
-    some = f", with severe drought in {share_text(severe)} of it" if k < 2 and severe >= 0.5 else ""
+    # 10% would make the category severe, so 9.5% is not rounded up to it
+    some = f", with severe drought in {'just under 10%' if severe >= 9.5 else share_text(severe)} of it" if k < 2 and severe >= 0.5 else ""
     return f"{'has' if k < 0 else 'is' if k == 0 else 'is in'} {now_text(k)} now{some}"
 
 
@@ -600,7 +627,7 @@ def hazard_line(place):
     share = HAZARD_SHARE[place["fips"]]
     if not IN_HAZARD.get(place["fips"]):
         return f"Not in a drought risk area for {HAZARD_WHEN}"
-    where = "" if share is not None and share >= 99.5 else " at the edge of the county" if share == 0 else " in part of the county"
+    where = "" if share is not None and share >= 99.5 else " at the edge of the county" if share is not None and share < 1 else " in part of the county"
     return f"Drought risk area{where} for {HAZARD_WHEN}"
 
 
@@ -611,7 +638,7 @@ def hazard_card(place):
         return panel_html(head, empty_html(NA))
     color, label = VIEW_CLASSES["haz"][0]
     share = hazard_share(None) if place is None else HAZARD_SHARE[place["fips"]]
-    bar = "" if "haz" not in EXACT or not 0.5 < share < 99.5 else bar_html([(color, label, share), ("#FFFFFF", "Outside risk areas", 100 - share)])
+    bar = "" if share is None or not 0.5 < share < 99.5 else bar_html([(color, label, share), ("#FFFFFF", "Outside risk areas", 100 - share)])
     body = [f'<div style="padding:1px 0 4px">{esc(hazard_line(place))}</div>']
     if passed(HAZARD_END):
         body.append(small_html(PASSED_NOTE))
@@ -630,7 +657,6 @@ def hazard_card(place):
         inside, k, severe = IN_HAZARD.get(place["fips"]), WORST_NOW[place["fips"]], severe_share(place["fips"])
         rows = [("Share of the county in the risk area", share_text(share).capitalize() if inside else "0%", False)]
         if k is not None:
-            # 9.5 to 10% is not rounded up to the 10% that would make the county's category severe
             rows += [("Drought Monitor category now", now_text(k)[:1].upper() + now_text(k)[1:], False),
                      ("Share in severe drought or worse now", f"{severe:.1f}%" if 9.5 <= severe < 10 else f"{round(severe)}%", False)]
         body.append(rows_html(rows))

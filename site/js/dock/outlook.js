@@ -141,9 +141,9 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       low: step.side ? Math.round(y.getPixelForValue(heightOf(step.side, step.lo))) : null,   // the low end of the range
     };
   };
-  // One or two lines of words: in the middle of a block tall enough for them, else just above it (below it, when the
-  // block hangs down; above the line when there is no room below and `clear` says that nothing stands there). text: [bold, plain]. plate: a white ground for words on a strong color, which neither dark nor
-  // white letters stand out from enough (WCAG AA).
+  // One or two lines of words ([bold, plain]): in the middle of a block tall enough for them, else just above it. For a
+  // block that hangs down, just below it, or above the line when there is no room below and nothing stands there (clear).
+  // plate: a white ground for words on a strong color, which neither dark nor white letters stand out from enough (WCAG AA).
   const linesOf = (text) => (low || !text[1] ? 1 : 2);
   const holds = ({ y0, y1 }, text) => y1 - y0 >= linesOf(text) * line + 2;
   const label = (c, block, side, at, text, { color, plate = false, clear = false, inside = holds(block, text) }) => {
@@ -396,9 +396,10 @@ export function build(place, [file]) {
   if (own.last < today) {
     return { title: `${place.name}: ${what}`, empty: `The newest outlook is for ${own.days}, which has passed. See Sources.` };
   }
-  const other = item(PAIR[view]);
+  const pair = item(PAIR[view]);
+  const other = pair && pair.last >= today ? pair : null;
   const items = [own, other].filter(Boolean);
-  const first = Math.min(today, own.first);
+  const first = Math.min(today, ...items.map((i) => i.first));
   const last = Math.max(first + DAYS, ...items.map((i) => i.last + 1));
   const days = Array.from({ length: last - first }, (_, i) => first + i);
   const classes = place.meta.view_classes[view];

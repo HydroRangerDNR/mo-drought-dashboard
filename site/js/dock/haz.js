@@ -24,13 +24,13 @@ const LOW = 110;          // px: a dock lower than this (a short laptop window) 
 const daysOf = (file) => (file.start && file.end ? daysText(file) : 'days 3-7');
 const isWhole = (county) => county.share !== null && county.share >= 99.5;
 
-// The map draws the area in cells: a county it touches at a corner has none of them.
-const isEdge = (county) => county.in && county.share === 0;
+// A county the area only touches.
+const isEdge = (county) => county.in && county.share !== null && county.share < 1;
 
-// "all of the county", "about 24% of the county", "less than 1% of the county", "the edge of the county".
+// "all of the county", "about 24% of the county", "less than 1% of the county".
 function coverText(county) {
-  if (county.share === null || isEdge(county)) {
-    return `${isEdge(county) ? 'the edge' : 'part'} of the county`;
+  if (county.share === null) {
+    return 'part of the county';
   }
   return `${isWhole(county) ? 'all' : county.share < 1 ? 'less than 1%' : `about ${Math.round(county.share)}%`} of the county`;
 }
@@ -147,7 +147,7 @@ function drawing({ groups, laid, purple, colors, pick, phone, low, name }) {
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(x0, y0, side, side);
         if (county.in) {
-          const share = county.share === null ? 100 : county.share;
+          const share = county.share === null ? 50 : county.share;    // partly inside, by how much is not known
           const tall = Math.max(1.5, (side * share) / 100);         // the edge of a county shows as a thin line
           ctx.fillStyle = purple;
           ctx.fillRect(x0, y0 + side - tall, side, tall);

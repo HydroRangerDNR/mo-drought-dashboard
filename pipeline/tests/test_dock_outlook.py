@@ -24,7 +24,7 @@ BAD_TEXT = re.compile(r"\bNaN\b|\bnan\b|\bundefined\b|\bnull\b|\bNone\b|\u2014")
 
 SECTIONS = os.path.join(ROOT, "pipeline", "sections")
 FEATURE = os.path.join(ROOT, "pipeline", "features", "g_outlook.py")
-READS_SHAPES = {"cells_inside", "cpc_at", "cpc_near", "fetch_cpc_areas", "fetch_hazard_areas"}
+READS_SHAPES = {"cells_inside", "points_within", "cpc_at", "cpc_near", "fetch_cpc_areas", "fetch_hazard_areas"}
 DAY = 86400000          # milliseconds, as the services write their dates
 OPEN = "c610p"          # the outlook whose shapes a test makes up; the other three get one area over everything
 
@@ -38,7 +38,7 @@ def shape_reader(areas):
     answers with `areas`, and Missouri is a rectangle of 4 x 2 degrees."""
     names = {"__file__": os.path.join(SECTIONS, "s01_setup.py")}
     for file, wanted in (("s01_setup.py", None), ("s04_rain.py", {"polygons_at"}),
-                         ("s07_outlooks.py", {"cpc_k_class", "ms_date", "CPC_URLS", "CPC_PRODUCTS", "HAZARDS_URL"})):
+                         ("s07_outlooks.py", {"cells_by_county", "cpc_k_class", "ms_date", "CPC_URLS", "CPC_PRODUCTS", "HAZARDS_URL"})):
         path = os.path.join(SECTIONS, file)
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
@@ -62,16 +62,22 @@ def shape_reader(areas):
 
 
 def county(fips, lon, lat):
-    return {"fips": fips, "cx": lon, "cy": lat, "samples": [[lon, lat], [lon + 0.1, lat]]}
+    """A county of 0.4 x 0.4 degrees around a point."""
+    x0, y0, x1, y1 = lon - 0.2, lat - 0.2, lon + 0.2, lat + 0.2
+    return {"fips": fips, "cx": lon, "cy": lat, "bbox": [x0, y0, x1, y1], "rings": [[[x0, y0], [x0, y1], [x1, y1], [x1, y0], [x0, y0]]]}
 
 
 class ShapesOfTheOutlooks(unittest.TestCase):
     def test_every_cell_of_the_hazards_area_counts(self):
         names = shape_reader([box(-94, 37, -93, 39, label="Severe Drought"), box(-91, 37, -90, 39, label="Critical Wildfire Risk")])
-        got = names["fetch_hazard_areas"]([county("1", -93.5, 38), county("2", -93.05, 38), county("3", -92.5, 38), county("4", -90.5, 38)])
+        counties = [county("all", -93.5, 38), county("part", -92.9, 38), county("touched", -92.801, 38), county("out", -92.5, 38), county("fire", -90.5, 38)]
+        names["COUNTY_CELLS"] = names["cells_by_county"](counties)
+        got = names["fetch_hazard_areas"](counties)
         inside = names["np"].asarray(got["grid"])[names["IN_STATE"]] >= 0
         self.assertAlmostEqual(inside.mean(), 0.25, places=9)       # one of four degrees, to the cell
-        self.assertEqual(got["county"], {"1": True, "2": True, "3": False, "4": False})
+        self.assertEqual(got["county"], {"all": True, "part": True, "touched": False, "out": False, "fire": False})
+        self.assertEqual((got["share"]["all"], got["share"]["touched"], got["share"]["out"]), (100, 0, 0))
+        self.assertAlmostEqual(got["share"]["part"], 25, delta=1.3)       # a quarter, to one of 40 columns of points
         self.assertEqual((got["start"], got["end"]), ("1970-01-02", "1970-01-06"))
 
     def test_the_line_between_two_outlook_areas_is_no_class(self):
@@ -168,8 +174,8 @@ class OutlookTab(unittest.TestCase):
         self.assertTrue(said.startswith(f"{len(inside) or 'No'} count"), said)
         for fips in self.counties:
             share = self.hazard["counties"][fips]["share"]
-            start = ("Not in a drought risk area" if fips not in inside else "Drought risk area at the edge of the county" if share == 0
-                     else "Drought risk area in part of the county" if share < 99.5 else "Drought risk area for")
+            start = ("Not in a drought risk area" if fips not in inside else "Drought risk area at the edge of the county" if share is not None and share < 1
+                     else "Drought risk area in part of the county" if share is None or share < 99.5 else "Drought risk area for")
             self.assertTrue(any(t.startswith(start) for t in lines(fips)), fips)
 
     def test_hover_words(self):

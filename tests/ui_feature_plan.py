@@ -203,6 +203,8 @@ def check_hover(c, page, size, plan):
     said = js(page, 'return fetch("data/hover.json").then((r) => r.json());')['plan']
     open_fresh(page, PLAN)
     point = screen_point(page, county_center(page, HOWELL))
+    page.mouse.move(point['x'] - 4, point['y'])        # the first move of a visit loads the view's classes
+    time.sleep(0.3)
     page.mouse.move(point['x'], point['y'])
     time.sleep(0.3)
     tip = page.locator('.hover-tip')

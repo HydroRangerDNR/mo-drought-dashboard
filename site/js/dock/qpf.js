@@ -43,9 +43,12 @@ function amountText([low, high, middle], statewide) {
   return high > low ? `${low} to ${high} in` : `${low} in or more`;     // the highest band has no upper end
 }
 
-// The same for a narrow column.
+// The same for a narrow column; '' for a statewide amount that would round to zero.
 function shortAmount([low, high, middle], statewide) {
-  return statewide ? `${fixed(middle, 1)} in` : high > low ? `${low}-${high}` : `${low}+ in`;
+  if (statewide) {
+    return middle < 0.05 ? '' : `${fixed(middle, 1)} in`;
+  }
+  return high > low ? `${low}-${high}` : `${low}+ in`;
 }
 
 function titleOf(place, week, parts) {
@@ -62,7 +65,7 @@ function titleOf(place, week, parts) {
 // Where the words above a column stand (px): just above it, or above the line of a normal week when that would cross them.
 export function wordsBase(columnTop, linePx) {
   const base = columnTop - 3;
-  return linePx > base - 14 && linePx < base + 3 ? linePx - 7 : base;
+  return linePx > base - 13 && linePx < base + 3 ? linePx - 7 : base;
 }
 
 function hatch(ctx) {
@@ -124,7 +127,7 @@ function drawColumns(columns, normal, meta) {
         const [x0, x1, high] = boxes.get(k);
         const base = Math.max(k.total && normal ? wordsBase(high, y.getPixelForValue(normal)) : high - 3, top + 12);
         const others = [...placed, ...wet.filter((o) => o !== k).map((o) => boxes.get(o))];
-        for (const text of [k.text, k.short]) {
+        for (const text of [k.text, k.short].filter(Boolean)) {
           const half = ctx.measureText(text).width / 2 + 2;
           const box = [(x0 + x1) / 2 - half, (x0 + x1) / 2 + half, base - 11, base];
           if (!others.some((o) => box[0] < o[1] && box[1] > o[0] && box[2] < o[3] && box[3] > o[2])) {
@@ -227,7 +230,7 @@ export function build(place, [file]) {
   };
   // the days before the forecast starts: a forecast kept from yesterday covers the newest measured day itself
   const fell = (file.rain[place.fips] || []).map((v, i) => column(startOf(file.days[i]), startOf(file.days[i]) + DAY_MS, {
-    low: v, high: v, dry: v !== null && v < WET, missing: v === null, text: fixed(v || 0, 2), short: fixed(v || 0, 1), says: fellText(v),
+    low: v, high: v, dry: v !== null && v < WET, missing: v === null, text: fixed(v || 0, 2), says: fellText(v),
     label: `${weekday(file.days[i])}, ${shortDay(file.days[i])}`,
   })).filter((k) => k.end <= weekStart);
   const forecast = (amounts, more) => ({ low: amounts[0], high: amounts[1], dry: isDry(amounts), forecast: true,
@@ -257,7 +260,8 @@ export function build(place, [file]) {
   return {
     title: titleOf(place, week, parts),
     note: !parts.length ? 'The forecast by day is not available today'
-      : notByDay.length ? `${datesOf(parts[parts.length - 1]).split(',')[0]} is from a newer forecast` : `A day runs from ${hour} to ${hour}`,
+      : notByDay.length ? `${datesOf(parts[parts.length - 1]).split(',')[0]} is from a newer forecast`
+        : `A ${fell.length && hourOf(fell[0].start) !== hour ? 'forecast ' : ''}day runs from ${hour} to ${hour}`,
     key: [{ color: STRIPES, text: 'Low to high end of the forecast' },
       { color: '#FFFFFF', text: statewide ? 'Almost no rain' : 'No rain', mark: 'dot' }],
     summary: `Forecast for the 7 days from ${hourAndDay(weekStart)}: ${amountText(range, statewide)}`

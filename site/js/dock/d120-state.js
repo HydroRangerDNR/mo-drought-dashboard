@@ -9,6 +9,7 @@ import { hourAndDay, startOf, runningTotals, gapFill, measure, plotHeight } from
 const NEAR = 1;            // inches: the map's middle class, "Within 1 in"
 const CLOSED = 0.5;        // inches between the widest gap and the gap now that are worth telling
 const LINE_PX = 13;        // height of a line of words to the right of the plot
+const ROOMY = 80;          // px: a lower plot has no room for the words under the widest gap
 
 const side = (gap) => (gap < 0 ? 'below' : 'above');
 const amount = (gap, digits = 1) => `${Number(Math.abs(gap).toFixed(digits))} in`;
@@ -76,7 +77,7 @@ export function buildState(place, file) {
   const pointsOf = (gaps) => [{ day: first, gap: 0, zero: 0 }, ...gaps.map((gap, i) => ({ day: state[i].day, gap, zero: 0, i }))];
   const all = state.map((t) => t.gap);
   const low = below && below.gaps.reduce((best, gap, i) => (gap < best.gap ? { gap, day: state[i].day } : best), { gap: 0 });
-  const widest = low && low.gap <= below.gaps[newest] - CLOSED ? low : null;
+  const widest = low && low.gap <= below.gaps[newest] - CLOSED && plotHeight(place) >= ROOMY ? low : null;
   const seen = [...all, ...(below ? below.gaps : []), ...(above ? above.gaps : [])];
   const least = Math.min(-NEAR, ...seen);
   const most = Math.max(NEAR, ...seen);
@@ -90,7 +91,7 @@ export function buildState(place, file) {
   return {
     title: titleOf(below, above, state.length),
     note: `NWS rain. ${near ? `${near} within ${NEAR} in of normal` : 'Grouped as they stand now'}`,
-    key: [...groups.map(([g, color, word], i) => ({ color, text: `${i ? g.count : countOf(g.count)} ${word} normal` })),
+    key: [...groups.map(([g, color, word], i) => ({ color, text: `${i ? g.count : countOf(g.count)} ${word}${place.phone ? '' : ' normal'}` })),
       { color: NAVY, text: 'Average of all', mark: 'line' }],
     summary: `Average gap between rain and normal rain, day by day for ${state.length} days. `
       + `${groups.map(([g, , word]) => `${countOf(g.count)} now 1 in or more ${word} normal: ${amount(g.gaps[newest])} ${word} on average`).join('. ')}`

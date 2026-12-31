@@ -121,7 +121,7 @@ export function build(place, [file]) {
     key: [{ color: '#FFFFFF', text: place.statewide ? 'Almost no rain' : 'No rain', mark: 'dot' }],
     summary: `Daily rain, ${shortDay(days[0])} to ${shortDay(days[count - 1])}: ${plural(dryDays, 'day')} ${place.statewide ? 'with almost no rain on average' : 'without rain'}, most `
       + `${fixed(Math.max(...seen), 2)} in on ${shortDay(days[rain.indexOf(Math.max(...seen))])}. `
-      + `${last < 0 ? 'None of them' : 'Last day'} with 0.25 in or more${last < 0 ? '' : `: ${shortDay(days[last])}`}.`,
+      + `${last < 0 ? 'No day' : 'Last day'} with 0.25 in or more${last < 0 ? '' : `: ${shortDay(days[last])}`}.`,
     table: { columns: ['day, from its morning to the next', 'rain, in'], rows: days.map((d, i) => [d, rain[i]]) },
     config: chartConfig({
       datasets: [{

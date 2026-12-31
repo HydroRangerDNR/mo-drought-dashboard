@@ -191,7 +191,21 @@ DAILY_NORMAL = {f: [normal_day(f, m) for m in MORNINGS] for f in BY_FIPS}
 DAILY_NORMAL[STATE_FIPS] = [mean_of([DAILY_NORMAL[f][i] for f in BY_FIPS]) for i in range(len(MORNINGS))]
 # The days as the r7 and qpf charts show them, in hundredths of an inch, so "0.25 in or more" is true of the number on screen.
 SHOWN = {f: rain_values(days, 2) for f, days in DAILY.items()}
-CARDS_ARE_NEWEST = bool(MORNINGS) and RAIN_END is not None and RAIN_END.date() == MORNINGS[-1]
+
+
+def cards_are_newest():
+    """Whether the cards' totals are for the newest morning of the charts, so the charts can end on the cards' own numbers.
+    They are not when the map service failed and yesterday's totals were kept, nor when it answered with yesterday's
+    totals because it was late: then its 7-day totals fit the daily files of the 7 days before better."""
+    if not MORNINGS or not RAIN_END or RAIN_END.date() != MORNINGS[-1]:
+        return False
+
+    def misfit(late):
+        ends = len(MORNINGS) - late
+        off = [abs(RAIN[f]["obs_7d"] - total(DAILY[f][ends - 7:ends])) for f in BY_FIPS
+               if is_num((RAIN.get(f) or {}).get("obs_7d")) and total(DAILY[f][ends - 7:ends]) is not None]
+        return sum(off) / len(off) if off else 0
+    return misfit(0) <= misfit(1)
 
 
 def total(values):
@@ -212,6 +226,9 @@ def normal_ahead(fips, mornings):
 def observed(fips, key):
     """An NWS observed-rain value of a place, as the cards show it (statewide: the mean of the counties)."""
     return state_mean(key) if fips == STATE_FIPS else (RAIN.get(fips) or {}).get(key)
+
+
+CARDS_ARE_NEWEST = cards_are_newest()
 
 
 def percent_to(fips, morning):
@@ -346,17 +363,16 @@ def write_chart_files():
     add_file("dock/d120.json", {
         "days": starts[-D120_DAYS:], "rain": {f: rain_values(DAILY[f][-D120_DAYS:], 3) for f in places} if starts else {},
         "normal": {f: rain_values(DAILY_NORMAL[f][-D120_DAYS:], 3) for f in places} if starts else {}, "cards": cards})
-    if FORECAST:
-        add_file("dock/qpf.json", {
-            "days": starts[-7:], "rain": {f: SHOWN[f][-7:] for f in places} if starts else {},
-            "issued": result("forecast", "issued"),
-            "parts": [{"start": utc(p["start"]).isoformat(), "end": utc(p["end"]).isoformat(),
-                       "range": {f: part_range(p, f) for f in places}} for p in PARTS],
-            "week": {"start": week_start().isoformat(), "end": (week_start() + 7 * ONE_DAY).isoformat(),
-                     "range": {f: week_range(f) for f in places if week_range(f)},
-                     "normal": {f: round(normal_ahead(f, week_mornings()), 3) for f in places if normal_ahead(f, week_mornings())},
-                     "against": {f: against_normal(f) for f in places if against_normal(f)},
-                     "wettest": {f: wettest_part(f) for f in places if wettest_part(f)}}})
+    add_file("dock/qpf.json", {
+        "days": starts[-7:], "rain": {f: SHOWN[f][-7:] for f in places} if starts else {},
+        "issued": result("forecast", "issued"),
+        "parts": [{"start": utc(p["start"]).isoformat(), "end": utc(p["end"]).isoformat(),
+                   "range": {f: part_range(p, f) for f in places}} for p in PARTS],
+        "week": {"start": week_start().isoformat(), "end": (week_start() + 7 * ONE_DAY).isoformat(),
+                 "range": {f: week_range(f) for f in places if week_range(f)},
+                 "normal": {f: round(normal_ahead(f, week_mornings()), 3) for f in places if normal_ahead(f, week_mornings())},
+                 "against": {f: against_normal(f) for f in places if against_normal(f)},
+                 "wettest": {f: wettest_part(f) for f in places if wettest_part(f)}} if FORECAST else None})
 
 
 # ---------------------------------------------------------------- words

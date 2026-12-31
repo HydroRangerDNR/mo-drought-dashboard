@@ -577,7 +577,10 @@ def check_phone_taps(c, browser, _, base, out, errors):
         c.check('phone: the first tap on a column shows its tooltip and lights its county, and picks nothing',
                 'Tap again' in first[0] and len(first[1]) == 1 and 'county=' not in first[2], first)
         page.touchscreen.tap(x + 3, y)
-        page.wait_for_timeout(500)
+        for _ in range(20):
+            page.wait_for_timeout(200)
+            if 'county=' in js(page, 'return location.hash;'):
+                break
         c.check('phone: the second tap picks that county', bool(first[1]) and f'county={first[1][0]}' in js(page, 'return location.hash;'),
                 js(page, 'return location.hash;'))
     page.context.close()

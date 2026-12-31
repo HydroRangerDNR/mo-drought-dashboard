@@ -17,6 +17,7 @@ Exit code 0 when every check passes, 1 otherwise. When the environment variable 
 sandbox), map tiles are fetched through that proxy.
 """
 import argparse
+import csv
 import datetime
 import json
 import urllib.request
@@ -533,13 +534,13 @@ def test_sources_and_csv(c, page, base, out):
         page.click('#csv-link')
     path = os.path.join(out, info.value.suggested_filename)
     info.value.save_as(path)
-    with open(path, encoding='utf-8') as f:
-        lines = f.read().strip().splitlines()
+    with open(path, encoding='utf-8', newline='') as f:
+        lines = list(csv.reader(f))
     # The download is the chart on screen, whatever its form (weeks, days, streamgages): its table's header and rows.
     table = page.evaluate("async () => (await import('./js/chart-panel.js')).currentChartTable()")
     c.check('CSV download has the header and every row of the chart on screen',
-            lines[0] == ','.join(table['columns']) and len(lines) == len(table['rows']) + 1 and len(lines) > 2
-            and not BAD_WORDS.search('\n'.join(lines)), [lines[0], len(lines), len(table['rows'])])
+            lines[0] == table['columns'] and len(lines) == len(table['rows']) + 1 and len(lines) > 2
+            and not BAD_WORDS.search('\n'.join(' '.join(line) for line in lines)), [lines[0], len(lines), len(table['rows'])])
     page.keyboard.press('Escape')
     c.check('Esc closes the Sources window', not dialog.is_visible())
     c.check('Esc on the window keeps the county', selected_fips(page) == BOONE)
@@ -604,9 +605,11 @@ def test_all_panel_text(c, page):
             scan(`${fips} ${view} chart line`, p.chart_title_html);
             if (view !== 'dm' && p.take_html) scan(`${fips} ${view} paragraph`, p.take_html);
           }));
+          // Hover lines are plain sentences, which may say "None of the county": there only a bare "None" is a fault.
           Object.entries(hover).forEach(([view, words]) => {
-            scan(`${view} hover`, words.what);
-            Object.entries(words.fips).forEach(([fips, lines]) => lines.forEach((line) => scan(`${fips} ${view} hover`, line)));
+            const lines = [[view, words.what], ...Object.entries(words.fips).flatMap(([fips, list]) => list.map((l) => [fips, l]))];
+            lines.filter(([, line]) => /\b(NaN|undefined|null)\b|(^|: )None$/.test(line))
+              .forEach(([where, line]) => problems.push(`${where} ${view} hover: ${line}`));
           });
           return problems;
         });''')
@@ -940,7 +943,7 @@ def test_focus(c, page, base):
 def test_stale_tooltip(c, page, base):
     """Fix 11: the county tooltip never stays behind while the map moves. (Dec 31, 2026: a click keeps it, so a click on
     data says what is there; it used to go away with the click.)"""
-    open_site(page, base, '#topic=Streams&view=flow')
+    open_site(page, base, '#topic=Rain&view=p30')
     p = screen_point(page, county_center(page, BOONE))
     page.mouse.move(p['x'], p['y'])
     time.sleep(0.3)

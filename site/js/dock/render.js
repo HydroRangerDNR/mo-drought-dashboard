@@ -68,7 +68,8 @@ const TAP_MS = 700;       // mouse events this soon after a touch on the chart a
 const TAP_PX = 24;        // a second tap this near the first one means the same place (a finger is wider than a bar)
 let picked = null;        // the FIPS code of the place the chart on screen is for
 let pointed = null;       // the place the chart has lit up on the map, or null
-let touchedAt = -Infinity;
+let touchedAt = -Infinity; // when the chart was last touched (an event's own time)
+let byTouch = false;      // the event being handled is a touch, or a mouse event the browser made up from one
 let touch = null;         // the last touch on a linked chart: { place, x, y, before (the touch before it, or null) }
 
 function placeOf(spec, elements) {
@@ -109,7 +110,7 @@ function linkToMap(config, spec) {
     },
   });
   config.options.onClick = (event, elements) => {
-    if (!byTouch()) {
+    if (!byTouch) {
       openOnMap(placeOf(spec, elements));
       return;
     }
@@ -120,20 +121,17 @@ function linkToMap(config, spec) {
   };
 }
 
-// True during a tap and just after it.
-function byTouch() {
-  return performance.now() - touchedAt < TAP_MS;
-}
-
-// Notes touches. After a tap browsers may report a mouse that leaves the chart at once, which would take the tap's
-// tooltip away: that event is dropped.
+// Tells touches from the mouse. After a tap browsers may report a mouse that leaves the chart at once, which would take
+// the tap's tooltip away: that event is dropped.
 const noteTouch = {
   id: 'noteTouch',
   beforeEvent(chart, { event }) {
-    if (event.native && event.native.type.startsWith('touch')) {
-      touchedAt = performance.now();
+    const { type, timeStamp } = event.native || {};
+    if (type && type.startsWith('touch')) {
+      touchedAt = timeStamp;
     }
-    return !(event.type === 'mouseout' && byTouch());
+    byTouch = timeStamp - touchedAt < TAP_MS;
+    return !(byTouch && event.type === 'mouseout');
   },
 };
 
@@ -246,7 +244,7 @@ function showTip({ chart, tooltip }) {
     div.textContent = line;
     return div;
   });
-  if (pointed && byTouch()) {
+  if (pointed && byTouch) {
     const hint = document.createElement('div');
     hint.className = 'dock-tip-hint';
     hint.textContent = secondTapWords(pointed);

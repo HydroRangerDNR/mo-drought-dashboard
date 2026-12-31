@@ -558,6 +558,18 @@
     min-height: 44px;
   }
 
+  /* The open map is small here: the hover box is tighter and leaves out its last line, the dataset and its date, which
+     the headline above the map gives. */
+  .hover-tip {
+    padding: 4px 8px;
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  .hover-tip .tip-what {
+    display: none;
+  }
+
   .scale-bar {
     left: calc(var(--open-left) + 10px);
     top: calc(var(--open-top) + 10px);

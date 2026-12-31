@@ -159,7 +159,7 @@ function setSiteHover(feature) {
 }
 
 // ------------------------------------------------------------------ tooltip: where it goes
-const TIP_GAP = 12;      // px between the tooltip and the pointer or the tapped county
+const TIP_GAP = 10;      // px between the tooltip and the pointer or the tapped county
 const TIP_EDGE = 6;      // px between the tooltip and the edge of the open map
 // Parts that float on the open map: the tool buttons, the phone's "Numbers" button, the forecast week slider.
 const ON_THE_MAP = '.map-card, .numbers-btn, .dcast-week';
@@ -193,9 +193,9 @@ function anchorBox() {
   return { left: nw.x, right: se.x, top: nw.y, bottom: se.y };
 }
 
-// The tooltip's places in order of preference, as [left, top]: beside the mouse, up and to the right first; above or
-// below a tapped county, then at its sides, then in the corners of the open map (for a county that fills it).
-function placesFor(anchor, area, w, h) {
+// The tooltip's places in order of preference, as [left, top]: beside the mouse, up and to the right first; above, below
+// or beside a tapped county, then anywhere along the edges of the open map and of the buttons on it (taken).
+function placesFor(anchor, area, taken, w, h) {
   const above = anchor.top - TIP_GAP - h;
   const below = anchor.bottom + TIP_GAP;
   const right = anchor.right + TIP_GAP;
@@ -206,11 +206,17 @@ function placesFor(anchor, area, w, h) {
     return [[right, above], [left, above], [right, below + TIP_GAP], [left, below + TIP_GAP], [midX, above],
       [midX, below + TIP_GAP]];
   }
-  return [[midX, above], [midX, below], [right, midY], [left, midY], [area.left, area.top], [area.right - w, area.top],
-    [area.left, area.bottom - h], [area.right - w, area.bottom - h]];
+  const xs = [midX, left, right, area.left, area.right - w, ...taken.flatMap((t) => [t.left - TIP_EDGE - w, t.right + TIP_EDGE])];
+  const ys = [above, below, midY, area.top, area.bottom - h, ...taken.flatMap((t) => [t.top - TIP_EDGE - h, t.bottom + TIP_EDGE])];
+  return [[midX, above], [midX, below], [left, midY], [right, midY], ...xs.flatMap((x) => ys.map((y) => [x, y]))];
 }
 
-// Puts the tooltip in the first of those places that is inside the open map between the cards and clear of the buttons
+// How far a box is from another, in px (0 when they touch).
+function distance(a, b) {
+  return Math.hypot(Math.max(0, a.left - b.right, b.left - a.right), Math.max(0, a.top - b.bottom, b.top - a.bottom));
+}
+
+// Puts the tooltip in the nearest of those places that is inside the open map between the cards and clear of the buttons
 // on it; when none is, in the one that sticks out or covers the least.
 function placeTip() {
   const size = map.getContainer();
@@ -227,10 +233,12 @@ function placeTip() {
   const h = tip.offsetHeight;
   let best = null;
   let least = Infinity;
-  placesFor(anchor, area, w, h).forEach(([x, y]) => {
+  placesFor(anchor, area, taken, w, h).forEach(([x, y]) => {
     const box = { left: x, top: y, right: x + w, bottom: y + h };
-    const cost = (w * h - sharedArea(box, area)) + taken.reduce((sum, t) => sum + sharedArea(box, t), 0)
-      + 2 * sharedArea(box, anchor);
+    // The square px it hides or sticks out by, and for a tapped county how far off it is; the first of equals wins.
+    const away = tipAt.bbox ? distance(box, anchor) : 0;
+    const cost = 100 * ((w * h - sharedArea(box, area)) + taken.reduce((sum, t) => sum + sharedArea(box, t), 0)
+      + 2 * sharedArea(box, anchor)) + away;
     if (cost < least - 1) {
       least = cost;
       best = [x, y];

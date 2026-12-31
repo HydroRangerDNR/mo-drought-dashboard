@@ -7,7 +7,9 @@
 // headline and the card never disagree), the legend titles for the dates (legend.json), the view files under
 // data/views/, the streamgages and wells (gages.geojson, wells.geojson), the River DroughtCast weeks (chart.json) and
 // the county shapes (counties.geojson). A view with no clean single number, or one whose data is missing, keeps the
-// pipeline's headline. The Drought Monitor view always keeps it: that headline is the notebook's own wording.
+// pipeline's headline. The Drought Monitor view keeps it for this week: that headline is the notebook's own wording.
+// While the look-back (playback.js) shows a past week, the Drought Monitor headline is that week's, as in the v4
+// mockup: "23% of Missouri was in drought" (or the county's category), from dm_weekly.json.
 // The paragraph under the headline (places.json take_html) is never changed.
 //
 // How it hooks in: panels.js draws the pipeline headline into #hero when the place changes; this module subscribes
@@ -35,6 +37,8 @@ const KICKER = {
 let ctx = null;
 let drawn = 0;            // counts redraws, so a slow file load never draws over a newer state
 let shownWeek = null;     // the River DroughtCast week the headline shows
+let pastWeek = null;      // the past Drought Monitor week on the map (ISO date, from playback.js's 'dd:week'), or null
+let thisWeekHtml = '';    // while a past week is shown: this week's headline, which print.js prints with this week's map
 
 // ---------------------------------------------------------------------------------------------- words
 
@@ -532,6 +536,32 @@ const VIEWS = {
   c814t: outlook('Temperature'), haz,
 };
 
+// ---------------------------------------------------------------------------------------------- a past week
+// The Drought Monitor headline for the past week the look-back shows, worded as in the v4 mockup; null when
+// dm_weekly.json has no value for it (the pipeline's headline then stays).
+async function pastWeekLine(p) {
+  const weekly = await ctx.data.optional('dm_weekly.json');
+  const index = weekly ? weekly.weeks.indexOf(pastWeek) : -1;
+  if (index < 0) {
+    return null;
+  }
+  const [y, m, d] = pastWeek.split('-').map(Number);
+  const date = `${MONTHS[m - 1]} ${d}, ${y}`;
+  const kicker = `${p.name} · U.S. Drought Monitor, ${MONTHS[m - 1]} ${d}`;
+  if (p.statewide) {
+    const share = weekly.state_in_drought[index];
+    return Number.isFinite(share) ? { kicker, head: `${Math.round(share)}% of Missouri was in drought`,
+      sub: `Week of ${date}. Each county shows the worst category that, with anything worse, covers 10% or more of it` }
+      : null;
+  }
+  // The county's worst category that week by the 10% rule: 0 to 4 (D0 to D4), -1 for none.
+  const worst = (weekly.county_worst[p.fips] || [])[index];
+  if (!Number.isInteger(worst)) {
+    return null;
+  }
+  return { kicker, head: worst >= 0 ? weekly.names[worst] : 'No drought', sub: `Week of ${date}` };
+}
+
 // ---------------------------------------------------------------------------------------------- drawing
 
 // The pipeline's own headline for the place, drawn as panels.js draws it (used for the Drought Monitor view and for
@@ -593,7 +623,8 @@ async function draw() {
     return;   // no places.json: panels.js shows its "no data" sentence, which stays (the place has no name to show)
   }
   const statewide = ctx.state.statewide;
-  const build = VIEWS[view];
+  const lookingBack = view === 'dm' && pastWeek;
+  const build = lookingBack ? pastWeekLine : VIEWS[view];
   let line = null;
   if (build) {
     const county = statewide || !files.counties ? null
@@ -608,8 +639,15 @@ async function draw() {
   if (mine !== drawn) {
     return;   // the reader has moved on; a newer draw is under way
   }
+  thisWeekHtml = '';
   if (!line || !line.head) {
     drawPipelineHero(hero, files.places[fips]);
+    return;
+  }
+  if (lookingBack) {
+    drawPipelineHero(hero, files.places[fips]);
+    thisWeekHtml = hero.innerHTML;
+    drawViewHero(hero, line.kicker, line, 'dm-past');
     return;
   }
   const date = viewDate(files, view);
@@ -628,9 +666,19 @@ function followDroughtCastWeek() {
   ['click', 'input', 'keyup', 'pointerup'].forEach((type) => document.addEventListener(type, () => setTimeout(check, 0)));
 }
 
+// This week's headline while the look-back shows a past week (else null), so print.js can print it beside the printed
+// map, which is always this week's.
+export function thisWeekHeadline() {
+  return thisWeekHtml || null;
+}
+
 export function setup(context) {
   ctx = context;
   ctx.state.subscribe(() => draw());
+  window.addEventListener('dd:week', (event) => {
+    pastWeek = event.detail.week;
+    draw();
+  });
   followDroughtCastWeek();
   return draw();
 }

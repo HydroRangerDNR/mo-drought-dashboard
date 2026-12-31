@@ -6,8 +6,8 @@
 // With a county selected, the week's words are the county's ("Dec 22, 2026: Howell 100% in drought (D3)"), from the
 // same chart data the county's chart draws. While a past week is shown, the story card's legend gives each category's
 // share that week with a "Showing Jun 9, 2026" badge, a dashed line keeps this week's severe-or-worse (D2+) areas in
-// view on the map, and a 'dd:week' event ({ detail: { week } }, week an ISO date or null for this week) tells other
-// parts of the page (the headline, features/headline.js) which week is shown.
+// view on the map, and a 'dd:week' event ({ detail: { week } }, week an ISO date or null for this week) tells the
+// story card's headline (features/headline.js) which week is shown, so it gives that week's share in drought.
 // Showing a past week takes over the map's colors, so it claims the map (exclusive.js): a feature module that takes
 // over the map (Compare) ends the look-back, and showing a past week ends that module's takeover.
 import { loadJSON } from './data.js';

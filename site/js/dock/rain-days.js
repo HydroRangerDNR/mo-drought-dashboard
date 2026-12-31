@@ -1,24 +1,41 @@
-// What the rain charts share, above all the daily ones (r7.js and qpf.js): the map's rain classes, the words for a rain
-// day, and the marks for amounts and dry days. A rain day runs from 6 AM to 6 AM Central standard time and is named after
-// the day it starts, as in pipeline/features/g_rain.py.
-import { DAY_MS, FONT_FAMILY, INK, INK2, dayNumber, shortDay } from './tools.js';
+// What the rain charts share: the map's rain classes, the words for a rain day, the marks for amounts and dry days, and
+// the running totals of the 120-day charts. A rain day runs from 6 AM to 6 AM Central standard time (7 AM to 7 AM while
+// daylight time is in force) and is named after the day it starts, as in pipeline/features/g_rain.py.
+import { DAY_MS, FONT_FAMILY, INK, INK2, NAVY, dayNumber, shortDay } from './tools.js';
 
 export const WET = 0.01;           // inches in a day that count as rain: the map's first class with color
 export const GOOD_RAIN = 0.25;     // inches in a day: a rain that helps
 export const CIRCLE_TOP = 10;      // px from the ground line to the top of a dry day's circle
 export const EDGE = '#2F73B3';     // outline of the columns, so the palest class still shows on white
 
-const LIMITS = [0.01, 0.25, 0.5, 1, 2];   // where the 7-day map's classes begin (K_BREAKS["r7"] in the pipeline)
+const LIMITS = [0.01, 0.25, 0.5, 1, 2];        // where the 7-day map's classes begin (K_BREAKS["r7"] in the pipeline)
+const GAP_LIMITS = [-4, -2, -1, 1, 2, 4];      // and those of the 120-day map (K_BREAKS["d120"])
+const AXIS_PX = 32;                            // px of a chart's height above and below its plot
+const MOST_HOLES = 10;                         // days without data in 120 that the running totals can do without
 
 // The map's class of an amount: [color, label].
 export function rainClass(meta, inches) {
   return meta.view_classes.r7[LIMITS.filter((limit) => inches >= limit).length];
 }
 
-// "6 AM Dec 22" from a time (ms): 7 AM while daylight time is in force.
+// The map's class of a gap between rain and normal, an index into its classes.
+export function gapClass(gap) {
+  return GAP_LIMITS.filter((limit) => gap >= limit).length;
+}
+
+// About how many px high the plot of a chart is before it is drawn, to leave room for words in it.
+export function plotHeight(place) {
+  return Math.max(place.height - AXIS_PX, 40);
+}
+
+// "6 AM" from a time (ms); the same moment in UTC is 7 AM while daylight time is in force.
+export function hourOf(ms) {
+  return new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric' }).replace(/\s/, ' ');
+}
+
+// "6 AM Dec 22".
 export function hourAndDay(ms) {
-  const hour = new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric' });
-  return `${hour} ${shortDay(new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }))}`;
+  return `${hourOf(ms)} ${shortDay(new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }))}`;
 }
 
 // The start of a rain day, 12:00 UTC of its date (ms).
@@ -29,6 +46,75 @@ export function startOf(iso) {
 // "6 AM Dec 22 to 6 AM Dec 23".
 export function daySpan(iso) {
   return `${hourAndDay(startOf(iso))} to ${hourAndDay(startOf(iso) + DAY_MS)}`;
+}
+
+// Rain and normal rain added up day by day (dock/d120.json): [{ day (number, the morning it ends), rain, normal, gap,
+// fell (null when unknown) }] to the last day with data. A day without data adds neither rain nor normal. The newest gap
+// is the card's own number, which can differ a little from the sum of the days. Empty when too many days are missing.
+export function runningTotals(file, fips) {
+  const { days, normal } = file;
+  const rain = file.rain[fips] || [];
+  const last = rain.findLastIndex(Number.isFinite);
+  const totals = [];
+  let fell = 0;
+  let usual = 0;
+  for (let i = 0; i <= last; i += 1) {
+    const known = Number.isFinite(rain[i]) && Number.isFinite(normal[fips][i]);
+    fell += known ? rain[i] : 0;
+    usual += known ? normal[fips][i] : 0;
+    totals.push({ day: dayNumber(days[i]) + 1, rain: fell, normal: usual, gap: fell - usual, fell: known ? rain[i] : null });
+  }
+  if (totals.filter((t) => t.fell !== null).length < days.length - MOST_HOLES || !totals.length) {
+    return [];
+  }
+  if (last === days.length - 1 && Number.isFinite(file.cards[fips])) {
+    totals[last].gap = file.cards[fips];
+  }
+  return totals;
+}
+
+// The space between two lines, each stretch of days in the color the 120-day map gives such a gap. points: [{ day, gap,
+// ... }] with the two lines' values under the names top and base.
+export function gapFill(points, top, base, colors) {
+  return {
+    id: `gapFill-${top}`,
+    beforeDatasetsDraw(c) {
+      const { ctx, scales: { x, y } } = c;
+      const corner = (point, key) => ctx.lineTo(x.getPixelForValue(point.day), y.getPixelForValue(point[key]));
+      ctx.save();
+      for (let from = 0; from < points.length - 1;) {
+        const cls = gapClass(points[from + 1].gap);
+        let to = from + 1;
+        while (to < points.length - 1 && gapClass(points[to + 1].gap) === cls) {
+          to += 1;
+        }
+        const stretch = points.slice(from, to + 1);
+        ctx.fillStyle = colors[cls][0];
+        ctx.beginPath();
+        stretch.forEach((point) => corner(point, top));
+        stretch.reverse().forEach((point) => corner(point, base));
+        ctx.fill();
+        from = to;
+      }
+      ctx.restore();
+    },
+  };
+}
+
+// A measured gap at one day: a line between two heights with end ticks, edged in white to show on the dark fills.
+export function measure(ctx, px, y0, y1) {
+  ctx.beginPath();
+  ctx.moveTo(px, y0);
+  ctx.lineTo(px, y1);
+  [y0, y1].forEach((end) => {
+    ctx.moveTo(px - 3, end);
+    ctx.lineTo(px + 3, end);
+  });
+  [['#FFFFFF', 3.4], [NAVY, 1.4]].forEach(([color, width]) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  });
 }
 
 export function weekday(iso) {
@@ -51,6 +137,23 @@ export function dryMarks(xs) {
         ctx.fill();
         ctx.stroke();
       });
+      ctx.restore();
+    },
+  };
+}
+
+// A question mark on the ground line for hours (x values) without an amount: neither rain nor a dry day.
+export function unknownMarks(xs) {
+  return {
+    id: 'unknownDays',
+    afterDatasetsDraw(c) {
+      const { ctx, scales: { x, y } } = c;
+      ctx.save();
+      ctx.font = `600 12px ${FONT_FAMILY}`;
+      ctx.fillStyle = INK2;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      xs.forEach((value) => ctx.fillText('?', x.getPixelForValue(value), y.getPixelForValue(0) - 1));
       ctx.restore();
     },
   };

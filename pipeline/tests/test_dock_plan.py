@@ -166,13 +166,14 @@ class DockPlan(unittest.TestCase):
         top = max(p for p in self.middle.values() if p is not None)
         high = sorted((f for f, p in self.middle.items() if p is not None and p >= min(top, 3)), key=lambda f: counties[f]["cx"])
         if top and counties[high[0]]["cx"] < -93.6 and counties[high[-1]]["cx"] > -91.5:
-            self.assertIn(f"from {counties[high[0]]['county_name']} to {counties[high[-1]]['county_name']}.", text)
+            first, last = (counties[f]["county_name"] for f in (high[0], high[-1]))
+            self.assertIn(f"from {first.removesuffix(' County')} to {last}.", text)
         elif top:
             self.assertRegex(text, r"^The phases are highest in [a-z-]+ Missouri\.")
 
     def test_hover(self):
         hover = load("hover.json")["plan"]
-        self.assertRegex(hover["what"], r"^Plan indices, [A-Z][a-z]+ to [A-Z][a-z]{2} \d{1,2}\. Not a declaration\.$",
+        self.assertRegex(hover["what"], r"^Plan indices, [A-Z][a-z]{2} to [A-Z][a-z]{2} \d{1,2}\. Not a declaration\.$",
                          "the values are of different ages: the oldest month and the newest day")
         for fips, phases in self.phases.items():
             if len(phases) > 1:

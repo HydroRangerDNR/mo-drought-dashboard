@@ -117,7 +117,7 @@ def plan_where(fips_list):
     if "west" not in region_name([first["fips"]]) or "east" not in region_name([last["fips"]]):
         return f"in {region}"
     part = {"north": "northern ", "south": "southern "}.get(region[:5], "")
-    return f"across {part}Missouri, from {first['county_name']} to {last['county_name']}"
+    return f"across {part}Missouri, from {first['county_name'].removesuffix(' County')} to {last['county_name']}"
 
 
 def plan_state_take():
@@ -178,6 +178,6 @@ def plan_hover(place):
 # The indices are of different ages: monthly values, a weekly map and daily flows. The hover box gives the whole span.
 PLAN_MONTHS = [m for m in (PALMER_MONTH, PLAN_NCEI.get("month")) if m]
 PLAN_DAYS = [str(d) for d in [DM_NOW] + [g["end"] for g in PLAN_FLOW] if d]
-PLAN_SPAN = " to ".join([MONTHS[int(m[5:7]) - 1] for m in sorted(PLAN_MONTHS)[:1]] + [day_text(d) for d in sorted(PLAN_DAYS)[-1:]])
+PLAN_SPAN = " to ".join([MONTHS[int(m[5:7]) - 1][:3] for m in sorted(PLAN_MONTHS)[:1]] + [day_text(d) for d in sorted(PLAN_DAYS)[-1:]])
 tailor_view("plan", take=lambda place: plan_state_take() if place is None else plan_county_take(place),
             hover=plan_hover, hover_what="Plan indices" + (f", {PLAN_SPAN}" if PLAN_SPAN else "") + ". Not a declaration.")

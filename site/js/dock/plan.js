@@ -353,7 +353,7 @@ function statewideTitle(rows) {
     : 'In every county, the indices with a value point to the same phase';
 }
 
-// The bar's own box, and the edges of the ends of a part.
+// The box of one part of a bar, in px.
 const boxOf = (bar) => ({ x0: Math.min(bar.base, bar.x), x1: Math.max(bar.base, bar.x), top: bar.y - bar.height / 2, height: bar.height });
 
 // A line around each bar and between its parts, so white Phase 0 has an edge and the parts show in black and white. A
@@ -439,7 +439,7 @@ function rowWords(all, map, parts, size, place) {
       const bar = bars[all.indexOf(map)];
       ctx.strokeStyle = NAVY;
       ctx.lineWidth = 2.5;
-      ctx.strokeRect(left - 1, bar.y - bar.height / 2 - 1, right - left + 2, bar.height + 2);
+      ctx.strokeRect(left - 1.5, bar.y - bar.height / 2 - 1, right - left + 3, bar.height + 2);   // clear of a narrow part at the end
       all.forEach((r, i) => {
         ctx.font = font(size, r === map ? 700 : 400);
         ctx.fillStyle = r === map ? NAVY : INK;

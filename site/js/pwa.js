@@ -1,4 +1,4 @@
-// The installable app (see sw.js): registers the service worker, shows the offline notice over the map title, and the
+// The installable app (see sw.js): registers the service worker, shows the offline notice under the top bar, and the
 // "Updated. Reload" prompt when a new version of the site has been installed in the background.
 // The service worker is registered only on https (GitHub Pages) or on this computer (localhost), as browsers require.
 import { isOffline, onConnectionChange } from './connection.js';
@@ -6,7 +6,6 @@ import { isOffline, onConnectionChange } from './connection.js';
 const UPDATE_CHECK_MS = 60 * 60 * 1000; // an app window left open for days still learns of a new version
 
 let banner = null;
-let mapTitle = null;
 let offlineText = '';
 let reloadAsked = false; // the reader pressed "Reload": reload once the new version has taken over
 
@@ -16,14 +15,12 @@ function offlineSentence(meta) {
   return when ? `You're offline. Showing data from ${when}.` : "You're offline.";
 }
 
-// The notice sits over the map's title line (same place and height), so nothing on the page moves.
+// The notice floats under the top bar, over the map view row (layout.css), so nothing on the page moves.
 function showOffline(offline) {
   if (offline) {
     banner.textContent = offlineText;
-    banner.style.height = `${mapTitle.offsetHeight}px`;
   }
   banner.hidden = !offline;
-  mapTitle.style.visibility = offline ? 'hidden' : '';
 }
 
 // ------------------------------------------------------------------ "Updated. Reload"
@@ -89,7 +86,6 @@ async function register() {
 
 export function setupApp(meta) {
   banner = document.getElementById('offline-banner');
-  mapTitle = document.getElementById('map-title');
   offlineText = offlineSentence(meta);
   showOffline(isOffline());
   onConnectionChange(showOffline);

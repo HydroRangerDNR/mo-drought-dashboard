@@ -53,4 +53,22 @@ export function setupKeyboard(actions) {
       actions.openSearch();
     }
   });
+  setupSkipLink();
+}
+
+// "Skip to the summary" (index.html) moves the focus to the story card. It does not follow its #story-card link,
+// because the address after # holds the map's state and changing it would reset the map.
+function setupSkipLink() {
+  const link = document.getElementById('skip-link');
+  const card = document.getElementById('story-card');
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    // A card that scrolls is already focusable (rail-scroll.js). Otherwise it is made focusable only until the focus
+    // leaves, so a mouse click on the card does not take the focus.
+    if (!card.hasAttribute('tabindex')) {
+      card.tabIndex = -1;
+      card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true });
+    }
+    card.focus();
+  });
 }

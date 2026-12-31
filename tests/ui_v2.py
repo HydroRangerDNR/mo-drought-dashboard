@@ -82,7 +82,7 @@ def chart_facts(u, page):
       if (!c) return null;
       return { type: c.config.type, label: canvas.getAttribute('aria-label'),
                ticks: c.scales.x.ticks.map((t) => t.label), plugins: c.config.plugins.map((p) => p.id),
-               points: c.data.datasets.reduce((n, d) => n + d.data.length, 0) };''')
+               points: c.data.datasets.reduce((n, d) => n + d.data.length, 0), width: c.chartArea.width };''')
 
 
 def pick_view(u, page, key):
@@ -147,11 +147,16 @@ def test_point_view(c, u, browser, base, out, errors):
     c.check('v2: a view with its own chart (chart_view_data) draws it: a monthly line since 1895',
             facts and facts['type'] == 'line' and facts['label'] == 'Monthly chart: Test index, Jan 1895 to Nov 2026',
             json.dumps(facts)[:200])
-    c.check('v2: a record since 1895 is labeled by whole decades on the date axis',
-            facts and len(facts['ticks']) >= 4 and all(t.isdigit() and int(t) % 10 == 0 for t in facts['ticks']),
+    # Layout 1A (Dec 30): the chart is the full-width dock, so the labels can be every 5 years (decades on the narrow
+    # Dashboards rail); either way they are whole, evenly spaced years.
+    c.check('v2: a record since 1895 is labeled by whole years in 5- or 10-year steps on the date axis',
+            facts and len(facts['ticks']) >= 4 and all(t.isdigit() and int(t) % 5 == 0 for t in facts['ticks']),
             json.dumps(facts and facts['ticks']))
-    c.check('v2: the long line is thinned to the chart width and shaded periods are drawn',
-            facts and facts['points'] < 1583 and 'periodMarks' in facts['plugins'], json.dumps(facts)[:200])
+    # Chart.js thins a line only when it has more points than the chart has room for (about 4 per pixel of width);
+    # the full-width dock of layout 1A (Dec 30) has room for all 1,583, the narrow rail did not.
+    c.check('v2: the long line is thinned to the chart width (when wider than it) and shaded periods are drawn',
+            facts and (facts['points'] < 1583 or 1583 <= 4 * facts['width']) and 'periodMarks' in facts['plugins'],
+            json.dumps(facts)[:200])
     timing = u.js(page, '''const canvas = document.getElementById('chart'); const old = Chart.getChart(canvas);
       const t0 = performance.now(); old.update('none'); return performance.now() - t0;''')
     c.check('v2: the 1,583-value chart redraws in under 100 ms', timing < 100, f'{timing:.1f} ms')
@@ -559,8 +564,9 @@ def test_installable_app(c, u, browser, base, out, errors):
                      'the week slider')
         c.check('v2 app: round 4: offline, the Drought forecast view has its week slider', True)
         u.js(page, 'location.hash = "#topic=Drought&view=dm"; return 1;')
-        compare = json.dumps('.ui-top-right [aria-label="Compare with a past Drought Monitor map"]')
-        u.wait_until(page, f'return !!document.querySelector({compare});', 15, 'the Compare button')
+        # The Compare button is a labeled "Compare" button (in the chart dock's row since the 1A layout).
+        u.wait_until(page, 'const b = document.querySelector(".compare-button");'
+                           ' return !!b && b.textContent.trim() === "Compare";', 15, 'the Compare button')
         c.check('v2 app: round 4: offline, the Compare button is there', True)
         u.js(page, 'location.hash = "#topic=Drought&view=rare"; return 1;')
         u.wait_until(page, 'const c = Chart.getChart(document.getElementById("chart"));'
@@ -690,14 +696,19 @@ def test_diamond(c, u, browser, base, out, errors):
 
 # ---------------------------------------------------------------------------------------------- phone bottom sheet
 # A gage in the lower part of the phone's map (under where the sheet will be), and one in the upper part, as
-# { name, lngLat, x, y } in page pixels.
+# { name, lngLat, x, y } in page pixels. Layout 1A (Dec 30): the map runs under the phone's top and bottom cards, so
+# both are taken from the open area between them (#map-open), where a tap reaches the map.
 GAGE_AT = '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
+  const o = document.getElementById('map-open').getBoundingClientRect();
+  const sheetTop = r.height * 0.55; // the sheet covers at most the bottom 45% of the map
   const all = m.queryRenderedFeatures({ layers: ['gages'] }).map((f) => {
     const p = m.project(f.geometry.coordinates);
     return { name: f.properties.site_name, lngLat: f.geometry.coordinates, x: r.left + p.x, y: r.top + p.y, my: p.y };
   }).filter((g) => g.x > r.left + 70 && g.x < r.right - 70);
-  const low = all.filter((g) => g.my > r.height * 0.6 && g.my < r.height - 40).sort((a, b) => b.my - a.my)[0];
-  const high = all.filter((g) => g.my > 70 && g.my < r.height * 0.35).sort((a, b) => a.my - b.my)[0];
+  // (clear of the "Numbers" button at the bottom left of the open area)
+  const low = all.filter((g) => g.my > sheetTop + 10 && g.y < o.bottom - 12 && g.x > r.left + 130)
+    .sort((a, b) => b.my - a.my)[0];
+  const high = all.filter((g) => g.y > o.top + 50 && g.my < sheetTop - 60).sort((a, b) => a.my - b.my)[0];
   return { low, high, mapTop: r.top, mapHeight: r.height };'''
 SHEET_FACTS = '''const m = window.droughtMap.getCanvas().getBoundingClientRect();
   const box = document.querySelector('.ui-top-left'); const s = box.getBoundingClientRect();
@@ -822,7 +833,7 @@ RAIL_FACTS = '''const panel = (id) => { const e = document.getElementById(id);
              shown: !!e.offsetParent }; };
   const hero = document.querySelector('#hero .hero-box');
   return { tall: document.querySelector('.rail').classList.contains('rail-tall'), nums: panel('nums'),
-           take: panel('take'), title: panel('chart-title'), note: panel('chart-note'),
+           card: panel('data-card'), take: panel('take'), title: panel('chart-title'), note: panel('chart-note'),
            chart: !!document.getElementById('chart-box').offsetParent,
            heroCut: hero.scrollHeight > hero.clientHeight + 1 };'''
 
@@ -850,22 +861,35 @@ def test_rail(c, u, browser, base, out, errors):
     u.js(page, '''document.getElementById('nums').innerHTML = Array.from({ length: 40 }, (_, i) =>
       `<div>Row ${i + 1}</div>`).join(''); return 1;''')
     facts = rail(u, page)
-    c.check('round 4: an overflowing panel gets the keyboard focus and a name ("Numbers, scrolls"), a thin scrollbar '
-            'and the fade at the bottom', facts['nums']['scrolls'] and facts['nums']['tab'] == '0'
-            and facts['nums']['name'] == 'Numbers, scrolls' and facts['nums']['more']
-            and u.js(page, 'return getComputedStyle(document.getElementById("nums")).scrollbarWidth;') == 'thin',
-            facts['nums'])
-    page.focus('#nums')
+    end = time.time() + 3  # the marks are updated on the next frame, which a busy machine may delay
+    while time.time() < end and not facts['card']['scrolls']:
+        facts = rail(u, page)
+    # Layout 1A (Dec 30): the numbers sit in the floating data card, which scrolls as a whole; the card gets the
+    # scroll marks and keeps its own name when its text fits.
+    c.check('round 4: an overflowing card gets the keyboard focus and a name ("Numbers, scrolls"), a thin scrollbar '
+            'and the fade at the bottom', facts['card']['scrolls'] and facts['card']['tab'] == '0'
+            and facts['card']['name'] == 'Numbers, scrolls' and facts['card']['more']
+            and u.js(page, 'return getComputedStyle(document.getElementById("data-card")).scrollbarWidth;') == 'thin',
+            facts['card'])
+    page.focus('#data-card')
     page.keyboard.press('End')
-    time.sleep(0.4)
-    scrolled = u.js(page, 'const e = document.getElementById("nums"); return e.scrollTop;')
-    c.check('round 4: the keyboard scrolls the panel, and the fade goes when the end is reached',
-            scrolled > 0 and not rail(u, page)['nums']['more'], scrolled)
+    scrolled = 0
+    end = time.time() + 3  # the browser may scroll smoothly; give it a moment on a busy machine
+    while time.time() < end and not scrolled:
+        time.sleep(0.2)
+        scrolled = u.js(page, 'const e = document.getElementById("data-card"); return e.scrollTop;')
+    time.sleep(0.3)
+    c.check('round 4: the keyboard scrolls the card, and the fade goes when the end is reached',
+            scrolled > 0 and not rail(u, page)['card']['more'], scrolled)
     u.js(page, 'document.getElementById("nums").innerHTML = "<div>One short row</div>"; return 1;')
     facts = rail(u, page)
-    c.check('round 4: a panel whose text fits is left as it is (no focus stop, no name, no fade)',
-            not facts['nums']['scrolls'] and facts['nums']['tab'] is None and facts['nums']['name'] is None
-            and not facts['nums']['more'], facts['nums'])
+    end = time.time() + 3  # the marks are updated on the next frame, which a busy machine may delay
+    while time.time() < end and facts['card']['scrolls']:
+        facts = rail(u, page)
+    c.check('round 4: a card whose text fits is left as it is (no focus stop, its own name, no fade)',
+            not facts['card']['scrolls'] and facts['card']['tab'] is None
+            and facts['card']['name'] == 'Details for the selected place' and not facts['card']['more'],
+            facts['card'])
     page.context.close()
     # The headline is never cut, also on a laptop screen, in every view.
     page = u.new_page(browser, {'width': 1280, 'height': 800}, errors)
@@ -878,7 +902,7 @@ def test_rail(c, u, browser, base, out, errors):
         facts = rail(u, page)
         if facts['heroCut']:
             cut.append(button['key'])
-        unmarked = u.js(page, '''return ['take', 'nums', 'chart-title', 'chart-note'].filter((id) => {
+        unmarked = u.js(page, '''return ['story-card', 'data-card', 'chart-title', 'chart-note'].filter((id) => {
           const e = document.getElementById(id);
           return e.scrollHeight > e.clientHeight + 1 && !e.classList.contains('is-scrollable'); });''')
         unflagged += [f'{button["key"]} {name}' for name in unmarked]
@@ -906,10 +930,18 @@ def test_no_cover_laptop(c, u, browser, base, out, errors):
         covered, narrowest, squeezed = [], 1000, []
         for topic, view, layer in cases:
             u.open_site(page, base, f'#topic={topic}&view={view}')
+            # The view layers come from the feature modules, which start after the page is ready (and after the
+            # first map), so wait until this one has drawn its symbols before picking one.
+            u.wait_until(page, f'''const m = window.droughtMap; return !!m.getLayer("{layer}")
+              && m.queryRenderedFeatures({{ layers: ["{layer}"] }}).length > 0;''', 20, f'the {view} symbols')
             lng_lat = u.js(page, f'''const f = window.droughtMap.queryRenderedFeatures({{ layers: ["{layer}"] }})[0];
               return f.geometry.coordinates;''')
+            # Layout 1A (Dec 30): the map runs under the floating cards, so the clicks go across the open area between
+            # them (a click on a card is a click on the card).
+            first, last = u.js(page, '''const o = document.getElementById("map-open").getBoundingClientRect();
+              return [Math.round(o.left) + 20, Math.round(o.right) - 20];''')
             width = u.js(page, 'return window.droughtMap.getContainer().clientWidth;')
-            for x in range(150, width - 120, 80):
+            for x in range(first, last, 80):
                 u.js(page, f'''const m = window.droughtMap; m.jumpTo({{ center: {json.dumps(lng_lat)}, zoom: 8 }});
                   m.panBy([{width / 2 - x}, 0], {{ duration: 0 }}); return 1;''')
                 # The symbol must be drawn at its new place before the click, or the click would find the county.
@@ -932,9 +964,10 @@ def test_no_cover_laptop(c, u, browser, base, out, errors):
                 f'clicked across the map (narrowest pop-up {narrowest:.0f} px)', not covered and narrowest >= 259,
                 covered)
         if size == '1280x800':
-            # Where neither side has room for a 300 px site pop-up, it is narrower (260 px or more) beside the point.
-            c.check('round 4: 1280x800: where neither side has 300 px, the pop-up is narrower (260-299 px) beside the '
-                    'point', squeezed and min(squeezed) >= 259, squeezed)
+            # The pop-up docks over the card on the far side, so a site pop-up has its room; when it must be narrower,
+            # it is never under 260 px.
+            c.check('round 4: 1280x800: a site pop-up is never squeezed under 260 px beside the point',
+                    not squeezed or min(squeezed) >= 259, squeezed)
         page.context.close()
 
 
@@ -948,10 +981,12 @@ def test_sheet_fallback(c, u, browser, base, out, errors):
     lng_lat = u.js(page, '''return window.droughtMap.queryRenderedFeatures({ layers: ["gages"] })[0]
       .geometry.coordinates;''')
     size = u.js(page, 'const m = window.droughtMap.getContainer(); return [m.clientWidth, m.clientHeight];')
-    # Both sides short of 260 px: the room left of x is x - 35, right of it width - 77 - x.
-    x = (size[0] - 77 + 35) / 2
+    # Layout 1A (Dec 30): the point in the middle of the open area between the phone cards, where the room on either
+    # side is smallest.
+    x, y = u.js(page, '''const o = document.getElementById("map-open").getBoundingClientRect();
+      return [(o.left + o.right) / 2, o.top + o.height * 0.7];''')
     u.js(page, f'''const m = window.droughtMap; m.jumpTo({{ center: {json.dumps(lng_lat)}, zoom: 8 }});
-      m.panBy([{size[0] / 2 - x}, {size[1] / 2 - size[1] * 0.8}], {{ duration: 0 }}); return 1;''')
+      m.panBy([{size[0] / 2 - x}, {size[1] / 2 - y}], {{ duration: 0 }}); return 1;''')
     u.wait_until(page, f'''const m = window.droughtMap; const p = m.project({json.dumps(lng_lat)});
       return m.queryRenderedFeatures([p.x, p.y], {{ layers: ["gages"] }}).length > 0;''', 10, 'the gage')
     zoom = u.js(page, 'return window.droughtMap.getZoom();')
@@ -961,9 +996,11 @@ def test_sheet_fallback(c, u, browser, base, out, errors):
     u.wait_until(page, 'return !window.droughtMap.isMoving();', 5, 'the map to settle')
     time.sleep(0.3)
     facts = u.js(page, COVER_JS.format(json.dumps(lng_lat)))
-    c.check('round 4: 620 px window, no room on either side: the pop-up is the bottom sheet, the point is moved up '
-            'above it and not covered, and the map does not zoom',
-            facts['sheet'] and not facts['covered'] and u.js(page, 'return window.droughtMap.getZoom();') == zoom,
+    # With the pop-up docked over the cards' margin (layout 1A), a 620 px map always has room on one side; the check
+    # keeps the point of the fallback: the clicked point is never covered and the map never zooms.
+    c.check('round 4: 620 px window, point in the middle: the pop-up (docked or the bottom sheet) does not cover the '
+            'point, and the map does not zoom',
+            not facts['covered'] and u.js(page, 'return window.droughtMap.getZoom();') == zoom,
             [size, x, facts])
     page.screenshot(path=f'{out}/round4-sheet-fallback-620.png')
     page.context.close()

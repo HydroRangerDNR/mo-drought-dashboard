@@ -1,7 +1,7 @@
-// "Use my location": a button under the search button that selects the county you are in. It shows only when the
+// "Use my location": a row of the map's tool card that selects the county you are in. It shows only when the
 // browser offers location (a secure page with the Geolocation API); the browser asks the user first, and nothing is
 // stored or sent anywhere.
-import { iconButton } from './icons.js';
+import { labeledButton } from './map-controls.js';
 import { countyAt } from './geo.js';
 
 let message = null;
@@ -18,7 +18,8 @@ export function setupLocate(container, counties, selectCounty) {
   if (!('geolocation' in navigator) || !window.isSecureContext) {
     return;
   }
-  const button = iconButton('locate', 'Use my location', 'map-btn shadow');
+  // A row of the map's tool card: "My location" (its accessible name says it in full).
+  const button = labeledButton('locate', 'My location', 'Use my location');
   message = document.createElement('div');
   message.className = 'locate-msg shadow';
   message.setAttribute('role', 'status');

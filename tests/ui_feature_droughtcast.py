@@ -128,10 +128,11 @@ def test_view_and_slider(c, page, base, out, forecast, size_name):
             slider_label(page))
     c.check(f'{size_name}: the page link carries week=1', u.js(page, WEEK_PARAM) == '1', u.current_hash(page))
     c.check(f'{size_name}: points have the week 1 colors', colors_match(page, forecast, 1))
-    slider, mapbox = box(page, '.dcast-week'), box(page, '#map')
+    # Layout 1A (Dec 30): the map runs under the floating cards, so "the map" here is its open area between them.
+    slider, mapbox = box(page, '.dcast-week'), box(page, '#map-open')
     if size_name != 'phone':
         middle = (slider['left'] + slider['right']) / 2
-        c.check(f'{size_name}: the slider sits at the bottom center of the map',
+        c.check(f'{size_name}: the slider sits at the bottom center of the open map',
                 abs(middle - (mapbox['left'] + mapbox['right']) / 2) < 2 and mapbox['bottom'] - slider['bottom'] < 60,
                 (slider, mapbox))
     for other in ('.ui-zoom', '.scale-bar', '.attribution'):

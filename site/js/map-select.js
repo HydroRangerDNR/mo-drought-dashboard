@@ -1,18 +1,21 @@
-// County selection on the map, as in the dashboard: a click on a county selects it (cyan outline and light cyan fill)
-// and shows its pop-up; the right rail follows. A click on a streamgage or well shows the site's pop-up first (with its
-// hydrographs) and the county's second, and selects the county. A click on a point of a "points" map view does the
-// same when the point names its county (fips), and otherwise shows the point alone; points stacked on one spot are
-// all in the pop-up, newest first, before the county. A click outside Missouri, the
-// Clear selection button, or a second click on the selected county returns to statewide.
-// The map never moves on these clicks: it stays where the user left it. The pop-up docks in the top corner away from
-// the click, a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything
-// outside the selected county. Only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons,
-// the Zoom to selection button, and a gentle pan after a search or "Use my location" when the place is not on screen.
-// On a narrow map (a phone, under 600 px wide) no side of the map is clear of the tapped point, so the pop-up is a
-// bottom sheet over the lower part of the map instead (at most 45% of its height); so is it on a wider map when a
-// click falls where neither side has room for even a narrow pop-up. That brings the one exception to "the map never
-// moves": when the clicked point would be under the sheet, the map moves up just far enough to show it above the
-// sheet (a short, gentle pan, at once with reduced motion; never a zoom). A pop-up never covers what was clicked.
+// County selection on the map: a click on a county selects it (a navy outline with a thin white halo; the county keeps
+// its colors) and the story card, the data card and the chart switch to it; there is no county pop-up, since the cards
+// already say everything about it. A link at the top of the story card, "All of Missouri", returns to statewide.
+// A click on a streamgage or well shows the site's pop-up (with its hydrographs; the county is its second page) and
+// selects the county. A click on a point of a "points" map view does the same when the point names its county (fips),
+// and otherwise shows the point alone; points stacked on one spot are all in the pop-up, newest first, before the
+// county. A click outside Missouri, the Clear selection button, the "All of Missouri" link, or a second click on the
+// selected county returns to statewide.
+// The map never moves on these clicks: it stays where the user left it. On a desktop the pop-up lies over the data
+// card (the right card), as wide as it, and ends above the chart dock, so it covers neither the map's open area nor the
+// chart; a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything outside
+// the selected county. Only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons, the Zoom to
+// selection button, and a gentle pan after a search or "Use my location" when the place is not on screen.
+// On a narrow map (a phone, under 600 px wide) the pop-up is a bottom sheet over the lower part of the map instead (at
+// most 45% of its height); so is it on a wider map when the data card's place would cover the clicked point. That
+// brings the one exception to "the map never moves": when the clicked point would be under the sheet, the map moves up
+// just far enough to show it above the sheet (a short, gentle pan, at once with reduced motion; never a zoom). A pop-up
+// never covers what was clicked.
 import { state, setState, isStatewide, onStateChange } from './state.js';
 import {
   openPopup, closePopup, popupFips, siteContent, countyContent, pointContent, sheetHeight,
@@ -105,36 +108,47 @@ function isNarrowMap() {
   return map.getContainer().clientWidth < SHEET_BELOW_WIDTH;
 }
 
-// Where the pop-up docks, so that it does not cover the clicked or chosen point (in map pixels): the top corner on the
-// side with room for it beside the point. A site's pop-up (wide) is 400 px and a county's 272 px, or narrower (down
-// to 260 px) when that is what fits beside the point. When neither side has that much room, and on a narrow map, the
-// pop-up is a bottom sheet instead (see keepAboveSheet).
+// Where the pop-up docks (in map pixels of the clicked or chosen point): over the data card, as wide as it, when that
+// does not cover the point (the card itself takes clicks, so a point clicked on the map is beside it unless the card is
+// hidden); otherwise over the story card on the left, at the same width; and when neither side is clear, and on a
+// narrow map, as a bottom sheet (see keepAboveSheet). Without a data card on the page (a layout without the cards) the
+// usual widths apply: 400 px for a pop-up with charts or cards, 272 px otherwise.
 // Returns { side: 'left' | 'right' | 'sheet', width (px, or null for the usual width) }.
 const NARROWEST_POPUP = 260;
+
+// The docked pop-up's distance from the map's left or right edge: the cards' margin (--gap in layout.css).
+function popupEdge() {
+  const gap = parseFloat(getComputedStyle(map.getContainer()).getPropertyValue('--gap'));
+  return Number.isFinite(gap) ? gap : 15;
+}
+
+// The width of the data card as drawn, or 0 when it is not on screen.
+function dataCardWidth() {
+  const card = document.getElementById('data-card');
+  return card && card.offsetParent ? card.getBoundingClientRect().width : 0;
+}
 
 function dockFor(point, wide) {
   if (isNarrowMap()) {
     return { side: 'sheet', width: null };
   }
   const mapWidth = map.getContainer().clientWidth;
-  const usual = Math.min(wide ? 400 : 272, mapWidth - 80);
-  const least = Math.min(NARROWEST_POPUP, usual);
-  const room = {
-    left: point.x - 15 - 20, // docked left starts 15 px from the edge and ends 20 px before the point
-    right: mapWidth - 57 - point.x - 20, // docked right ends at the search buttons
-  };
-  const roomier = room.left >= room.right ? 'left' : 'right';
-  if (room[roomier] >= usual) {
-    return { side: roomier, width: null };
+  const cardWidth = dataCardWidth();
+  const width = Math.max(NARROWEST_POPUP, Math.min(cardWidth || (wide ? 400 : 272), mapWidth - 80));
+  const edge = popupEdge();
+  const clear = 20; // px kept between the pop-up and the point
+  if (point.x < mapWidth - edge - width - clear) {
+    return { side: 'right', width: cardWidth ? Math.round(width) : null };
   }
-  if (room[roomier] >= least) {
-    return { side: roomier, width: Math.floor(room[roomier]) };
+  if (point.x > edge + width + clear) {
+    return { side: 'left', width: cardWidth ? Math.round(width) : null };
   }
   return { side: 'sheet', width: null };
 }
 
 // The height the bottom sheet takes (px): a pop-up with charts or cards grows to the sheet's full height as they load,
-// so that height is kept clear for it from the start; a short one (a county) covers only its own height.
+// so that height is kept clear for it from the start; a short one (a point with a few lines) covers only its own
+// height.
 function sheetCover(item) {
   const full = map.getContainer().clientHeight * SHEET_SHARE;
   return item && (item.mount || item.wide) ? full : Math.min(full, sheetHeight());
@@ -188,12 +202,9 @@ function onMapClick(event) {
     setState({ fips: meta.statewide_fips });
     return;
   }
-  const item = countyItem(countyFeature(fips) || hit);
-  const dock = dockFor(event.point);
-  openPopup([item], { returnFocus: map.getCanvas(), dock });
+  // The cards switch to the county; a site's pop-up from an earlier click is about another place, so it closes.
+  closePopup();
   setState({ fips });
-  // After the selection tools have appeared on the sheet's top edge, so the sheet's height is final.
-  keepAboveSheet(event.point, item, dock);
 }
 
 // Points of a points view can sit on one spot (a station that reports every week from the same place): the pop-up
@@ -255,9 +266,63 @@ function followSelection(s, changed) {
   const feature = isStatewide() ? null : countyFeature(s.fips);
   setHighlight(feature ? s.fips : null);
   setMask(feature);
+  showBackLink(Boolean(feature));
   if (!popupFips().includes(s.fips)) {
     closePopup();
   }
+}
+
+// ------------------------------------------------------------------ "All of Missouri" link
+// At the top of the story card while a county is selected; it returns to statewide, as the Clear selection button
+// does. Without a story card on the page (a layout without the cards) there is no link; Clear selection remains.
+let backLink = null;
+let backLinkReturn = null; // the button a search or "Use my location" pick came from
+
+function setupBackLink() {
+  const card = document.getElementById('story-card');
+  if (!card) {
+    return;
+  }
+  backLink = document.createElement('button');
+  backLink.type = 'button';
+  backLink.className = 'back-link';
+  backLink.hidden = true;
+  const arrow = document.createElement('span');
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '<';
+  backLink.append(arrow, 'All of Missouri');
+  backLink.addEventListener('click', () => {
+    // Pressed on purpose: the focus goes on to the statewide headline under the link, not back to search.
+    backLinkReturn = null;
+    closePopup();
+    setState({ fips: meta.statewide_fips });
+  });
+  card.prepend(backLink);
+}
+
+// Where the focus goes when the link hides while it has the focus: the button the county was chosen from (search or
+// "Use my location", so Esc after a search lands back on search), else the statewide headline.
+function focusAfterBackLink() {
+  const hero = document.getElementById('hero');
+  const target = backLinkReturn && backLinkReturn.isConnected ? backLinkReturn : hero;
+  backLinkReturn = null;
+  if (target === hero && hero && !hero.hasAttribute('tabindex')) {
+    hero.tabIndex = -1;
+  }
+  if (target) {
+    target.focus({ preventScroll: true });
+  }
+}
+
+function showBackLink(show) {
+  if (!backLink) {
+    return;
+  }
+  // Hiding the focused link would drop the focus to the page itself.
+  if (!show && document.activeElement === backLink) {
+    focusAfterBackLink();
+  }
+  backLink.hidden = !show;
 }
 
 // ------------------------------------------------------------------ camera, only when the user asks
@@ -304,18 +369,23 @@ function fitCounty(bounds) {
   map.fitBounds(bounds, { padding, maxZoom: 9, duration: duration(800) });
 }
 
-// Selects a county as a click on it would, with its pop-up (used by search and "Use my location").
-// options.returnFocus: the button the user came from; the pop-up takes the keyboard focus and gives it back there.
+// Selects a county as a click on it would (used by search and "Use my location"), bringing it on screen if it is not.
+// The keyboard focus goes to the story card's "All of Missouri" link, at the top of the county's story, so keyboard
+// and screen reader users land on what changed. options.returnFocus: where the focus goes back when the county is
+// left from that link (Esc), the search or "Use my location" button.
 export function selectCounty(fips, options = {}) {
   const feature = countyFeature(fips);
   if (!feature) {
     return;
   }
-  const item = countyItem(feature);
-  const dock = bringIntoView(item.bounds, false);
+  bringIntoView(countyItem(feature).bounds, false);
   ringSite(null);
-  openPopup([item], { focus: true, returnFocus: options.returnFocus, dock });
+  closePopup();
   setState({ fips });
+  if (backLink) {
+    backLink.focus();
+    backLinkReturn = options.returnFocus || null;
+  }
 }
 
 // Opens a streamgage's or well's pop-up as a click on it would (used by search). kind: 'gage' or 'well'.
@@ -352,7 +422,8 @@ export function openModulePopup(page) {
     },
     lngLat: page.lngLat || null,
   };
-  const point = item.lngLat ? map.project(item.lngLat) : { x: map.getContainer().clientWidth, y: 0 };
+  // A page about no place docks where every pop-up goes first, over the data card (a point at the map's left edge).
+  const point = item.lngLat ? map.project(item.lngLat) : { x: 0, y: 0 };
   const dock = dockFor(point, item.wide);
   openPopup([item], { focus: Boolean(page.focus), returnFocus: page.returnFocus, dock });
   ringSite(item.lngLat);
@@ -410,6 +481,7 @@ export function setupSelection(theMap, metaData, counties, options) {
     extraCards = options.extraCards;
   }
   countyByFips = new Map(counties.features.map((f) => [f.properties.fips, f]));
+  setupBackLink();
   map.on('click', onMapClick);
   onStateChange(followSelection);
   // Draw the starting selection of a shared link or a reload (the map opens at the statewide view).

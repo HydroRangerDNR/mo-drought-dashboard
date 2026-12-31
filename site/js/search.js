@@ -1,4 +1,4 @@
-// Search on the map: the magnifier button at the top right opens a type-ahead box ("Find a county, streamgage or well").
+// Search in the top bar: a type-ahead box with a magnifier button ("Find a county, streamgage or well").
 // It finds counties, streamgages and wells by name, listed in that order under the headings "Counties",
 // "Streamgages" and "Wells". A match starts at the beginning of a word ("hink" finds Hinkson Creek, "saint" finds the
 // St. and Ste. counties but not Stoddard). Periods, spaces and capitals do not matter, and "St."/"Saint" and
@@ -227,6 +227,13 @@ export function setupSearch(container, countyFeatures, sites, callbacks) {
       pick(matches[active >= 0 ? active : 0]);
     } else {
       closeSearch();
+    }
+  });
+  // In the top bar the box is always shown (layout.css); a click into it opens the search as the button does.
+  input.addEventListener('focus', () => {
+    if (box.hidden) {
+      box.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
     }
   });
   input.addEventListener('input', refresh);

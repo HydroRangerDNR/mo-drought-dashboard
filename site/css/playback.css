@@ -1,0 +1,126 @@
+/* Drought Monitor look-back (js/playback.js). Linked after map.css and mobile.css in index.html, so these rules win
+   over their older "slider only while playing" rules: the slider and the week are always shown in the Drought Monitor
+   view, and "Back to current" only while a past week is on the map. */
+.playback.lookback.map-ui .playback-range,
+.playback.lookback.map-ui .playback-label {
+  display: block;
+}
+
+.playback.lookback {
+  padding-right: 8px;
+}
+
+.playback.lookback.playing {
+  padding-right: 4px;
+}
+
+.playback.lookback .playback-stop {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--navy);
+  border-radius: 3px;
+  background: var(--navy);
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.playback.lookback .playback-stop:hover {
+  filter: brightness(1.15);
+}
+
+.playback.lookback:not(.playing) .playback-stop {
+  display: none;
+}
+
+/* In the bottom dock's button row (1A v4 layout) the control is part of the row, not a box floating on the map. */
+.playback.lookback.in-dock {
+  position: static;
+  transform: none;
+  max-width: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.playback.lookback[hidden] {
+  display: none;
+}
+
+/* Phones: the slider takes the room left beside the play button, the week and "Back to current". */
+@media (max-width: 1000px) {
+  .playback.lookback:not(.in-dock) {
+    right: 64px;
+  }
+}
+
+/* Wide screens: the week and share read whole; the slider gives way first (the chart is the larger thing to drag).
+   Phones keep mobile.css's two-line label. */
+@media (min-width: 1001px) {
+  .playback.lookback:not(.in-dock) {
+    max-width: calc(100% - 230px);
+  }
+
+  .playback.lookback .playback-range {
+    flex: 1 1 120px;
+    width: auto;
+    min-width: 48px;
+  }
+
+  .playback.lookback .playback-label {
+    flex: 0 0 auto;
+  }
+}
+
+/* While a past week is on the map: its date over the story card's legend, and each category's share that week. */
+.lookback-badge {
+  display: inline-block;
+  margin: 0 0 6px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--navy);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.lookback-share {
+  margin-left: 2px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* In the legend with shares (story-legend.js) the past week's share takes the place of this week's, at the right. */
+.legend-panel.is-lookback .legend-share {
+  display: none;
+}
+
+.legend-list .lookback-share {
+  flex: 0 0 auto;
+  margin-left: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Beside the badge, on the same line, so the legend below keeps its room in the card. */
+.lookback-note {
+  display: inline-block;
+  margin: 0 0 6px 8px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+/* Phones (mobile.css): the week's date and share always get a line of their own under the buttons and the slider,
+   as they did only while playing before the look-back was always on. */
+@media (max-width: 900px) {
+  .playback.lookback {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}

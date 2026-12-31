@@ -215,6 +215,31 @@ def test_ctrl_p(c, browser, base, out, errors):
     page.context.close()
 
 
+def test_past_week(c, browser, base, out, errors):
+    """r2 lookback: with a past week on the screen (the look-back), the printed page is this week's, as its map is:
+    this week's headline and legend shares, and none of the look-back's marks ("Showing <date>", the dashed line note)."""
+    page = u.new_page(browser, u.DESKTOP, errors)
+    open_page(page, base, '#topic=Drought&view=dm')
+    u.wait_until(page, 'return !!document.querySelector(".playback-range") && !!window.droughtMap.getSource("counties");',
+                 60, 'the look-back')
+    now = screen_texts(page)
+    shares = 'return [...document.querySelectorAll("#legend .legend-share")].map((e) => e.textContent.trim());'
+    now_shares = u.js(page, shares)
+    page.locator('.playback-range').fill('20')
+    u.wait_until(page, 'return document.querySelector("#hero .hero-box").dataset.headline === "dm-past";', 30,
+                 "the past week's headline")
+    print_from_menu(page)
+    pages, text = make_pdf(page, os.path.join(out, 'past-week-on-screen.pdf'))
+    printed = u.js(page, '''const r = document.getElementById('print-report');
+      return { marks: r.querySelectorAll('.lookback-badge, .lookback-note, .lookback-share').length,
+               shares: [...r.querySelectorAll('.pr-legend .legend-share')].map((e) => e.textContent.trim()) };''')
+    c.check('a past week on screen: the printed page has this week\'s headline and legend shares, no look-back marks',
+            pages == 1 and contains(text, now['hero']) and not contains(text, 'was in drought')
+            and not contains(text, 'Showing') and not contains(text, 'Dashed line')
+            and printed['marks'] == 0 and printed['shares'] == now_shares, [now['hero'], printed, now_shares])
+    page.context.close()
+
+
 def test_screens(c, browser, base, out, errors):
     """The same one-page report from a laptop screen and from a phone (the menu is reached the same way)."""
     for size, label in ((LAPTOP, '1280x800'), (u.PHONE, '390x844')):
@@ -277,6 +302,7 @@ def main():
             lambda: test_samples(c, browser, base, args.out, errors),
             lambda: test_every_view(c, browser, base, args.out, errors),
             lambda: test_ctrl_p(c, browser, base, args.out, errors),
+            lambda: test_past_week(c, browser, base, args.out, errors),
             lambda: test_screens(c, browser, base, args.out, errors),
             lambda: test_missing_view_file(c, browser, base, args.out, errors),
             lambda: test_offline(c, browser, base, args.out, errors),

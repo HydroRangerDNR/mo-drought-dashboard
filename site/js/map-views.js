@@ -17,6 +17,10 @@ import { addPointImages, pointStyle } from './map-symbols.js';
 // Layer opacity 0.85 times fill alpha 210/255, as in the web map.
 const FILL_OPACITY = 0.85 * (210 / 255);
 const SITE_VIEWS = { flow: 'gages', wlvl: 'wells-level', wtr: 'wells-trend' };
+// Views whose shapes run past Missouri (the Drought Monitor's areas are drawn for the whole region): the map covers
+// everything outside the state while one of them shows (layer "outside-missouri", map-setup.js). The other views'
+// files hold Missouri's cells only, so they keep the base map around the state.
+const CLIPPED_VIEWS = new Set(['dm']);
 
 let map = null;
 let viewInfo = {};
@@ -264,10 +268,26 @@ function showSites(view) {
 
 // Shows one view. Resolves when its shapes are on the map (or failed to load: the legend then still explains the
 // view and the panels still work).
+// The cover goes on at once with a clipped view, and comes off only after that view's shapes have faded out, so they
+// never show past the state line for a moment.
+let coverTimer = 0;
+function showOutsideCover(key) {
+  if (!map.getLayer('outside-missouri')) {
+    return;
+  }
+  clearTimeout(coverTimer);
+  if (CLIPPED_VIEWS.has(key)) {
+    map.setLayoutProperty('outside-missouri', 'visibility', 'visible');
+    return;
+  }
+  coverTimer = setTimeout(() => map.setLayoutProperty('outside-missouri', 'visibility', 'none'), fadeMs + 50);
+}
+
 export async function showView(key) {
   const previous = shownView;
   shownView = key;
   showSites(key);
+  showOutsideCover(key);
   if (previous && previous !== key && !SITE_VIEWS[previous]) {
     fadeOut(previous);
   }

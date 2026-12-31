@@ -1,0 +1,298 @@
+/* How rare is this (js/features/rare.js): the block in the right card (#data-extra) with the bars of every year's same
+   month, the context line, the Palmer scale in words and the same month in past droughts. */
+
+.rare-extra {
+  font-size: 13.5px;
+  line-height: 1.38;
+  color: var(--ink, #1F2F45);
+}
+
+.rare-extra h3 {
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.25;
+  margin: 0 0 8px;
+}
+
+/* Each section after the first starts with a thin rule, as the card's other sections do. */
+.rare-extra h4 {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 14px 0 6px;
+  padding-top: 11px;
+  border-top: 1px solid var(--panel-edge, #E6E6E6);
+}
+
+.rare-extra p {
+  margin: 0 0 8px;
+}
+
+.rare-context {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #EEF2F6;
+}
+
+/* The years in the text are buttons that ring that year on the bars. */
+.rare-yearlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--navy, #1E3A62);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.rare-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+
+.rare-head span {
+  color: var(--gray-text, #6E6E6E);
+  font-size: 12.5px;
+}
+
+/* The bars: a 26 px gutter at the left for the Palmer values 0, -2 and -4, the plot, and the years under it. */
+.rare-figure {
+  position: relative;
+  padding-left: 26px;
+}
+
+.rare-plot {
+  position: relative;
+  height: 120px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.rare-plot:focus-visible {
+  outline: 3px solid var(--esri-blue, #0079C1);
+  outline-offset: 2px;
+}
+
+.rare-bars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rare-band {
+  fill: #8A5A1E;
+}
+
+.rare-zero {
+  stroke: #6E6E6E;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.rare-level {
+  stroke: var(--ink, #1F2F45);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The latest year and the picked one: columns drawn in HTML so their outline keeps its width. */
+.rare-col {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  min-width: 4px;
+  box-sizing: border-box;
+  border: 2px solid var(--ink, #1F2F45);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.rare-col.picked {
+  border-color: var(--esri-blue, #0079C1);
+}
+
+.rare-col[hidden] {
+  display: none;
+}
+
+.rare-axis {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 120px;
+}
+
+.rare-axis span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--gray-text, #6E6E6E);
+}
+
+.rare-ticks {
+  position: relative;
+  height: 16px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--gray-text, #6E6E6E);
+}
+
+.rare-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* The latest year sits at the right edge: its label ends there instead of running past the card. */
+.rare-ticks span.now {
+  transform: translateX(-100%);
+  font-weight: 700;
+  color: var(--ink, #1F2F45);
+}
+
+.rare-read {
+  margin-top: 4px;
+  min-height: 2.7em;
+}
+
+.rare-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+
+.rare-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.rare-key i {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+.rare-small {
+  font-size: 12.5px;
+  color: var(--gray-text, #6E6E6E);
+}
+
+.rare-about {
+  color: var(--ink, #1F2F45);
+}
+
+/* The scale rows: words, range, a mark per year, count. The row of the year being read is tinted. */
+.rare-scale {
+  display: grid;
+  gap: 1px;
+}
+
+.rare-step {
+  display: grid;
+  grid-template-columns: 96px 76px 1fr 26px;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.rare-step.on {
+  background: #E3EAF2;
+}
+
+.rare-step b {
+  font-weight: 600;
+}
+
+.rare-step span {
+  font-size: 12px;
+  color: var(--gray-text, #6E6E6E);
+}
+
+.rare-step svg {
+  display: block;
+  width: 100%;
+  height: 12px;
+  fill: #8996A6;
+}
+
+.rare-step .rare-count {
+  text-align: right;
+  font-weight: 700;
+  color: var(--ink, #1F2F45);
+  font-variant-numeric: tabular-nums;
+}
+
+.rare-past {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rare-past span {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.rare-past:hover,
+.rare-past[aria-pressed="true"] {
+  background: #E3EAF2;
+}
+
+/* Before the page has the right card (#data-extra): a floating card of the module's own at the bottom left, over the
+   map and clear of the page's right rail and its chart, scrolling inside itself. */
+.rare-float {
+  position: fixed;
+  z-index: 5;
+  bottom: 16px;
+  left: 16px;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(20, 35, 50, 0.22);
+}
+
+@media (max-width: 600px) {
+  .rare-float {
+    bottom: 12px;
+    left: 12px;
+    max-height: 40vh;
+  }
+
+  .rare-step {
+    grid-template-columns: 92px 70px 1fr 24px;
+  }
+}
+
+@media print {
+  .rare-float {
+    display: none;
+  }
+}

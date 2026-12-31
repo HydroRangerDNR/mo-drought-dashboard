@@ -1,13 +1,17 @@
 """Browser test of the "Plan indices" map view: the drought plan trigger scorecard (pipeline/features/f_scorecard.py)
 and its page module (site/js/features/plan.js).
 
-At 1400 x 875, 1280 x 800 and 390 x 844 it checks: the button and the county colors (each county's color is its phase
-in data/views/plan.json), the legend (title and note readable on one row, the five phases), the rail scorecard
-(summary line first, no row wider than the rail, every "Phase n" cell on its phase color, "Not available" rows across
-both value cells, no NaN, null, undefined or None), a county click (selects, never moves the map, the pop-up does not
-cover the clicked spot), the hover tooltip (the indicated phase while the view is shown, the Drought Monitor category
-again after leaving it), the keyboard (arrow keys and the focused button reach the view) and a shared link to a
-county. Screenshots go to --out.
+At 1400 x 875, 1280 x 800 and 390 x 844 it checks: the button and the county colors (each county's color is its phase in
+data/views/plan.json), the legend (title on a line of its own, on a phone run on with the note; title and note never cut
+off, the five phases), the rail scorecard (summary line first, no row wider than the rail, every "Phase n" cell on its
+phase color, "Not available" rows across both value cells, no NaN, null, undefined or None; on a phone behind the
+Numbers button), a county click (selects, never moves the map, the pop-up does not cover the clicked spot), the hover
+tooltip (the indicated phase while the view is shown, the Drought Monitor category again after leaving it), the keyboard
+(arrow keys and the focused button reach the view) and a shared link to a county (never zoomed in to it, the whole state
+in view); and the "How does this work?" window: its button only on this view, three steps with the county's own numbers
+(Howell County statewide), for all 115 counties the window's phase equals the county's phase in data/views/plan.json
+(its color on the map), each outlined trigger range holds the county's value, Tab stays in the window, Esc closes it and
+keeps the county, and on a phone it fits the screen. Screenshots go to --out.
 
 Usage (from the repository root, with the site served locally):
     python3 -m http.server 8821 --directory site &
@@ -18,6 +22,7 @@ Exit code 0 when every check passes, 1 otherwise.
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -73,17 +78,21 @@ def shot_rail(page, path):
     page.screenshot(path=path, timeout=120000, animations='disabled', clip=box)
 
 
+# Loading the page, or leaving one whose map is drawn with software WebGL, can take over 30 s on a busy test machine.
+NAVIGATE_MS = 120000
+
+
 def open_at(page, hash_):
     """The page at a link (only the hash changes when the page is already open), with the map drawn."""
-    page.goto(smoke_base + hash_)
+    page.goto(smoke_base + hash_, timeout=NAVIGATE_MS)
     smoke.wait_until(page, 'return document.documentElement.dataset.ready === "true";', 60, 'the page to start')
     smoke.wait_map_idle(page, 90)
 
 
 def open_fresh(page, hash_):
     """Loads the page anew at a link (a change of the hash alone does not reload it)."""
-    page.goto('about:blank')
-    page.goto(smoke_base + hash_)
+    page.goto('about:blank', timeout=NAVIGATE_MS)
+    page.goto(smoke_base + hash_, timeout=NAVIGATE_MS)
     smoke.wait_until(page, 'return document.documentElement.dataset.ready === "true";', 60, 'the page to start')
     smoke.wait_map_idle(page, 90)
 
@@ -98,7 +107,16 @@ def rail_blocks(page):
                        return kids.slice(0, 3).map((k) => k.innerText.trim());''')
 
 
+def show_numbers(page, size):
+    """Layout 1A: on a phone the data card (the rail) waits behind the "Numbers" button; a reader taps it to see the
+    numbers. Wider screens always show the card."""
+    if size == 'phone' and not js(page, 'return document.getElementById("data-card").classList.contains("is-open");'):
+        page.locator('#numbers-btn').click()
+        smoke.wait_until(page, 'return document.getElementById("nums").offsetParent !== null;', 10, 'the Numbers sheet')
+
+
 def check_rail(c, page, where, heading, size):
+    show_numbers(page, size)
     blocks = rail_blocks(page)
     c.check(f'{size} {where}: rail starts with "{heading}"', blocks and blocks[0] == heading, blocks[:1])
     summary = blocks[1] if len(blocks) > 1 else ''
@@ -135,13 +153,25 @@ def check_map_and_legend(c, page, size, plan):
     c.check(f'{size}: every county is drawn in the color of its phase ({len(expected)} counties)',
             {f: str(v).upper() for f, v in drawn.items()} == expected,
             [f for f in expected if str(drawn.get(f, '')).upper() != expected[f]][:5])
-    legend = text_of(page, '#legend')
+    # Layout 1A (v4 mockup): the legend sits in the narrow story card, so the title has a line of its own and the
+    # note goes under it. A phone shows the note too (round 2 audit: the pipeline's words are not hidden), run on
+    # after the title as one wrapping line, so there title and note are the first line, joined by " · ".
+    lines = text_of(page, '#legend').split('\n')
+    head = [lines[0].strip(), lines[1].strip()] if size != 'phone' and len(lines) > 1 \
+        else [part.strip() for part in lines[0].split('·', 1)]
     c.check(f'{size}: legend names the plan and the five phases',
-            legend.startswith('2023 drought plan triggers · Middle phase of the primary indices')
-            and all(f'Phase {i} {n}' in legend for i, n in enumerate(PHASE_NAMES)), legend[:160])
+            len(head) == 2 and head[0] == '2023 drought plan triggers'
+            and head[1].lstrip('· ') == 'Middle phase of the primary indices'
+            and all(f'Phase {i} {n}' in lines for i, n in enumerate(PHASE_NAMES)), lines[:8])
+    # The legend's title row: [its text width, its width, the title's height, how far the note reaches past it].
     row = js(page, '''const d = document.querySelector("#legend > div");
-                      return d ? [d.scrollWidth, d.clientWidth, d.getBoundingClientRect().height] : null;''')
-    c.check(f'{size}: legend title and note fit on one row', row and row[0] <= row[1] and row[2] < 24, row)
+      if (!d) return null;
+      const [title, note] = d.querySelectorAll("span");
+      const right = d.getBoundingClientRect().right;
+      return [d.scrollWidth, d.clientWidth, title.getBoundingClientRect().height,
+              note && note.offsetParent ? Math.round(note.getBoundingClientRect().right - right) : 0];''')
+    c.check(f'{size}: legend title on one line, title and note never cut off',
+            row and row[0] <= row[1] and row[2] < 24 and row[3] <= 0, row)
 
 
 def check_county_click(c, page, size, out):
@@ -156,8 +186,9 @@ def check_county_click(c, page, size, out):
     covered = js(page, smoke.POPUP_OVER.format(*[json.dumps(point)] * 4)) \
         if page.locator('.popup').is_visible() else False
     c.check(f'{size}: the pop-up does not cover the clicked county', not covered, point)
-    page.keyboard.press('Escape')                      # closes the pop-up; the county stays selected
-    smoke.popup_closed(page)
+    if page.locator('.popup').is_visible():            # Esc closes a pop-up and keeps the county; with no pop-up
+        page.keyboard.press('Escape')                  # open (v4: a county click opens none) Esc goes statewide
+        smoke.popup_closed(page)
     smoke.wait_until(page, 'return document.getElementById("nums").innerText.includes("Boone County");', 10,
                      'the Boone County scorecard')
     check_rail(c, page, 'Boone County', 'Drought plan indices, Boone County', size)
@@ -178,6 +209,8 @@ def check_hover(c, page, size, plan):
     page.mouse.move(2, 2)
     page.get_by_role('radio', name='Drought Monitor').click()
     smoke.wait_map_idle(page, 90)
+    # The opening view is fitted to the open area each view leaves (v4), so Howell can sit elsewhere now.
+    point = screen_point(page, county_center(page, HOWELL))
     page.mouse.move(point['x'], point['y'])
     time.sleep(0.3)
     tip_text = tip.inner_text() if tip.is_visible() else ''
@@ -189,6 +222,7 @@ def check_hover(c, page, size, plan):
 
 def check_keyboard(c, page, size):
     open_at(page, '#topic=Drought&view=dm')
+    show_numbers(page, size)
     page.locator('#nums').click()                      # focus off the map canvas, where arrows pan the map
     for _ in range(10):
         if js(page, 'return new URLSearchParams(location.hash.slice(1)).get("view");') == 'plan':
@@ -207,14 +241,203 @@ def check_keyboard(c, page, size):
             js(page, 'return new URLSearchParams(location.hash.slice(1)).get("view");') == 'plan')
 
 
+# True when Missouri (meta.bbox) lies wholly on the map.
+WHOLE_STATE_SHOWN = '''
+  return fetch("data/meta.json").then((r) => r.json()).then((meta) => {
+    const [w, s, e, n] = meta.bbox;
+    const map = window.droughtMap;
+    const a = map.project([w, n]);
+    const b = map.project([e, s]);
+    const box = map.getContainer();
+    return a.x >= 0 && a.y >= 0 && b.x <= box.clientWidth && b.y <= box.clientHeight;
+  });'''
+
+
 def check_deep_link(c, page, size, out):
-    open_fresh(page, '#topic=Drought&view=dm')
+    # The opening view of the same map view: each view fits the state into the open area its cards leave (v4).
+    open_fresh(page, PLAN)
     home = camera(page)
     open_fresh(page, f'{PLAN}&county={HOWELL}')
     c.check(f'{size}: a shared link opens the view on Howell County', selected_fips(page) == HOWELL
             and 'Drought plan indices, Howell County' in text_of(page, '#nums'))
-    c.check(f'{size}: the shared link opens at the statewide extent', camera(page) == home, (camera(page), home))
+    # On a phone the county's taller story card leaves less open area, so the state is fitted a little smaller than
+    # statewide; it still never zooms in to the county and shows the whole state.
+    same = camera(page) == home
+    smaller = size == 'phone' and camera(page)[2] <= home[2] and js(page, WHOLE_STATE_SHOWN)
+    c.check(f'{size}: the shared link opens at the statewide extent', same or smaller, (camera(page), home))
+    show_numbers(page, size)
     shot_rail(page, f'{out}/plan-{size}-howell-rail.png')
+
+
+# The "How does this work?" window, read in the page: for every county in the window's county list, the phase its
+# answer gives and, per index row, the index, its value and the outlined trigger range.
+EXPLAIN_ALL = '''
+  const pick = document.getElementById("plan-explain-county");
+  const out = {};
+  for (const option of pick.options) {
+    pick.value = option.value;
+    pick.dispatchEvent(new Event("change"));
+    const answer = document.querySelector(".plan-explain .answer");
+    const rows = [...document.querySelectorAll(".plan-explain tbody tr")].map((tr) => {
+      const match = tr.querySelector("td.match");
+      const value = tr.querySelector("td.value");
+      return [tr.querySelector("th").firstChild.textContent, value.firstChild.textContent,
+              match ? match.childNodes[1].textContent : null];
+    });
+    out[option.value] = { phase: answer ? answer.dataset.phase : "missing", rows };
+  }
+  return out;'''
+
+FOCUS_INSIDE = 'return Boolean(document.activeElement && document.activeElement.closest(".plan-explain"));'
+
+# Visible text in the window with NaN, null, undefined or None; "None" is allowed as the Drought Monitor's Phase 0
+# trigger in the table.
+EXPLAIN_BAD_TEXT = r'''
+  const found = [];
+  for (const n of document.querySelectorAll(".plan-explain *")) {
+    if (n.children.length || !n.offsetParent) continue;
+    const t = n.textContent.trim();
+    if (/\b(NaN|undefined|null)\b/.test(t) || (/\bNone\b/.test(t) && !(n.tagName === "TD" && t === "None"))) {
+      found.push(t);
+    }
+  }
+  return found;'''
+
+
+def number_in(text):
+    """'-1.51' -> -1.51; '17th percentile' -> 17."""
+    return float(re.match(r'[-+]?\d+(\.\d+)?', text).group(0))
+
+
+def range_holds(index, value, rng):
+    """True when the outlined Table E1 range holds the index's value: the window's printed ranges agree with the phase
+    the pipeline gave the index."""
+    if index.startswith('U.S. Drought Monitor'):
+        category = 'None' if value.startswith('No drought') else value[:2]
+        return category in rng.replace(' or ', ' ').split()
+    v = number_in(value)
+    words = rng.split()
+    if rng.startswith('Above'):
+        return v > float(words[1])
+    if rng.startswith('Below'):
+        return v < float(words[1])
+    if rng.endswith('or lower'):
+        return v <= float(words[0])
+    low, high = sorted([float(words[0]), float(words[2])])
+    return low <= v <= high
+
+
+def current_view(page):
+    return js(page, 'return new URLSearchParams(location.hash.slice(1)).get("view");')
+
+
+def open_explain(page):
+    page.get_by_role('button', name='How does this work?').click()
+    smoke.wait_until(page, 'const d = document.querySelector(".plan-explain"); return Boolean(d && d.open);', 10,
+                     'the How does this work window')
+
+
+def close_explain(page):
+    page.keyboard.press('Escape')
+    smoke.wait_until(page, 'return !document.querySelector(".plan-explain").open;', 5, 'the window to close')
+
+
+def check_explain_open(c, page, size, plan, out):
+    """Statewide: the button, the window's name and focus, the three steps with Howell's numbers, the wording."""
+    open_fresh(page, PLAN)
+    how = page.get_by_role('button', name='How does this work?')
+    c.check(f'{size}: "How does this work?" is shown on Plan indices', how.count() == 1 and how.is_visible())
+    where = js(page, '''const b = document.querySelector(".plan-how");
+      return b.closest("#story-actions") ? "story-actions" : b.closest(".plan-how-wrap") ? "fallback" : "elsewhere";''')
+    c.check(f'{size}: the button is in #story-actions (or the stand-in corner while the page has no slot)',
+            where in ('story-actions', 'fallback'), where)
+    open_explain(page)
+    title = js(page, '''const d = document.querySelector(".plan-explain");
+      const t = document.getElementById(d.getAttribute("aria-labelledby")); return t ? t.textContent : null;''')
+    c.check(f'{size}: the window is named by its heading (aria-labelledby)',
+            title == "How the map picks a county's color", title)
+    c.check(f'{size}: focus moves into the window', js(page, FOCUS_INSIDE))
+    text = text_of(page, '.plan-explain')
+    steps = [line for line in text.split('\n') if line[:3] in ('1. ', '2. ', '3. ')]
+    c.check(f'{size}: three steps', len(steps) == 3, steps)
+    c.check(f'{size}: statewide, the window shows Howell County as the example',
+            js(page, 'return document.getElementById("plan-explain-county").value;') == HOWELL
+            and 'Howell County is shown as an example' in text)
+    howell = js(page, 'return document.querySelector(".plan-explain .answer").innerText;')
+    c.check(f'{size}: Howell lines up its phases and points to its map phase, Phase {plan["fips"][HOWELL]}',
+            'Middle of ' in howell and f'Points to Phase {plan["fips"][HOWELL]}' in howell, howell)
+    for words in ('Table E1', "this dashboard's choice", 'any single index', 'State officials declare drought phases',
+                  'An index with no value is skipped'):
+        c.check(f'{size}: the window says "{words}"', words in text)
+    c.check(f'{size}: the window never says a county "is in Phase"', 'is in Phase' not in text)
+    shot(page, f'{out}/plan-{size}-explain-howell.png')
+    page.locator('.plan-explain summary').click()
+    more = text_of(page, '.plan-explain details')
+    c.check(f'{size}: the plan\'s rules and the dashboard\'s choices are listed apart',
+            'From the 2023 state drought plan' in more and 'Chosen for this dashboard' in more
+            and 'The middle phase' in more and 'is skipped' in more and 'not counted' in more, more[:200])
+    bad = js(page, EXPLAIN_BAD_TEXT)
+    c.check(f'{size}: no NaN, null or undefined in the window ("None" only as a trigger)', not bad, bad)
+
+
+def check_explain_all(c, page, size, plan):
+    """With the window open: every county's phase in the window is its color on the map, and every outlined range
+    holds the value next to it."""
+    every = js(page, EXPLAIN_ALL)
+    expected = {f: '' if p is None else str(p) for f, p in plan['fips'].items()}
+    wrong = [(f, every.get(f, {}).get('phase'), expected[f]) for f in expected
+             if every.get(f, {}).get('phase') != expected[f]]
+    c.check(f'{size}: for all {len(expected)} counties the window\'s phase is the phase on the map',
+            len(expected) == 115 and len(every) == 115 and not wrong, wrong[:5])
+    off = [(f, r) for f, v in every.items() for r in v['rows'] if r[2] is not None and not range_holds(*r)]
+    c.check(f'{size}: every outlined trigger range holds the county\'s value', not off, off[:5])
+
+
+def check_explain_keys(c, page, size):
+    """Tab stays in the window; Esc closes it, gives focus back to the button and keeps the page as it was."""
+    page.locator('.plan-explain select').focus()
+    inside = True
+    for _ in range(12):
+        page.keyboard.press('Tab')
+        inside = inside and js(page, FOCUS_INSIDE)
+    page.locator('.plan-explain select').focus()
+    page.keyboard.press('Shift+Tab')
+    inside = inside and js(page, FOCUS_INSIDE)
+    c.check(f'{size}: Tab and Shift+Tab stay in the window', inside)
+    if size == 'phone':
+        fit = js(page, '''const r = document.querySelector(".plan-explain").getBoundingClientRect();
+          return [r.left, r.right, innerWidth, document.documentElement.scrollWidth];''')
+        c.check(f'{size}: the window fits the screen width', fit[0] >= 0 and fit[1] <= fit[2] and fit[3] <= fit[2], fit)
+    close_explain(page)
+    c.check(f'{size}: Esc closes the window and focus returns to the button',
+            js(page, 'return document.activeElement === document.querySelector(".plan-how");'))
+    c.check(f'{size}: Esc in the window leaves the page statewide on Plan indices',
+            selected_fips(page) == '29000' and current_view(page) == 'plan', (selected_fips(page), current_view(page)))
+
+
+def check_explain_county(c, page, size, plan, out):
+    """A picked county: the window opens on it, Esc keeps it picked; another view hides the button."""
+    open_fresh(page, f'{PLAN}&county={BOONE}')
+    open_explain(page)
+    boone = js(page, 'return [document.getElementById("plan-explain-county").value, '
+                     'document.querySelector(".plan-explain .answer").dataset.phase, '
+                     'Boolean(document.querySelector(".plan-explain .example"))];')
+    phase = '' if plan['fips'][BOONE] is None else str(plan['fips'][BOONE])
+    c.check(f'{size}: with Boone County picked, the window opens on Boone with its map phase',
+            boone == [BOONE, phase, False], boone)
+    shot(page, f'{out}/plan-{size}-explain-boone.png')
+    close_explain(page)
+    c.check(f'{size}: Esc closes the window and Boone County stays picked', selected_fips(page) == BOONE)
+    page.get_by_role('radio', name='Drought Monitor').click()
+    smoke.wait_map_idle(page, 90)
+    c.check(f'{size}: the button is hidden on other views', not page.locator('.plan-how').is_visible())
+
+
+def check_explain(c, page, size, plan, out):
+    check_explain_open(c, page, size, plan, out)
+    check_explain_all(c, page, size, plan)
+    check_explain_keys(c, page, size)
+    check_explain_county(c, page, size, plan, out)
 
 
 smoke_base = ''
@@ -244,6 +467,7 @@ def main():
                 lambda: check_county_click(c, page, size, args.out),
                 lambda: check_keyboard(c, page, size),
                 lambda: check_deep_link(c, page, size, args.out),
+                lambda: check_explain(c, page, size, plan_file(page), args.out),
             ]
             if size != 'phone':
                 steps.append(lambda: check_hover(c, page, size, plan_file(page)))

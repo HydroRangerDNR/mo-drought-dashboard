@@ -75,6 +75,9 @@ def new_page(browser, viewport, errors, **context_options):
     context = browser.new_context(ignore_https_errors=True, viewport=viewport, accept_downloads=True,
                                   **context_options)
     page = context.new_page()
+    # A busy test machine can need longer than Playwright's 30 s for a screenshot; UI_TIMEOUT_MS raises the limit.
+    if os.environ.get('UI_TIMEOUT_MS'):
+        page.set_default_timeout(int(os.environ['UI_TIMEOUT_MS']))
     page.on('console', lambda m: errors.append(f'console {m.type}: {m.text}') if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append(f'page error: {e}'))
     # The browser's own "Failed to load resource" line has no address, so keep the address of every failed answer
@@ -90,7 +93,8 @@ def js(page, body):
 
 
 def wait_until(page, body, timeout=30, what='condition'):
-    end = time.time() + timeout
+    # UI_SLOW (a factor, default 1) stretches every wait on a busy test machine.
+    end = time.time() + timeout * float(os.environ.get('UI_SLOW', '1'))
     while time.time() < end:
         if js(page, body):
             return True
@@ -269,13 +273,39 @@ def test_every_view(c, page, out, meta):
 def test_county_click(c, page, base, out):
     """County click, a second click and a click outside Missouri select and clear, and never move the map."""
     open_site(page, base, '#topic=Drought&view=dm')
+    # Critic review of Dec 30: the Drought Monitor's shapes are cut at the state line (a cover in the base map's gray
+    # outside Missouri, under the rivers, roads and labels), and only on the views whose shapes run past it.
+    cover = 'return window.droughtMap.getLayoutProperty("outside-missouri", "visibility");'
+    order = js(page, 'return window.droughtMap.getStyle().layers.map((l) => l.id);')
+    c.check('Drought Monitor view: the cover outside Missouri is on, over the shapes and under the overlays',
+            js(page, cover) == 'visible' and order.index('view-dm') < order.index('outside-missouri')
+            < order.index('rivers') < order.index('counties-line'), order)
+    c.check('Drought Monitor view: only its own shapes are drawn (the county playback layer is off)',
+            js(page, 'return window.droughtMap.getLayoutProperty("playback", "visibility");') == 'none')
+    page.click('#view-pills .pill[data-key="soil"]')
+    wait_until(page, 'return window.droughtMap.getLayoutProperty("outside-missouri", "visibility") === "none";', 5,
+               'the cover to go off')
+    c.check('another view: the cover outside Missouri is off', js(page, cover) == 'none')
+    open_site(page, base, '#topic=Drought&view=dm')
     start = camera(page)
     click_lng_lat(page, county_center(page, BOONE))
     wait_map_idle(page)
     c.check('county click selects the county', selected_fips(page) == BOONE)
-    c.check('county pop-up shows its name', text_of(page, '.popup-title') == 'Boone County')
-    c.check('county pop-up shows the Drought Monitor date', 'U.S. Drought Monitor' in text_of(page, '.popup-body'))
-    c.check('rail switches to the county', 'Boone County' in text_of(page, '#hero'))
+    # Critic review of Dec 30: no county pop-up (it covered the story card and repeated the cards); the cards switch.
+    c.check('a county click opens no pop-up', popup_closed(page))
+    c.check('story card switches to the county, with the Drought Monitor date',
+            'Boone County' in text_of(page, '#hero') and 'U.S. Drought Monitor' in text_of(page, '#hero'))
+    c.check('data card switches to the county', 'Boone County' in text_of(page, '#nums'))
+    c.check('"All of Missouri" link shows at the top of the story card',
+            page.locator('#story-card > .back-link').is_visible()
+            and js(page, 'return document.getElementById("story-card").firstElementChild.classList.contains("back-link");'))
+    c.check('the selected county keeps its colors: no selection fill, a 3 px navy outline over a white halo',
+            js(page, '''const m = window.droughtMap;
+              return m.getLayer("selection-fill").type === "line"
+                && m.getPaintProperty("selection-fill", "line-color") === "#FFFFFF"
+                && m.getPaintProperty("selection-line", "line-color") === "#1E3A62"
+                && m.getPaintProperty("selection-line", "line-width") === 3
+                && m.getFilter("selection-line")[2] === "29019";'''))
     bad = bad_text(page)
     c.check('county panels: no NaN, null, undefined or None on screen', not bad, bad)
     c.check('Clear selection button shows', page.locator('.sel-tools').is_visible())
@@ -293,6 +323,13 @@ def test_county_click(c, page, base, out):
     page.click('.sel-tools [aria-label="Clear selection"]')
     wait_map_idle(page)
     c.check('Clear selection returns to statewide', selected_fips(page) == '29000')
+    click_lng_lat(page, county_center(page, BOONE))
+    wait_map_idle(page)
+    page.click('#story-card > .back-link')
+    wait_map_idle(page)
+    c.check('"All of Missouri" returns to statewide and hides itself',
+            selected_fips(page) == '29000' and not page.locator('#story-card > .back-link').is_visible())
+    c.check('"All of Missouri" leaves the map where it was', camera(page) == start)
     click_lng_lat(page, county_center(page, BOONE))
     wait_map_idle(page)
     spot = outside_point(page)
@@ -357,8 +394,8 @@ def test_search(c, page):
     c.check('search matches the start of a word in the name', 'Boone County' in text_of(page, '.search-list'))
     page.keyboard.press('Enter')
     wait_map_idle(page)
-    c.check('Enter selects the county and shows its pop-up', selected_fips(page) == BOONE
-            and text_of(page, '.popup-title') == 'Boone County')
+    c.check('Enter selects the county and the story card shows it (no county pop-up)', selected_fips(page) == BOONE
+            and 'Boone County' in text_of(page, '#hero') and popup_closed(page))
     page.click('.search [aria-label="Search"]')
     page.keyboard.type('jack')
     page.click('.search-list li:has-text("Jackson County")')
@@ -423,7 +460,7 @@ def test_playback(c, page, base, out):
     page.screenshot(path=f'{out}/06-playback.png')
     page.locator('.playback-range').fill('10')
     c.check('dragging the slider shows that week', js(page, 'return document.querySelector(".playback-range").value === "10";'))
-    page.click('.playback [aria-label="Stop and show the current map"]')
+    page.click('.playback .playback-stop:has-text("Back to current")')
     time.sleep(0.6)
     c.check('stopping returns to the current map', js(page, '''
       const m = window.droughtMap;
@@ -431,6 +468,55 @@ def test_playback(c, page, base, out):
         && m.getPaintProperty("view-dm", "fill-opacity") > 0;'''))
     page.click('#view-pills .pill[data-key="soil"]')
     c.check('play control hidden in other views', not page.locator('.playback').is_visible())
+
+
+DOCK_CHART = '''const c = window.Chart.getChart(document.getElementById("chart"));
+  const t = document.querySelector("#chart-title > div");
+  if (!c) { return null; }
+  return { stack: c.data.datasets.map((d) => d.label), y: c.scales.y.ticks.map((k) => k.label),
+           yMin: c.scales.y.min, yMax: c.scales.y.max, x: c.scales.x.ticks.map((k) => k.label),
+           title: t ? t.textContent : "", cut: t ? t.scrollWidth > t.clientWidth + 1 : true,
+           drawn: !document.getElementById("chart").hidden };'''
+
+
+def test_dock_chart(c, page, base, out):
+    """Round 3 critic items a to d on the dock chart (presentation only; chart.json's rows and sums are unchanged):
+    the Drought Monitor categories stack D4 at the bottom up to D0, on a fixed 0% to 100% axis with 0%, 50% and 100%
+    labels; the date axis labels every month ("Jan 2026", "Feb", ...); the chart's title is the pipeline's own
+    (chart_title_html, as in mock-up v4), wraps instead of being cut off and is whole in its tooltip. Then every chart mode still draws."""
+    open_site(page, base, '#topic=Drought&view=dm')
+    d = js(page, DOCK_CHART)
+    c.check('dock chart: Drought Monitor stack from D4 at the bottom up to D0',
+            d and [s[:2] for s in d['stack']] == ['D4', 'D3', 'D2', 'D1', 'D0'], d and d['stack'])
+    c.check('dock chart: share axis 0 to 100 labeled 0%, 50%, 100%',
+            d and d['yMin'] == 0 and d['yMax'] == 100 and d['y'] == ['0%', '50%', '100%'], d and d['y'])
+    months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    names = [str(x).split(' ')[0] for x in (d['x'] if d else [])]
+    c.check('dock chart: a label for every month, the first with its year',
+            d and len(d['x']) >= 11 and all(n in months for n in names)
+            and all(months.index(b) == (months.index(a) + 1) % 12 for a, b in zip(names, names[1:]))
+            and re.fullmatch(r'[A-Z][a-z]{2} \d{4}', str(d['x'][0])), d and d['x'])
+    c.check('dock chart: the pipeline\'s title "Share of Missouri in each Drought Monitor category, weekly, last 12 months", '
+            'not cut off', d and d['title'] == 'Share of Missouri in each Drought Monitor category, weekly, last 12 months'
+            and not d['cut'], d and [d['title'], d['cut']])
+    page.locator('#dock').screenshot(path=f'{out}/dock-chart-dm.png')
+    open_site(page, base, '#topic=Drought&view=dm&county=29091')
+    d = js(page, DOCK_CHART)
+    c.check('dock chart: a county\'s title names it ("Share of Howell County in each ...")',
+            d and d['title'].startswith('Share of Howell County in each Drought Monitor category') and not d['cut'],
+            d and d['title'])
+    for hash_, label in (('#topic=Rain&view=p30', 'rain'), ('#topic=Streams&view=flow', 'streams'),
+                         ('#topic=Groundwater&view=wlvl', 'wells'), ('#topic=Drought&view=rare', 'Palmer'),
+                         ('#topic=Streams&view=dcast', 'forecast'), ('#topic=Outlook&view=c610p', 'outlook')):
+        open_site(page, base, hash_)
+        d = js(page, DOCK_CHART)
+        # The Outlook topic charts the Drought Monitor shares, so it has the share axis; the others keep their own.
+        axis_ok = d and (d['y'] == ['0%', '50%', '100%'] if label == 'outlook' else '%' not in ''.join(d['y']))
+        ok = bool(d and d['drawn'] and len(d['x']) >= 2 and len(d['y']) >= 2 and axis_ok)
+        c.check(f'dock chart: the {label} chart still draws (with its own axis)', ok, d and [d['y'], d['x'][:4]])
+        if label == 'forecast':
+            c.check('dock chart: the forecast stacks Extreme at the bottom up to Moderate',
+                    d and d['stack'] == ['Extreme', 'Severe', 'Moderate'], d and d['stack'])
 
 
 def test_sources_and_csv(c, page, base, out):
@@ -522,6 +608,19 @@ def test_phone(c, browser, base, out, errors):
     c.check('phone: map is tall enough to use', js(page, 'return document.getElementById("map").clientHeight >= 300;'))
     page.screenshot(path=f'{out}/08-phone-top.png')
     page.screenshot(path=f'{out}/09-phone-full.png', full_page=True)
+    # Audit of Dec 31: Zoom in and Zoom out stay on a phone, the one-finger way to zoom besides pinching (WCAG 2.5.1).
+    c.check('phone: Zoom in and Zoom out buttons are shown', all(page.locator(f'.map-card [aria-label="{name}"]').is_visible()
+                                                               for name in ('Zoom in', 'Zoom out')))
+    c.check('phone: the legend shows its pipeline note', js(page, '''
+      const note = document.querySelector("#legend > div:first-child > span + span");
+      return !note || (note.getClientRects().length > 0 && note.innerText.trim() === note.textContent.trim());'''))
+    labels = js(page, '''return [...document.querySelectorAll("#legend .legend-label")]
+                           .map((l) => [l.textContent, l.title]);''')
+    c.check('phone: each legend label keeps the pipeline\'s whole words (read out, and as its tooltip)',
+            labels and all(text == title for text, title in labels) and any(t.endswith(' drought') for t, _ in labels),
+            labels)
+    test_numbers_dialog(c, page)
+    test_numbers_slider_esc(c, page)
     page.click('#topic-pills .pill[data-key="Outlook"]')
     c.check('phone: picking a topic works', text_of(page, '#topic-current') == 'Outlook')
     bad = bad_text(page)
@@ -529,12 +628,86 @@ def test_phone(c, browser, base, out, errors):
     page.context.close()
 
 
+def test_numbers_dialog(c, page):
+    """Audit of Dec 31: the phone's Numbers sheet is a modal dialog (focus moves in and stays in, the page behind is
+    inert, Esc closes it and the focus goes back to the Numbers button) and shows the story's takeaway. "Behind" is
+    checked outside <main> too (the top bar's topic pills and the skip link), since the sheet now sits inside <main>.
+    (Its name may read "Numbers, scrolls" when its text overflows: rail-scroll.js names the scrolling card so.)"""
+    page.click('#numbers-btn')
+    sheet = js(page, '''const card = document.getElementById("data-card");
+      return { role: card.getAttribute("role"), modal: card.getAttribute("aria-modal"),
+               name: card.getAttribute("aria-label") || "", focus: card.contains(document.activeElement),
+               behind: document.getElementById("dock").inert && document.getElementById("topic-pills").closest("[inert]") !== null
+                       && document.getElementById("skip-link").closest("[inert]") !== null };''')
+    c.check('phone: the Numbers sheet is a labeled modal dialog that takes the focus and makes the page behind inert',
+            sheet['role'] == 'dialog' and sheet['modal'] == 'true' and sheet['name'] and sheet['focus'] and sheet['behind'],
+            sheet)
+    c.check('phone: the Numbers sheet shows the takeaway, with the pipeline text', js(page, '''
+      const take = document.querySelector("#data-card #take");
+      return !!take && take.getClientRects().length > 0 && take.innerText.trim().length > 20;'''))
+    for _ in range(30):
+        page.keyboard.press('Tab')
+    c.check('phone: Tab stays inside the Numbers sheet', js(page, 'return document.getElementById("data-card").contains(document.activeElement);'))
+    page.keyboard.press('Escape')
+    closed = js(page, '''return [document.getElementById("data-card").classList.contains("is-open"), document.activeElement.id,
+                                 document.getElementById("dock").inert];''')
+    c.check('phone: Esc closes the Numbers sheet and gives the focus back to the Numbers button',
+            closed == [False, 'numbers-btn', False], closed)
+
+
+def test_numbers_slider_esc(c, page):
+    """Esc on the rare-plot slider inside the Numbers sheet first only drops the picked year (rare.js); the sheet stays
+    open. A second Esc, with no year picked, closes the sheet."""
+    js(page, 'location.hash = "#topic=Drought&view=rare";')
+    wait_until(page, 'return !!document.querySelector("#data-card .rare-plot");', 20, 'the rare plot')
+    page.click('#numbers-btn')
+    page.locator('#data-card .rare-plot').focus()
+    page.keyboard.press('ArrowLeft')
+    page.keyboard.press('Escape')
+    state = '''return [document.getElementById("data-card").classList.contains("is-open"),
+                       document.activeElement.classList.contains("rare-plot") ? "rare-plot" : document.activeElement.id];'''
+    first = js(page, state)
+    c.check('phone: Esc on the picked year of the rare plot keeps the Numbers sheet open', first == [True, 'rare-plot'], first)
+    page.keyboard.press('Escape')
+    second = js(page, state)
+    c.check('phone: a second Esc on the rare plot closes the Numbers sheet and gives the focus back to the Numbers button',
+            second == [False, 'numbers-btn'], second)
+
+
+# Phone held sideways, a desktop window zoomed to 200% and the WCAG reflow size (1280 wide at 400%).
+SHORT_SCREENS = [{'width': 844, 'height': 390}, {'width': 320, 'height': 256}]
+
+
+def test_phone_short(c, browser, base, out, errors):
+    """Audit of Dec 31 (WCAG 1.4.10 Reflow): on a short screen the page scrolls, so the map keeps a usable height and
+    the map view buttons and topic tabs below it can be reached."""
+    for size in SHORT_SCREENS:
+        page = new_page(browser, size, errors, has_touch=True, is_mobile=True)
+        open_site(page, base)
+        name = f'{size["width"]}x{size["height"]}'
+        c.check(f'phone {name}: the map keeps a usable height', js(page, 'return document.getElementById("map-open").clientHeight >= 200;'))
+        js(page, 'document.getElementById("topic-pills").scrollIntoView({ block: "end" });')
+        seen = js(page, '''const r = document.getElementById("topic-pills").getBoundingClientRect();
+                           return r.top >= 0 && r.bottom <= innerHeight + 1;''')
+        c.check(f'phone {name}: scrolling reaches the topic tabs', seen)
+        page.screenshot(path=f'{out}/09b-phone-{name}-bottom.png')
+        page.click('#topic-pills .pill[data-key="Outlook"]')
+        c.check(f'phone {name}: a topic tab can be picked', text_of(page, '#topic-current') == 'Outlook')
+        page.click('#numbers-btn')
+        fits = js(page, '''const r = document.getElementById("data-card").getBoundingClientRect();
+                           return r.top >= 0 && r.bottom <= innerHeight + 1;''')
+        c.check(f'phone {name}: the Numbers sheet fits in the window', fits)
+        page.context.close()
+
+
 # ---------------------------------------------------------------------------------------------- regression checks
 # One check (or a few) per finding of the independent checker's review of Dec 22, so each fix stays fixed.
 
 # County labels the Esri dashboard leaves out at the opening extent (Dec 9 screenshots): every other label must show.
+# Layout 1A (Dec 30) fits Missouri into the open area between the cards, a little smaller than the Esri map, where the
+# Warren label also gives way to its neighbors.
 ESRI_HIDDEN_LABELS = {'Cape Girardeau', 'Clinton', 'DeKalb', 'Gasconade', 'Montgomery', 'Pemiscot', 'Randolph',
-                      'Scotland', 'St. Louis', 'Ste. Genevieve', 'Washington'}
+                      'Scotland', 'St. Louis', 'Ste. Genevieve', 'Washington', 'Warren'}
 BROWSER_404 = 'Failed to load resource'  # the browser's own console line for a missing file; the page cannot stop it
 
 PLACED_LABELS = '''return window.droughtMap.queryRenderedFeatures({ layers: ["county-labels"] })
@@ -565,17 +738,21 @@ def test_labels(c, page, base):
             all(abs(a - b) <= 12 for a, b in zip(darkest, (60, 70, 85))), darkest)
 
 
-HERO_WIDTH = '''const d = document.querySelector("#hero .hero-box > div > div:nth-child(2)");
-                const r = document.createRange(); r.selectNodeContents(d); return r.getBoundingClientRect().width;'''
+HERO_TYPE = '''const d = document.querySelector("#hero .hero-box > div > div:nth-child(2)");
+                const s = getComputedStyle(d); return [parseFloat(s.fontSize), parseInt(s.fontWeight, 10), s.fontFamily];'''
+LEGEND_LINES = '''const cells = [...document.querySelectorAll("#legend td")];
+  return [cells.length, new Set(cells.map((e) => Math.round(e.getBoundingClientRect().top))).size];'''
 ROWS_OF = 'return new Set([...document.querySelectorAll("{}")].map((e) => Math.round(e.getBoundingClientRect().top))).size;'
 
 
 def test_type_widths(c, page, base):
     """Fixes 4, 5 and 16: real font weights; widths as measured on the Dec 9 screenshots."""
     open_site(page, base, '#topic=Drought&view=dm')
-    hero = js(page, HERO_WIDTH)
-    c.check('fix 4: headline width close to the reference (242 px for "55% of Missouri in drought")',
-            hero is not None and 225 <= hero <= 250, hero)
+    # Layout 1A (Dec 30): the mockup's big headline (28 px, extra bold, Figtree at this window size) replaces the
+    # Dashboards headline whose width the Dec 9 screenshots set.
+    hero = js(page, HERO_TYPE)
+    c.check('fix 4: the headline has the mockup\'s size and weight (28 px, 750 or bolder, Figtree)',
+            hero[0] == 28 and hero[1] >= 750 and hero[2].startswith('Figtree'), hero)
     with open(os.path.join(SITE, 'css', 'fonts.css'), encoding='utf-8') as f:
         css = f.read()
     # 400 and 500 use their own files; 600 (Avenir's Demi Bold) and 700 both use Nunito's bold file at 96% width.
@@ -587,29 +764,48 @@ def test_type_widths(c, page, base):
         open_site(page, base, f'#topic=Groundwater&view={view}')
         rows = js(page, ROWS_OF.format('#view-pills .pill'))
         c.check(f'fix 5: Groundwater map view buttons fit on one row ({view} selected)', rows == 1, rows)
+    # Layout 1A (Dec 30): the legend is a list in the story card, one class per line, so no class is ever cut off.
     for view in ('c610p', 'c814p'):
         open_site(page, base, f'#topic=Outlook&view={view}')
-        rows = js(page, ROWS_OF.format('#legend td'))
-        c.check(f'fix 16: {view} legend fits on one row, as in the Outlook screenshot', rows == 1, rows)
+        cells, lines = js(page, LEGEND_LINES)
+        c.check(f'fix 16: {view} legend lists one class per line in the story card', cells > 1 and lines == cells,
+                [cells, lines])
 
 
-EDGES = '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
-           const y = (lng, lat) => m.project([lng, lat]).y + r.top;
-           const west = m.unproject([487.5 - r.left, 560 - r.top]);
-           return { north: y(-93.115, 40.584), south: y(-93.115, 36.499), westLng: west.lng };'''
+# Missouri's outline box (west, south, east, north) on screen, and the open area the cards leave (#map-open).
+MISSOURI_BOX = [-95.774, 35.995, -89.099, 40.613]
+OPEN_FIT = '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
+  const nw = m.project([%f, %f]); const se = m.project([%f, %f]);
+  const o = document.getElementById("map-open").getBoundingClientRect();
+  return { mo: [nw.x + r.left, nw.y + r.top, se.x + r.left, se.y + r.top], open: [o.left, o.top, o.right, o.bottom] };''' % (
+    MISSOURI_BOX[0], MISSOURI_BOX[3], MISSOURI_BOX[2], MISSOURI_BOX[1])
+OPENING_SIZES = [{'width': 1400, 'height': 875}, {'width': 1280, 'height': 650}, {'width': 1440, 'height': 900},
+                 {'width': 1920, 'height': 1080}]
 
 
 def test_opening_extent(c, page, base):
-    """Fix 6: the opening map shows Missouri where the Esri dashboard did (1400 x 875, Dec 9 screenshots: along x 620
-    (93.115 W) the outline's north edge at y 196 and south edge at y 657.5, the west edge at x 487.5 on row y 560; scale
-    bar 98 px for 100 km)."""
+    """Fix 6, for layout 1A (Dec 30): the opening map shows all of Missouri in the open area between the story card,
+    the data card, the map view row and the chart dock (so no card covers the state), and fills most of that area; the
+    scale bar reads in kilometers. (The Dashboards layout had Missouri where the Esri dashboard did, Dec 9 screenshots.)"""
+    for size in OPENING_SIZES:
+        page.set_viewport_size(size)
+        open_site(page, base, '#topic=Drought&view=dm')
+        # The same address again only changes the hash; reload so the map opens at this window size.
+        page.reload()
+        wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'reload')
+        wait_map_idle(page)
+        fit = js(page, OPEN_FIT)
+        (w, n, e, s_), (left, top, right, bottom) = fit['mo'], fit['open']
+        inside = w >= left - 1 and n >= top - 1 and e <= right + 1 and s_ <= bottom + 1
+        fills = max((e - w) / (right - left), (s_ - n) / (bottom - top))
+        label = f'{size["width"]}x{size["height"]}'
+        c.check(f'fix 6: {label}: all of Missouri is in the open area between the cards', inside, fit)
+        c.check(f'fix 6: {label}: Missouri fills most of the open area (85% of its width or height)', fills >= 0.85,
+                round(fills, 3))
+    page.set_viewport_size(DESKTOP)
     open_site(page, base, '#topic=Drought&view=dm')
-    edges = js(page, EDGES)
-    c.check('fix 6: Missouri north edge at y 196', abs(edges['north'] - 196) <= 2.5, edges)
-    c.check('fix 6: Missouri south edge (36.5 N) at y 657.5', abs(edges['south'] - 657.5) <= 2.5, edges)
-    c.check('fix 6: Missouri west edge (94.62 W) at x 487.5', abs(edges['westLng'] + 94.618) <= 0.03, edges)
     bar = js(page, 'const b = document.querySelector(".scale-bar"); return [b.textContent, b.getBoundingClientRect().width];')
-    c.check('fix 6: scale bar "100 km", 98 px', bar[0] == '100 km' and abs(bar[1] - 98) <= 2, bar)
+    c.check('fix 6: scale bar in kilometers, 50 to 150 px long', bar[0].endswith(' km') and 50 <= bar[1] <= 150, bar)
 
 
 def test_missing_files(c, browser, base):
@@ -666,6 +862,15 @@ IN_SOURCES = 'return document.getElementById("sources").contains(document.active
 FOCUS_RING = '''const s = getComputedStyle(document.activeElement);
                 return [document.activeElement.id, s.outlineStyle, s.outlineColor, parseFloat(s.outlineOffset)];'''
 
+# WCAG 1.4.11: a focus ring needs 3:1 against what it is drawn on. Returns the ratio of the focused element's outline
+# color to the top bar's background.
+RING_CONTRAST = '''const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => {
+                    v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+                  return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+                const a = lum(getComputedStyle(document.activeElement).outlineColor);
+                const b = lum(getComputedStyle(document.getElementById("topbar")).backgroundColor);
+                return Math.round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) * 100) / 100;'''
+
 
 def test_focus(c, page, base):
     """Fixes 9, 10 and 18: the keyboard focus never drops to the page itself, and its ring shows."""
@@ -675,11 +880,13 @@ def test_focus(c, page, base):
     page.keyboard.type('boone')
     page.keyboard.press('Enter')
     wait_map_idle(page)
-    c.check('fix 9: after a search pick the focus is in the pop-up',
-            js(page, 'return !!document.activeElement.closest(".popup");'))
-    page.keyboard.press('Escape')
-    c.check('fix 9: closing the pop-up gives the focus back to the search button',
-            js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
+    # Critic review of Dec 30: a county has no pop-up, so the focus lands on the story card's "All of Missouri" link.
+    c.check('fix 9: after a search pick the focus is on the story card\'s "All of Missouri" link',
+            js(page, 'return document.activeElement.classList.contains("back-link");'))
+    page.keyboard.press('Enter')
+    wait_map_idle(page)
+    c.check('fix 9: "All of Missouri" from the keyboard returns to statewide; the focus goes to the headline',
+            selected_fips(page) == '29000' and js(page, 'return document.activeElement.id === "hero";'))
     open_sources(page)
     body = page.locator('#sources-body')
     c.check('fix 10: the Sources table can be reached and scrolled with the keyboard',
@@ -694,13 +901,21 @@ def test_focus(c, page, base):
     page.keyboard.press('Escape')
     # the browser hands the focus back to the menu button as the window closes; wait for that before moving it
     page.wait_for_function('() => !document.getElementById("sources").open && document.activeElement.id === "menu-btn"')
+    # The window's "close" event (sources.js gives the focus back to its opener) comes a task after "open" turns false;
+    # on a slow runner it moved the focus after the pill below had it (CI, Dec 31). Let it run, then start from the
+    # picked topic pill and make sure the focus really is there before the keys.
+    js(page, 'return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))));')
     page.focus('#topic-pills .pill[aria-checked=true]')
+    page.wait_for_function('() => document.activeElement.matches("#topic-pills .pill[aria-checked=true]")')
     page.keyboard.press('Shift+Tab')
     page.keyboard.press('Tab')
     page.keyboard.press('Tab')
-    ring = js(page, FOCUS_RING)
-    c.check('fix 18: the menu button focus ring is white and inside the navy button',
-            ring[0] == 'menu-btn' and ring[1] == 'solid' and ring[2] == 'rgb(255, 255, 255)' and ring[3] < 0, ring)
+    ring = js(page, FOCUS_RING) + [js(page, RING_CONTRAST)]
+    # Layout 1A (Dec 30): the top bar is white, so the ring is the blue focus color, drawn inside the button. Round 2
+    # (contrast fixes) holds rings to 3:1 against what they sit on (WCAG 1.4.11), so that is checked, not just "not
+    # white".
+    c.check('fix 18: the menu button focus ring shows on the white top bar (3:1) and is drawn inside the button',
+            ring[0] == 'menu-btn' and ring[1] == 'solid' and ring[4] >= 3 and ring[3] < 0, ring)
 
 
 def test_stale_tooltip(c, page, base):
@@ -727,6 +942,16 @@ def test_phone_popup(c, browser, base, out, errors):
     page.locator('.playback button').first.click()
     time.sleep(1.5)
     c.check('fix 14: phone: the playback week and share are shown in full', js(page, PLAYBACK_FITS))
+    # Critic review of Dec 30: a county tap on a phone updates the cards; no pop-up, and the map stays put.
+    open_site(page, base, '#topic=Drought&view=dm')
+    start = camera(page)
+    p = screen_point(page, county_center(page, BOONE))
+    page.touchscreen.tap(p['x'], p['y'])
+    wait_map_idle(page)
+    c.check('phone: a county tap selects it and the story card follows, with no pop-up',
+            selected_fips(page) == BOONE and 'Boone County' in text_of(page, '#hero') and popup_closed(page))
+    c.check('phone: a county tap leaves the map where it was', camera(page) == start, (start, camera(page)))
+    c.check('phone: "All of Missouri" shows on the story card', page.locator('#story-card > .back-link').is_visible())
     page.context.close()
 
 
@@ -1148,6 +1373,13 @@ def test_popup_docking(c, page, base, out):
     c.check('round 4 item 6: the Hinkson Creek pop-up does not cover the clicked gage', not covered, p)
     ring = js(page, 'return window.droughtMap.querySourceFeatures("site-highlight").length;')
     c.check('round 4 item 6: a ring marks the clicked gage while its pop-up is open', ring > 0, ring)
+    # Critic review of Dec 30: the pop-up lies over the data card (as wide as it) and ends above the chart dock.
+    place = js(page, '''const pop = document.querySelector(".popup").getBoundingClientRect();
+      const card = document.getElementById("data-card").getBoundingClientRect();
+      const dock = document.getElementById("dock").getBoundingClientRect();
+      return { left: Math.abs(pop.left - card.left) < 2, right: Math.abs(pop.right - card.right) < 2,
+               aboveDock: pop.bottom <= dock.top };''')
+    c.check('the site pop-up lies over the data card and ends above the chart dock', all(place.values()), place)
     page.screenshot(path=f'{out}/18-hinkson-popup-docked-away.png')
     page.click('.popup-nav [aria-label="Next feature"]')
     c.check('round 4 item 6: the ring stays on the county page of the pop-up',
@@ -1164,7 +1396,11 @@ def test_popup_docking(c, page, base, out):
     open_site(page, base, '#topic=Streams&view=flow')
     wait_until(page, 'return window.droughtMap.querySourceFeatures("gages").length > 0;', 20, 'streamgages')
     west = js(page, '''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect();
-      const f = m.querySourceFeatures("gages").filter((x) => m.project(x.geometry.coordinates).x < 150)[0];
+      // Layout 1A (Dec 30): the left of the open area between the cards (the map runs on under the story card).
+      const o = document.getElementById("map-open").getBoundingClientRect();
+      const left = o.left - r.left; const top = o.top - r.top; const bottom = o.bottom - r.top;
+      const f = m.querySourceFeatures("gages").filter((x) => { const p = m.project(x.geometry.coordinates);
+        return p.x > left + 10 && p.x < left + 150 && p.y > top + 10 && p.y < bottom - 10; })[0];
       const p = m.project(f.geometry.coordinates); return { x: p.x + r.left, y: p.y + r.top };''')
     page.mouse.click(west['x'], west['y'])
     wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
@@ -1289,11 +1525,13 @@ def main():
             lambda: test_keyboard_and_history(c, page, base),
             lambda: test_deep_link(c, page, base, args.out),
             lambda: test_playback(c, page, base, args.out),
+            lambda: test_dock_chart(c, page, base, args.out),
             lambda: test_sources_and_csv(c, page, base, args.out),
             lambda: test_no_data_chart(c, page, base),
             lambda: test_all_panel_text(c, page),
             lambda: test_locate(c, browser, base, errors),
             lambda: test_phone(c, browser, base, args.out, errors),
+            lambda: test_phone_short(c, browser, base, args.out, errors),
             lambda: test_labels(c, page, base),
             lambda: test_type_widths(c, page, base),
             lambda: test_opening_extent(c, page, base),

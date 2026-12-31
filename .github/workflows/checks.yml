@@ -4,6 +4,8 @@
 # 2. The USGS key never appears in the repository (it belongs only in the USGS_API_KEY secret).
 # 3. Every JavaScript file parses, the offline app's file list (site/sw.js) is current, and the page loads no
 #    script or style from another website.
+# 4. The full pre-push audit (tools/audit.sh), which also catches leftover debugging, keys, conflict markers and
+#    browser test suites missing from refresh.yml.
 
 name: Checks
 
@@ -60,3 +62,8 @@ jobs:
             exit 1
           fi
           echo "No outside scripts or styles."
+
+      - name: The pre-push audit passes
+        env:
+          USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
+        run: bash tools/audit.sh

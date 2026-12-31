@@ -1,5 +1,5 @@
-// The header: title, "Data refreshed" line, the Topic buttons with the current topic under the "Topic" label and the
-// reset icon (shown once the topic is not the first one, as Dashboards does). The menu button is menu.js.
+// The top bar (#topbar): title, "Data refreshed" line and the Topic tabs, with the screen-reader label "Topic" and the
+// current topic. (The reset icon of the Dashboards layout stays in the page but is not shown.) The menu is menu.js.
 import { state, setState, defaultTopic, onStateChange } from './state.js';
 import { setupPills, renderPills } from './pills.js';
 

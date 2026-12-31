@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs tools/audit.sh before every git push and stops the push if it finds a problem.
+# Installed by tools/install-hooks.sh. To push anyway in an emergency: git push --no-verify (the same audit still
+# runs on GitHub in checks.yml).
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+
+# git passes one line per branch being pushed: <local ref> <local sha> <remote ref> <remote sha>.
+# Turn each into the range of commits that are new to the remote, so the audit can scan what they add.
+ranges=()
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue                 # deleting a branch pushes no code
+  if [ "$remote_sha" = "$zero" ]; then
+    # A new branch: its commits that are on no branch the remote already has.
+    if [ -n "$(git rev-list "$local_sha" --not --remotes | head -1)" ]; then
+      ranges+=("$local_sha --not --remotes")
+    fi
+  else
+    ranges+=("$remote_sha..$local_sha")
+  fi
+done
+
+echo "Pre-push audit (tools/audit.sh)..."
+if ! bash "$(git rev-parse --show-toplevel)/tools/audit.sh" "${ranges[@]}"; then
+  echo
+  echo "Push stopped: the audit found the problems listed above."
+  exit 1
+fi

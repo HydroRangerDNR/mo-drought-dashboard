@@ -11,7 +11,7 @@ import { setupPanels } from './panels.js';
 import { setupRailScroll } from './rail-scroll.js';
 import { setupChart } from './chart-panel.js';
 import { setupSources, openSources } from './sources.js';
-import { createMap } from './map-setup.js';
+import { createMap, fitHome, refitHomeIfUnmoved } from './map-setup.js';
 import { setupMapControls } from './map-controls.js';
 import { setupScaleBar } from './scale-bar.js';
 import { setupViews, showView, preloadViews, isSiteView } from './map-views.js';
@@ -29,6 +29,7 @@ import { setupLocate } from './locate.js';
 import { setupPlayback, showPlaybackFor, stopPlayback } from './playback.js';
 import { endTakeover } from './exclusive.js';
 import { setupKeyboard } from './keyboard.js';
+import { setupShell } from './shell.js';
 import { EMPTY } from './geo.js';
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -65,6 +66,8 @@ async function setupMap(data) {
       closePopup();
       setState({ fips: data.meta.statewide_fips });
     },
+    // "Whole state": back to the opening view of Missouri in the open area between the cards.
+    wholeState: () => fitHome(map, data.meta.bbox, reducedMotion ? 0 : 500),
   }, { reducedMotion });
   setupScaleBar(map, wrap);
 
@@ -76,7 +79,8 @@ async function setupMap(data) {
   });
   const sites = Promise.all([loadOptional('gages.geojson'), loadOptional('wells.geojson')])
     .then(([gages, wells]) => ({ gages, wells }));
-  setupSearch(controls.topRight, counties.features, sites, {
+  // Search lives in the top bar (layout 1A), not on the map.
+  setupSearch(document.getElementById('topbar-search'), counties.features, sites, {
     pickCounty: (fips, from) => selectCounty(fips, { returnFocus: from }),
     // A site found by search opens in its own map view (streamflow, or well level unless a well view is showing).
     pickSite: (feature, kind, from) => {
@@ -89,7 +93,7 @@ async function setupMap(data) {
       selectSite(feature, kind, { patch, returnFocus: from });
     },
   });
-  setupLocate(controls.topRight, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
+  setupLocate(controls.card, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
   setupViews(map, data.meta, reducedMotion);
   setupHover(map, controls.tooltip, { reducedMotion });
   setupSelection(map, data.meta, counties, {
@@ -97,13 +101,28 @@ async function setupMap(data) {
     extraCards: { mount: mountFeatureCards, wide: viewHasCards },
   });
   setupHydroWindow();
-  await setupPlayback(map, controls.bottom);
+  // The playback is the first mode button of the chart dock.
+  // The playback buttons make the dock taller on a phone; fit the opening view again to the open area that is left,
+  // unless the reader has already moved the map.
+  let touched = false;
+  const noteTouch = (event) => {
+    if (event.originalEvent) touched = true;
+  };
+  map.on('movestart', noteTouch);
+  await setupPlayback(map, document.getElementById('dock-modes'));
+  map.off('movestart', noteTouch);
+  if (!touched) {
+    fitHome(map, data.meta.bbox);
+  }
 
   const followView = () => {
     showPlaybackFor(state.view);
     showView(state.view);
   };
-  const followPlace = () => controls.showSelectionTools(state.fips !== data.meta.statewide_fips);
+  const followPlace = () => {
+    const place = data.places[state.fips];
+    controls.showSelectionTools(state.fips !== data.meta.statewide_fips, place && place.county_name);
+  };
   followView();
   followPlace();
   // Once the first map is drawn, get the other views ready in idle moments: this topic's views first.
@@ -115,6 +134,7 @@ async function setupMap(data) {
   onStateChange((s, changed) => {
     if (changed.view) {
       followView();
+      refitHomeIfUnmoved(map, data.meta.bbox);
     }
     if (changed.fips) {
       followPlace();
@@ -139,7 +159,10 @@ async function start() {
   setupMenu(openSources, featureMenuItems);
   setupSidebar(data.meta);
   setupPanels(data);
+  // The cards are shown from here on (layout.css), filled with the data.
+  document.documentElement.dataset.panels = 'ready';
   setupRailScroll();
+  setupShell();
   setupSources(data.meta, data.places);
   setupChart(data.meta);
   // The shortcuts work without the map too; the map's own actions do nothing until the map exists.

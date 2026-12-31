@@ -5,7 +5,11 @@ views/rare.json and the legend, the county tooltip line, the rail numbers (no ov
 1895 (its file loads only when the view opens, decade labels, shaded spells at least 2 px wide with labels that do
 not overlap, the tooltip "Nov 1953" / "Palmer index: -6.29", and how fast it draws); also the owner's rules (no map
 movement on a click, hover names, a pop-up never covers the clicked county), no console errors and no NaN, null,
-undefined or None on screen. Screenshots go to --out.
+undefined or None on screen. It also checks the context block (#rare-extra, in the right card's #data-extra or a
+floating card of its own): every number in it against an independent count in Python from the same chart file
+(charts/rare_palmer.json), for Missouri and for counties on the dry, middle and wet side; one bar per year in the map's
+class colors; picking a year; the slot it mounts in; that it fits; and that it leaves with the view.
+Screenshots go to --out.
 
 Usage (from the repository root, with the site served locally):
     python3 -m http.server 8825 --directory site &
@@ -222,10 +226,12 @@ def test_desktop(c, page, base, out, data):
             state['type'])
     years = [int(t['label']) for t in state['ticks'] if re.fullmatch(r'\d{4}', str(t['label']))]
     gaps = [b['px'] - a['px'] for a, b in zip(state['ticks'], state['ticks'][1:])]
-    c.check('desktop: date axis labeled by decades (every 10 or 20 years)',
+    # The wide dock of the floating-card layout has room for a label every 5 years; a narrower chart every 10 or 20.
+    step = years[1] - years[0] if len(years) > 1 else 0
+    c.check('desktop: date axis labeled every 5, 10 or 20 years, on round years',
             len(years) >= 4 and len(years) == len(state['ticks'])
-            and len({b - a for a, b in zip(years, years[1:])}) == 1 and (years[1] - years[0]) in (10, 20)
-            and all(y % 10 == 0 for y in years), [t['label'] for t in state['ticks']])
+            and len({b - a for a, b in zip(years, years[1:])}) == 1 and step in (5, 10, 20)
+            and all(y % step == 0 for y in years), [t['label'] for t in state['ticks']])
     c.check('desktop: axis labels at least 40 px apart', gaps and min(gaps) >= 40, gaps)
 
     # Shaded spells and their labels, as drawn.
@@ -382,6 +388,289 @@ def test_rail_fit(c, browser, base, out, errors, name, viewport, data):
         page.screenshot(path=f'{out}/rare-{name}-{fips}.png', full_page=phone)
     page.context.close()
 
+# ---------------------------------------------------------------------------------------------- the context block
+# An independent count, in Python, of what the block in the right card says (site/js/features/rare.js), from the
+# same chart file. Ranks: 1 + the years strictly drier (or wetter); the map class from the rank from the driest in
+# percent of the years (pipeline/features/f_rare.py rare_class).
+MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+               'November', 'December']
+CLASS_TOPS = [5, 10, 20, 30, 70]
+STEP_WORDS = ['Extremely dry', 'Very dry', 'Dry', 'Slightly dry', 'Near normal', 'Slightly wet', 'Wet']
+
+
+def ordinal(n):
+    suffix = 'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')
+    return f'{n}{suffix}'
+
+
+def signed(v):
+    return ('+' if v >= 0 else '-') + f'{abs(v):.2f}'
+
+
+def step_of(v):
+    for n, limit in enumerate((-4, -3, -2, -1)):
+        if v <= limit:
+            return n
+    return 4 if v < 1 else 5 if v < 2 else 6
+
+
+def same_month(chart, fips):
+    """(month, [(year, value)]) for the latest month with a value, every year, oldest first."""
+    series = chart['places'][fips]['Palmer index']
+    last = max(i for i, v in enumerate(series) if v is not None)
+    month = chart['weeks'][last][5:7]
+    years = [(int(chart['weeks'][i][:4]), v) for i, v in enumerate(series)
+             if v is not None and chart['weeks'][i][5:7] == month]
+    return int(month), years
+
+
+def expected_block(chart, fips):
+    """What the block should say for a place, counted here."""
+    month, years = same_month(chart, fips)
+    values = [v for _, v in years]
+    n = len(years)
+
+    def rank(v):
+        return 1 + sum(1 for x in values if x < v), 1 + sum(1 for x in values if x > v)
+
+    def rank_text(v):
+        dry, wet = rank(v)
+        k, word = (dry, 'driest') if dry <= wet else (wet, 'wettest')
+        return word if k == 1 else f'{ordinal(k)} {word}'
+
+    def class_of(v):
+        share = 100 * rank(v)[0] / n
+        return next((i for i, top in enumerate(CLASS_TOPS) if share <= top), len(CLASS_TOPS))
+
+    full, short = MONTH_NAMES[month - 1], MONTH_NAMES[month - 1][:3]
+    now_year, now = years[-1]
+    dry, wet = rank(now)
+    share = 100 * dry / n
+    first = years[0][0]
+    alike, last_before = None, None
+    if 30 < share <= 70:
+        same = n - (dry - 1) - (wet - 1) - 1
+        context = (f'Near the middle of the {n} {full}s since {first}: {dry - 1} were drier'
+                   f'{f", {same} the same" if same else ""} and {wet - 1} wetter.')
+    else:
+        dry_side = dry <= wet
+        alike = [y for y, v in years if (v <= now if dry_side else v >= now)]
+        last_before = alike[-2] if len(alike) > 1 else None
+        if last_before is None:
+            context = f'No other {full} since {first} was this {"dry" if dry_side else "wet"}.'
+        else:
+            context = (f'Counting this one, {len(alike)} of {n} {full}s were this '
+                       f'{"dry or drier" if dry_side else "wet or wetter"}: about 1 in {round(n / len(alike))}. '
+                       f'The last before this was {last_before}.')
+    steps = [sum(1 for v in values if step_of(v) == k) for k in range(7)]
+    # Past droughts: labeled marks from 1950 on (with the unlabeled spells after them), worst first, the place's
+    # driest year of this month inside each, at most 4, then by year.
+    droughts, mm = [], f'{month:02d}'
+    for m in chart['marks']:
+        if m['label']:
+            droughts.append({'priority': m['priority'], 'spells': [m]})
+        elif droughts:
+            droughts[-1]['spells'].append(m)
+    found = []
+    for d in sorted((d for d in droughts if int(d['spells'][0]['from'][:4]) >= 1950), key=lambda d: d['priority']):
+        inside = [(v, y) for y, v in years[:-1] if any(s['from'] <= f'{y}-{mm}' <= s['to'] for s in d['spells'])]
+        if inside:
+            v, y = min(inside)
+            found.append((y, v))
+    past = [f'{short} {y}{signed(v)}, {rank_text(v)}' for y, v in sorted(found[:4])]
+    word = STEP_WORDS[step_of(now)].lower()
+    return {
+        'full': full, 'short': short, 'total': n, 'now_year': now_year, 'now': now, 'first': first,
+        'title': f'Every {full} since {first}',
+        'context': context, 'alike': alike, 'last_before': last_before,
+        'read': f'{short} {now_year}: Palmer index {signed(now)}, {word}, {rank_text(now)} of {n}',
+        'steps': steps, 'past': past, 'bar_classes': [class_of(v) for v in values], 'now_class': class_of(now),
+        'rank_text': rank_text, 'years': years,
+    }
+
+
+BLOCK_STATE = '''
+  const b = document.getElementById("rare-extra");
+  if (!b) return null;
+  const box = b.getBoundingClientRect();
+  const picked = b.querySelector(".rare-col.picked");
+  return {
+    fips: b.dataset.fips,
+    parent: b.parentElement.id,
+    title: b.querySelector("h3").textContent.trim(),
+    headings: [...document.querySelectorAll("#data-card h3, #data-card h4, #data-card #nums > div > div:first-child")]
+      .map((e) => e.textContent.trim()),
+    context: b.querySelector(".rare-context").textContent.trim(),
+    read: b.querySelector(".rare-read").textContent.trim(),
+    bars: [...b.querySelectorAll(".rare-bar")].map((r) => ({ year: Number(r.dataset.year), fill: r.getAttribute("fill"),
+                                                            now: r.classList.contains("now") })),
+    steps: [...b.querySelectorAll(".rare-step .rare-count")].map((e) => Number(e.textContent)),
+    stepOn: [...b.querySelectorAll(".rare-step")].findIndex((e) => e.classList.contains("on")),
+    past: [...b.querySelectorAll(".rare-past")].map((e) => e.textContent.trim()),
+    small: [...b.querySelectorAll(".rare-small")].map((e) => e.textContent.trim()),
+    about: (b.querySelector(".rare-about") || {}).textContent || "",
+    picked: picked && !picked.hidden ? picked.style.left : null,
+    overflow: [...b.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > box.right + 1).length,
+    wide: b.scrollWidth - b.clientWidth,
+    inView: box.width > 0 && box.height > 0,
+  };'''
+
+# The tops of the right card's parts, in page pixels (null when absent): the order the reader sees them in.
+ORDER = '''
+  const top = (sel) => { const e = document.querySelector(sel); return e && e.offsetHeight ? e.getBoundingClientRect().top : null; };
+  return { nums: top("#nums"), rare: top("#rare-extra"), glance: top("#county-glance") };'''
+
+# The right card's slot as the shell will make it, there before the page starts, to check the block mounts in it.
+SLOT_SCRIPT = '''
+  document.addEventListener("DOMContentLoaded", () => {
+    const card = document.createElement("aside"); card.id = "data-card";
+    card.style.cssText = "position:fixed;right:16px;top:120px;width:348px;max-height:70vh;overflow:auto;"
+      + "background:#fff;padding:16px 18px;z-index:6;box-sizing:border-box";
+    const extra = document.createElement("div"); extra.id = "data-extra"; card.append(extra);
+    document.body.append(card);
+  });'''
+
+
+def wait_block(page, fips, timeout=60):
+    end = time.time() + timeout
+    while time.time() < end:
+        state = js(page, BLOCK_STATE)
+        if state and state['fips'] == fips:
+            return state
+        time.sleep(0.1)
+    return js(page, BLOCK_STATE)
+
+
+def check_block(c, name, state, exp, classes, chart):
+    """The block's words and numbers against the Python count."""
+    fips = state['fips']
+    c.check(f'{name}: titled "{exp["title"]}" ({fips})', state['title'] == exp['title'], (state['title'], exp['title']))
+    c.check(f'{name}: no heading in the right card is repeated ({fips})',
+            len(state['headings']) == len(set(state['headings'])), state['headings'])
+    c.check(f'{name}: context line counted from the file ({fips})', state['context'] == exp['context'],
+            (state['context'], exp['context']))
+    c.check(f'{name}: the readout reads the latest year ({fips})', state['read'] == exp['read'],
+            (state['read'], exp['read']))
+    years = [y for y, _ in exp['years']]
+    c.check(f'{name}: one bar per {exp["full"]} since {exp["first"]} ({exp["total"]}) ({fips})',
+            [b['year'] for b in state['bars']] == years, len(state['bars']))
+    c.check(f'{name}: each bar has its map class color ({fips})',
+            [b['fill'] for b in state['bars']] == [classes[k][0] for k in exp['bar_classes']])
+    c.check(f'{name}: only the latest bar is marked as this year ({fips})',
+            [b['year'] for b in state['bars'] if b['now']] == [exp['now_year']])
+    c.check(f'{name}: years counted on each step of the Palmer scale ({fips})',
+            state['steps'] == exp['steps'] and sum(state['steps']) == exp['total'], (state['steps'], exp['steps']))
+    c.check(f'{name}: the step of the year read is highlighted ({fips})', state['stepOn'] == step_of(exp['now']))
+    c.check(f'{name}: past droughts with this month, counted from the file ({fips})',
+            [p.replace('\n', '') for p in state['past']] == exp['past'], (state['past'], exp['past']))
+    c.check(f'{name}: the plain explanation of the Palmer index ({fips})',
+            'negative numbers are drier than normal' in state['about'] and '-4 or lower extremely dry' in state['about'])
+    if fips != STATEWIDE:
+        mo = expected_block(chart, STATEWIDE)
+        line = f'Missouri as a whole: {signed(mo["now"])}, {mo["rank_text"](mo["now"])}.'
+        c.check(f'{name}: the Missouri line for a county ({fips})', line in state['small'], (line, state['small']))
+    c.check(f'{name}: the block fits its width ({fips})', state['wide'] <= 1 and state['overflow'] == 0,
+            (state['wide'], state['overflow']))
+
+
+def pick_cases(data):
+    """Missouri, Howell (dry), Boone (middle), and the first county of the wettest class (wet side) when there is one."""
+    wet = sorted(f for f, k in data['view']['fips'].items() if k == len(CLASS_TOPS))
+    return [STATEWIDE, HOWELL, BOONE] + wet[:1]
+
+
+def test_context_numbers(c, data):
+    """Python only: the class counted here for the latest month agrees with the map's class in views/rare.json for
+    every county, so the ranks behind the block are the map's ranks."""
+    chart, view = data['chart'], data['view']
+    mismatched = [f for f, k in view['fips'].items()
+                  if k is not None and f in chart['places'] and expected_block(chart, f)['now_class'] != k]
+    c.check('numbers: the class counted here for the latest month is the map class of every county',
+            not mismatched and len(view['fips']) >= 100, mismatched[:10])
+    for fips in pick_cases(data):
+        exp = expected_block(chart, fips)
+        print(f'      {fips}: {exp["read"]} | {exp["context"]} | steps {exp["steps"]} | past {exp["past"]}')
+
+
+def test_context_block(c, browser, base, out, errors, name, viewport, data):
+    """The block for each case place: words and numbers, a picked year, the fit, and that it leaves with the view."""
+    phone = viewport['width'] < 600
+    extra = {'has_touch': True, 'is_mobile': True} if phone else {}
+    page = new_page(browser, viewport, errors, **extra)
+    page.set_default_timeout(120000)
+    classes = data['view']['classes']
+    for fips in pick_cases(data):
+        county = '' if fips == STATEWIDE else f'&county={fips}'
+        open_slowly(page, base, f'#topic=Drought&view={VIEW}{county}')
+        state = wait_block(page, fips)
+        if not c.check(f'{name}: the block is drawn for {fips}', state and state['fips'] == fips, state):
+            continue
+        # On a phone the right card waits behind the Numbers button.
+        if phone and js(page, '''const b = document.getElementById("numbers-btn");
+                                  const card = document.getElementById("data-card");
+                                  return !!b && b.offsetParent !== null && !(card && card.classList.contains("is-open"));'''):
+            page.click('#numbers-btn')
+            time.sleep(0.5)
+            state = js(page, BLOCK_STATE)
+        c.check(f'{name}: the block is in the right card (or its own floating card before the page has one) ({fips})',
+                state['parent'] in ('data-extra', 'rare-float') and state['inView'], state['parent'])
+        if state['parent'] == 'data-extra':
+            order = js(page, ORDER)
+            c.check(f'{name}: right card order: the page\'s numbers, this block, then County at a glance ({fips})',
+                    order['nums'] is not None and order['nums'] < order['rare']
+                    and (order['glance'] is None or order['rare'] < order['glance'])
+                    and (fips == STATEWIDE) == (order['glance'] is None), order)
+        exp = expected_block(data['chart'], fips)
+        check_block(c, name, state, exp, classes, data['chart'])
+        page.locator('#rare-extra').screenshot(path=f'{out}/rare-block-{name}-{fips}.png')
+        # The "last before this" year: a click rings it on the bars and the readout reads it.
+        if exp['last_before']:
+            page.locator(f'#rare-extra .rare-context .rare-yearlink[data-year="{exp["last_before"]}"]').click()
+            after = js(page, BLOCK_STATE)
+            value = dict(exp['years'])[exp['last_before']]
+            want = (f'{exp["short"]} {exp["last_before"]}: Palmer index {signed(value)}, '
+                    f'{STEP_WORDS[step_of(value)].lower()}, {exp["rank_text"](value)} of {exp["total"]}')
+            c.check(f'{name}: the year in the context line rings that bar and is read out ({fips})',
+                    after['read'] == want and after['picked'] is not None, (after['read'], want))
+            page.locator('#rare-extra .rare-plot').focus()
+            page.keyboard.press('End')
+            after = js(page, BLOCK_STATE)
+            c.check(f'{name}: End on the bars goes back to the latest year ({fips})',
+                    after['read'] == exp['read'] and after['picked'] is None, after['read'])
+        bad = bad_text(page)
+        c.check(f'{name}: no NaN, null, undefined or None on screen with the block ({fips})', not bad, bad)
+        if fips == STATEWIDE:
+            page.screenshot(path=f'{out}/rare-block-{name}-page.png')
+    # Leaving the view takes the block away.
+    page.evaluate('() => { location.hash = "#topic=Drought&view=dm"; }')
+    time.sleep(1.0)
+    c.check(f'{name}: another view has no block', js(page, BLOCK_STATE) is None
+            and js(page, 'return !document.getElementById("rare-float");'))
+    page.context.close()
+
+
+def test_slot(c, browser, base, out, errors, data):
+    """With the shell's right card (#data-card, #data-extra) on the page, the block goes into #data-extra and follows
+    a county picked by the page address."""
+    page = new_page(browser, VIEWPORTS[0][1], errors)
+    page.set_default_timeout(120000)
+    page.add_init_script(SLOT_SCRIPT)
+    open_slowly(page, base, f'#topic=Drought&view={VIEW}')
+    state = wait_block(page, STATEWIDE)
+    c.check('slot: the block is drawn in #data-extra, with no floating card',
+            state and state['parent'] == 'data-extra' and js(page, 'return !document.getElementById("rare-float");'),
+            state and state['parent'])
+    if state:
+        check_block(c, 'slot', state, expected_block(data['chart'], STATEWIDE), data['view']['classes'], data['chart'])
+    page.evaluate(f'() => {{ location.hash = "#topic=Drought&view={VIEW}&county={HOWELL}"; }}')
+    state = wait_block(page, HOWELL, timeout=20)
+    c.check('slot: picking a county by the page address switches the block to it',
+            state and state['fips'] == HOWELL and state['parent'] == 'data-extra',
+            state and (state['fips'], state['parent']))
+    c.check('slot: one block only', js(page, 'return document.querySelectorAll(".rare-extra").length;') == 1)
+    page.screenshot(path=f'{out}/rare-block-slot-howell.png')
+    page.context.close()
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
@@ -409,6 +698,10 @@ def main():
         steps = [lambda: test_desktop(c, page, base, args.out, data),
                  lambda: test_keyboard(c, page, base)]
         steps += [lambda n=n, v=v: test_rail_fit(c, browser, base, args.out, errors, n, v, data) for n, v in VIEWPORTS]
+        steps += [lambda: test_context_numbers(c, data),
+                  lambda: test_slot(c, browser, base, args.out, errors, data)]
+        steps += [lambda n=n, v=v: test_context_block(c, browser, base, args.out, errors, n, v, data)
+                  for n, v in VIEWPORTS]
         for step in steps:
             try:
                 step()

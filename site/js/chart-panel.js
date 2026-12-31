@@ -1,4 +1,4 @@
-// The chart in the right rail (Chart.js). Like the Dashboards serial chart it replaces: stacked bars, one color per
+// The chart in the bottom dock (Chart.js). Like the Dashboards serial chart it replaces: stacked bars, one color per
 // series, no legend, about five value ticks, month labels on the date axis ("2026" at January, then "Mar", "May",
 // ...), a tooltip with the series, week and value, and a vertical cursor line.
 // Which data: the current map view's chart when meta.chart_view_data names one, otherwise the topic's
@@ -12,6 +12,7 @@ import { state, onStateChange } from './state.js';
 import { dayText, parseDay, monthName, numberText } from './text.js';
 import { loadJSON, isConnectionError } from './data.js';
 import { NEEDS_CONNECTION } from './connection.js';
+import { scrubHandle, attachScrub, refreshScrub } from './chart-scrub.js';
 
 let meta = null;
 let chartData = null;
@@ -26,6 +27,14 @@ const PERIODS = ['week', 'month', 'year'];
 const PERIOD_ADJECTIVE = { week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 // Above this many values in all, the chart is drawn at once (no grow animation), so a long record shows quickly.
 const ANIMATE_MAX = 600;
+// Below this height (px) of the value axis, the chart shows only its end and zero labels (afterBuildTicks).
+const SHORT_CHART_PX = 90;
+// Charts of shares of the place, in percent (the Drought Monitor categories): a fixed 0 to 100% axis labeled 0%, 50%
+// and 100%, so a bar's height reads as a share at a glance. Only how it is drawn; the values are the chart's own.
+const SHARE_CHARTS = ['Drought'];
+const SHARE_STEP = 50;
+// A monthly date axis needs about this many pixels per month for its labels; narrower, it labels every other month.
+const MONTH_PX = 44;
 
 // The chart.json key of the chart for the current view and topic.
 function chartKey() {
@@ -85,6 +94,7 @@ export function currentChartSeries() {
     return null;
   }
   return {
+    key: chartKey(),
     weeks: entry.weeks,
     series,
     type: entry.type === 'line' ? 'line' : 'bar',
@@ -203,8 +213,9 @@ function markDay(text, isEnd) {
   return (month !== null ? Date.UTC(year, month + 1, 1) : Date.UTC(year + 1, 0, 1)) / DAY_MS;
 }
 
-// Ticks at the first day of every other month (Jan, Mar, May, ...) between first and last (day numbers).
-function monthTicks(first, last) {
+// Ticks at the first day of every month (step 1), or of every other month (step 2: Jan, Mar, May, ...), between first
+// and last (day numbers).
+function monthTicks(first, last, step) {
   const ticks = [];
   const start = new Date(first * DAY_MS);
   let year = start.getUTCFullYear();
@@ -218,7 +229,7 @@ function monthTicks(first, last) {
     if (day > last) {
       return ticks;
     }
-    if (month % 2 === 0) {
+    if (month % step === 0) {
       ticks.push({ value: day });
     }
     month += 1;
@@ -240,7 +251,7 @@ function yearTicks(first, last, step) {
   }
 }
 
-// Up to about two and a half years: every other month, as in the Dashboards chart. Longer: whole years, every 1, 2
+// Up to about two and a half years: every month, or every other month where months are too narrow for a label. Longer: whole years, every 1, 2
 // or 5 years, or every decade or two for a record back to 1895, whichever leaves about 40 px per label.
 const YEAR_STEPS = [1, 2, 5, 10, 20, 50];
 const LABEL_PX = 40;
@@ -251,7 +262,8 @@ function isMultiYear(first, last) {
 
 function dateTicks(first, last, width) {
   if (!isMultiYear(first, last)) {
-    return monthTicks(first, last);
+    const months = (last - first) / 30.44;
+    return monthTicks(first, last, width / months >= MONTH_PX ? 1 : 2);
   }
   const years = (last - first) / 365.25;
   const fit = Math.max(1, Math.floor(width / LABEL_PX));
@@ -259,10 +271,15 @@ function dateTicks(first, last, width) {
   return yearTicks(first, last, step);
 }
 
-// "2026" at January, the short month name elsewhere; just the year on a multi-year axis.
-function dateLabel(day, multiYear) {
+// "Jan 2026" at January and on the first label (so the axis always names its year), the short month name elsewhere;
+// just the year on a multi-year axis.
+function dateLabel(day, multiYear, isFirst) {
   const date = new Date(day * DAY_MS);
-  return multiYear || date.getUTCMonth() === 0 ? String(date.getUTCFullYear()) : monthName(date.getUTCMonth());
+  if (multiYear) {
+    return String(date.getUTCFullYear());
+  }
+  const month = monthName(date.getUTCMonth());
+  return date.getUTCMonth() === 0 || isFirst ? `${month} ${date.getUTCFullYear()}` : month;
 }
 
 // ------------------------------------------------------------------ drawing helpers (Chart.js plugins)
@@ -351,7 +368,14 @@ function chartConfig(data) {
   const last = periodEnd(starts[starts.length - 1], data.x);
   const multiYear = isMultiYear(first, last);
   const isLine = data.type === 'line';
-  const { low, high, step } = isLine ? lineRange(data.series) : stackRange(data.series, data.weeks.length);
+  const isShare = !isLine && SHARE_CHARTS.includes(data.key);
+  const { low, high, step } = isShare ? { low: 0, high: 100, step: SHARE_STEP }
+    : isLine ? lineRange(data.series) : stackRange(data.series, data.weeks.length);
+  const unit = isShare ? '%' : '';
+  // Stacked bars of categories listed mildest first (D0 to D4, Moderate to Extreme) stack the worst at the bottom, as
+  // the approved design does, so the most severe share sits on the axis and is read from zero. Chart.js stacks the
+  // datasets in their order, so they are given worst first; the tooltip still lists them mildest first.
+  const stackWorstFirst = !isLine && data.series.length > 1;
   const valueCount = data.series.length * data.weeks.length;
   const marks = data.marks
     .map((m) => ({
@@ -384,6 +408,9 @@ function chartConfig(data) {
       barPercentage: 1,
       categoryPercentage: 0.92,
     }));
+  if (stackWorstFirst) {
+    datasets.reverse();
+  }
   return {
     type: isLine ? 'line' : 'bar',
     data: { datasets },
@@ -396,7 +423,8 @@ function chartConfig(data) {
       normalized: true,
       animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches || valueCount > ANIMATE_MAX
         ? false : { duration: 250 },
-      layout: { padding: { top: 21, right: 4, bottom: 10, left: 9 } },
+      // Room above the bars for the period marks' labels (such as "2012"), when the chart has any.
+      layout: { padding: { top: marks.length ? 21 : 8, right: 4, bottom: 2, left: 9 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
@@ -415,9 +443,10 @@ function chartConfig(data) {
           boxPadding: 4,
           // Leave out series with no value in that period, so the tooltip never shows an empty number.
           filter: (item) => Number.isFinite(item.raw.y),
+          itemSort: (a, b) => (stackWorstFirst ? b.datasetIndex - a.datasetIndex : a.datasetIndex - b.datasetIndex),
           callbacks: {
             title: (items) => (items.length ? periodText(data.weeks[items[0].raw.i], data.x) : ''),
-            label: (item) => `${item.dataset.label}: ${tooltipNumber(item.raw.y, data.decimals)}`,
+            label: (item) => `${item.dataset.label}: ${tooltipNumber(item.raw.y, data.decimals)}${unit}`,
           },
         },
       },
@@ -440,7 +469,7 @@ function chartConfig(data) {
             padding: 6,
             color: '#323232',
             font: AXIS_FONT,
-            callback: (value) => dateLabel(value, multiYear),
+            callback: (value, index) => dateLabel(value, multiYear, index === 0),
           },
         },
         y: {
@@ -449,6 +478,13 @@ function chartConfig(data) {
           max: high,
           grid: { color: 'rgb(227, 231, 235)', drawTicks: false },
           border: { display: true, color: '#BDBDBD' },
+          // In the short chart dock, keep only the lowest, zero and highest labels so they do not crowd.
+          afterBuildTicks: (scale) => {
+            if (scale.height < SHORT_CHART_PX && scale.ticks.length > 3) {
+              const last = scale.ticks.length - 1;
+              scale.ticks = scale.ticks.filter((t, i) => i === 0 || i === last || t.value === 0);
+            }
+          },
           ticks: {
             stepSize: step,
             // Show every step; the steps were chosen so the labels fit.
@@ -457,12 +493,12 @@ function chartConfig(data) {
             padding: 4,
             color: '#323232',
             font: AXIS_FONT,
-            callback: (value) => numberText(value),
+            callback: (value) => `${numberText(value)}${unit}`,
           },
         },
       },
     },
-    plugins: [cursorLine, ...(marks.length ? [periodMarks(marks)] : [])],
+    plugins: [cursorLine, scrubHandle, ...(marks.length ? [periodMarks(marks)] : [])],
   };
 }
 
@@ -493,6 +529,7 @@ function draw() {
     chart.destroy();
     chart = null;
   }
+  attachScrub(null);
   if (!data) {
     canvas.hidden = true;
     empty.hidden = false;
@@ -508,6 +545,7 @@ function draw() {
   const to = spanText(data.weeks[data.weeks.length - 1], data.x);
   canvas.setAttribute('aria-label', `${PERIOD_ADJECTIVE[data.x]} chart: ${series}, ${from} to ${to}`);
   chart = new window.Chart(canvas, chartConfig(data));
+  attachScrub(chart);
 }
 
 export async function setupChart(metaData) {
@@ -524,6 +562,8 @@ export async function setupChart(metaData) {
     // A new place always redraws; a new topic or view only when it charts other data.
     if (changed.fips || chartKey() !== drawnKey) {
       draw();
+    } else if (changed.view) {
+      refreshScrub();   // the same chart, but the drag handle shows on some views only (chart-scrub.js)
     }
   });
 }

@@ -1,0 +1,292 @@
+/* Better or worse (js/features/change.js): the button with the map view buttons, the card with the start week, the
+   legend with counts, the county lines and the "changed most" lists. */
+
+/* The button reads as one of the view buttons; pressed, it takes the selected view's blue. */
+.change-pill-row {
+  margin-top: 8px;
+}
+
+.change-toggle[aria-pressed="true"] {
+  background: var(--esri-blue);
+  color: #FFFFFF;
+}
+
+/* While the mode is on, the Drought Monitor button is not the map on screen, so it loses its selected look. */
+.change-on #view-pills .pill[aria-checked="true"] {
+  background: #EEF1F5;
+  color: var(--ink);
+}
+
+/* Without the story card: under the button in the sidebar, taking the sidebar's free height (its note gives way). */
+.sidebar .change-pill-row {
+  padding: 10px 12px;
+}
+
+.change-slot {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.change-on .sidebar .sb-note {
+  display: none;
+}
+
+/* The legend row under the map shows the change classes in place of the Drought Monitor categories. */
+.change-on #legend > :not(.change-map-legend) {
+  display: none;
+}
+
+.change-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.change-map-legend-what {
+  color: var(--ink2);
+}
+
+.change-map-legend-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Slots the page layout does not have yet: fixed on the page, at the lower left (over the sidebar's empty part). */
+.change-fixed {
+  position: fixed;
+  z-index: 20;
+}
+
+.change-fixed-button {
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.change-fixed-card {
+  left: 16px;
+  bottom: 16px;
+  width: 274px;
+  max-height: calc(100vh - 380px);
+  min-height: 0;
+  overflow-y: auto;
+  background: #FFFFFF;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* In the story card, the mode's own text takes the place of the view's. */
+#story-card.change-on > :not(.change-card):not(#story-actions) {
+  display: none;
+}
+
+.change-card {
+  padding: 12px 14px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.change-card[hidden],
+.change-lists[hidden] {
+  display: none;
+}
+
+.change-headline {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.change-sub,
+.change-note {
+  margin: 0 0 8px;
+  color: var(--ink2);
+}
+
+.change-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+}
+
+.change-since {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.change-picker {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.change-quick {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.change-quick-btn {
+  flex: 1;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #C9D1DC;
+  border-radius: 13px;
+  background: #FFFFFF;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.change-quick-btn[aria-pressed="true"] {
+  border-color: var(--esri-blue);
+  background: var(--esri-blue);
+  color: #FFFFFF;
+}
+
+.change-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.change-legend-label {
+  flex: 1;
+}
+
+.change-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-sizing: border-box;
+}
+
+.change-county {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--navy);
+  background: #F3F5F8;
+}
+
+.change-county-name,
+.change-list-title {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.change-list-title {
+  margin-top: 10px;
+}
+
+.change-county-line {
+  margin: 0;
+}
+
+.change-rank {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  border: 0;
+  border-bottom: 1px solid #EEF0F3;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.change-rank:hover,
+.change-rank:focus-visible {
+  color: var(--esri-blue);
+}
+
+.change-rank-codes {
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+/* The card's holders show only while the mode is on (an empty one would draw its frame). */
+html:not(.change-on) .change-slot,
+html:not(.change-on) .change-fixed-card {
+  display: none;
+}
+
+/* Narrow pages lay the sidebar's parts out in the page column (mobile.css): the button row and the card follow the
+   view buttons. */
+@media (max-width: 1000px) {
+  .sidebar .change-pill-row,
+  .change-slot {
+    order: 2;
+  }
+
+  .sidebar .change-pill-row {
+    margin-top: -6px;
+    padding: 0 12px 10px;
+    background: #FFFFFF;
+  }
+
+  .change-slot {
+    background: #FFFFFF;
+  }
+}
+
+/* Phone: the card floats over the lower part of the map, short enough to leave most of the map in view. */
+@media (max-width: 640px) {
+
+  .change-slot,
+  .change-fixed-card {
+    position: fixed;
+    z-index: 20;
+    background: #FFFFFF;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 36vh;
+  }
+
+  .change-card {
+    padding: 10px 12px;
+  }
+
+  .change-headline {
+    font-size: 15px;
+  }
+
+  /* Short enough to float over the map: the legend in two columns, the lists and the note left to wider pages. */
+  .change-legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 14px;
+  }
+
+  .change-card .change-lists,
+  .change-note {
+    display: none;
+  }
+}

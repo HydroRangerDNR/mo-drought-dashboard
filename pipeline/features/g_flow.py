@@ -53,15 +53,15 @@ def gage_year(g):
     return year if any(map(is_num, year.get("values", []))) else {}
 
 
-def lowest_of(gages):
-    """The streamgage lowest against its own past, one too new to rank only when all are. Of several equally low the one
-    that usually carries the most water (the notebook's featured_site takes the first, which can be a city drain)."""
-    return min(gages, key=lambda g: (g["pctl"] if is_num(g["pctl"]) else 101, -(flow_usual(g) or 0)))
+def lowest_first(gages):
+    """Streamgages from the lowest against its own past, those too new to rank last. Of several equally low the one that
+    usually carries the most water leads (the notebook's featured_site takes the first, which can be a city drain)."""
+    return sorted(gages, key=lambda g: (g["pctl"] if is_num(g["pctl"]) else 101, -(flow_usual(g) or 0), g["name"]))
 
 
 def county_gage(gages):
     """The streamgage a county's chart and paragraph follow: its lowest with a year of daily flow (as featured_site)."""
-    return lowest_of([g for g in gages if gage_year(g)] or gages)
+    return lowest_first([g for g in gages if gage_year(g)] or gages)[0]
 
 
 # ---------------------------------------------------------------- the chart's data
@@ -198,8 +198,8 @@ def state_flow_take():
     if regions:
         dry, (n, low, _) = max(regions.items(), key=lambda r: (r[1][1] / r[1][0], r[1][0]))
         wet, (m, _, high) = max(regions.items(), key=lambda r: (r[1][2] / r[1][0], r[1][0]))
-        lowest = f"lowest in {dry} ({low} of {n} streamgages below normal)" if low else ""
-        highest = f"highest in {wet} ({high} of {m} above)" if high else ""
+        lowest = f"lowest in {dry} ({low} of {n} gages low)" if low else ""
+        highest = f"highest in {wet} ({high} of {m} high)" if high else ""
         if lowest or highest:
             parts.append(f"Rivers are {' and '.join(filter(None, (lowest, highest)))}.")
     now = 100 * sum(map(is_low, FLOW_RANKED)) / len(FLOW_RANKED)
@@ -208,7 +208,7 @@ def state_flow_take():
         worst = max(FLOW_SHARES, key=FLOW_SHARES.get)
         peak = (f"; the year's peak was {round(FLOW_SHARES[worst])}%, in {part_of_month(worst)}"
                 if FLOW_SHARES[worst] >= max(now, then) + 3 else "")
-        parts.append(f"Four weeks ago {round(then)}% were below normal{peak}.")
+        parts.append(f"Four weeks ago {round(then)}% were low{peak}.")
     return " ".join(parts)
 
 
@@ -291,19 +291,17 @@ def flow_numbers(place):
     if place is None:
         up, down = (sum(1 for g in GAGES if g["trend"] == way) for way in ("up", "down"))
         # How many are below normal is in the headline and the chart, so it is not repeated here.
-        rows = [(f"Streamgages reporting, {FLOW_DAY}", str(len(GAGES)), False),
-                ("With enough past years to compare", str(len(FLOW_RANKED)), False),
+        rows = [("Streamgages reporting", str(len(GAGES)), False),
+                ("Compared with past years", str(len(FLOW_RANKED)), False),
                 ("Flow over the last 7 days", f"↓ {down} down, ↑ {up} up", False),
                 ("Counties with no streamgage", str(sum(1 for c in COUNTIES if c["fips"] not in GAGES_BY_FIPS)), False)]
         return panel_html(head_html("Streams across Missouri"), rows_html(rows), big_low_rivers())
     gages = GAGES_BY_FIPS.get(place["fips"], [])
     if not gages:
-        names = {c["fips"]: c["county_name"] for c in COUNTIES}
         return panel_html(head_html(f"Streamgages nearest to {place['county_name']}"), "".join(
-            gage_block(g, f"{names[g['fips']]}, {miles_text(m)} from the center of {place['county_name']}")
+            gage_block(g, f"{miles_text(m)} from the county's center")
             for m, g in gages_around(place)[:FLOW_NEAREST]))
-    lowest_first = sorted(gages, key=lambda g: (not is_num(g["pctl"]), g["pctl"] if is_num(g["pctl"]) else 0, g["name"]))
-    return panel_html(head_html(f"Streamgages in {place['county_name']} ({len(gages)})"), "".join(map(gage_block, lowest_first)))
+    return panel_html(head_html(f"Streamgages in {place['county_name']} ({len(gages)})"), "".join(map(gage_block, lowest_first(gages))))
 
 
 # ---------------------------------------------------------------- the map's hover box
@@ -318,7 +316,7 @@ def flow_hover(place):
     ranked = [g for g in gages if is_num(g["pctl"])]
     if not ranked:
         return [f"{gages[0]['name']}: too short a record to rank"]
-    lowest = lowest_of(ranked)
+    lowest = lowest_first(ranked)[0]
     if len(gages) == 1:
         return [lowest["name"], f"{percentile_class(lowest['pctl'])}: {rank_line(lowest)}"]
     low = sum(map(is_low, ranked))

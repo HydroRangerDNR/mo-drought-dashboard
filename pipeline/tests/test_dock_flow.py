@@ -104,20 +104,25 @@ class StreamflowView(unittest.TestCase):
     def test_the_statewide_paragraph(self):
         take = words(self.panels[STATE]["take_html"])
         ranked = [g for g in self.gages if g["pctl"] is not None]
-        found = re.search(r"lowest in ([\w-]+) Missouri \((\d+) of (\d+) streamgages below normal\)", take)
+        # Each sentence is found by its pattern whenever its words are there, so new wording cannot switch a check off.
+        found = re.search(r"lowest in ([\w-]+) Missouri \((\d+) of (\d+) gages low\)", take)
+        self.assertEqual("lowest in" in take, bool(found), take)
         if found:
             there = [g for g in ranked if region(self.counties[g["fips"]]) == found[1]]
             self.assertEqual((int(found[2]), int(found[3])), (sum(g["pctl"] < 25 for g in there), len(there)), take)
-        found = re.search(r"highest in ([\w-]+) Missouri \((\d+) of (\d+) above\)", take)
+        found = re.search(r"highest in ([\w-]+) Missouri \((\d+) of (\d+) high\)", take)
+        self.assertEqual("highest in" in take, bool(found), take)
         if found:
             there = [g for g in ranked if region(self.counties[g["fips"]]) == found[1]]
             self.assertEqual((int(found[2]), int(found[3])), (sum(g["pctl"] > 75 for g in there), len(there)), take)
         shares = self.daily_shares()
-        found = re.search(r"Four weeks ago (\d+)% were below normal", take)
+        found = re.search(r"Four weeks ago (\d+)% were low", take)
+        self.assertEqual("Four weeks ago" in take, bool(found), take)
         if found:
             then = dt.date.fromisoformat(self.chart["time"][:10]) - dt.timedelta(weeks=4)
             self.assertEqual(int(found[1]), round(shares[(then - dt.date.fromisoformat(self.start)).days]), take)
         found = re.search(r"peak was (\d+)%, in (early |mid-|late )(\w+)", take)
+        self.assertEqual("peak was" in take, bool(found), take)
         if found:
             most = max(s for s in shares if s is not None)
             last = dt.date.fromisoformat(self.start) + dt.timedelta(days=shares.index(most))
@@ -186,7 +191,7 @@ class StreamflowView(unittest.TestCase):
                 self.assertIn(g["site_name"], numbers)
             if not mine:
                 self.assertIn(f"nearest to {county['county_name']}", numbers)
-                self.assertIn(f"from the center of {county['county_name']}", numbers)
+                self.assertIn("from the county's center", numbers)
                 self.assertTrue(lines[0].startswith("No streamgage"), lines)
             elif len(mine) > 1 and any(g["pctl"] is not None for g in mine):
                 below = sum(g["pctl"] is not None and g["pctl"] < 25 for g in mine)

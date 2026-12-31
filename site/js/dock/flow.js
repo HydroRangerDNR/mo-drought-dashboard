@@ -625,12 +625,17 @@ function gageYear(place, county) {
     : `${county.gages.length > 1 ? `1 of ${county.gages.length} gages here` : "The county's only streamgage"}, with too short a record`;
   // As much of the note as fits in one line beside the title and the key, or none.
   const room = (place.width - KEY_PX - title.length * 7.5) / 6.3;
-  const fits = [...(compared && !title.includes('(usually') ? [`${note}. ${usual}`] : []), note, `1 of ${county.gages.length} gages here`]
-    .find((t) => t.length < room);
+  const notes = [note];
+  if (compared && !title.includes('(usually')) {
+    notes.unshift(`${note}. ${usual}`);
+  }
+  if (county.gages.length > 1) {
+    notes.push(`1 of ${county.gages.length} gages here`);
+  }
   const keyOf = (k, text) => ({ color: classes[k].color, text: place.phone ? text.replace(' normal', '') : text });
   return {
     title,
-    note: fits || '',
+    note: notes.find((text) => text.length < room) || '',
     key: [
       { color: NAVY, text: 'Flow, cubic feet per second', mark: 'line' },
       ...(compared ? [

@@ -15,8 +15,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 VIEW = "res"
 CLASSES = {"#6B3D08": "More than 5 ft below normal", "#CFA15F": "2-5 ft below normal",
-           "#D9D9D9": "Within 2 ft of normal", "#2F73B3": "More than 2 ft above normal (flood storage in use)",
-           "#EFEDE8": "Not compared (seasonal drawdown)", "#FFFFFF": "Not available"}
+           "#D9D9D9": "Within 2 ft of normal", "#2F73B3": "More than 2 ft above normal",
+           "#EFEDE8": "Not compared", "#FFFFFF": "Not available"}
 LAKES = {"truman", "stockton", "pomme_de_terre", "smithville", "long_branch", "rathbun", "lake_of_the_ozarks",
          "table_rock", "bull_shoals", "norfork", "clearwater", "wappapello", "mark_twain"}
 RIVER_COUNTIES = 25     # Missouri counties on the Missouri River
@@ -68,7 +68,7 @@ class ReservoirFiles(unittest.TestCase):
             label = CLASSES[p["color"]]
             hover = p["hover_line"]
             if lake_id == "lake_of_the_ozarks":
-                self.assertIn(label, ("Not compared (seasonal drawdown)", "Not available"))
+                self.assertIn(label, ("Not compared", "Not available"))
                 self.assertNotIn("normal pool", hover)
                 continue
             m = re.search(r"([\d.]+) ft (below|above) normal pool$", hover)
@@ -77,7 +77,7 @@ class ReservoirFiles(unittest.TestCase):
                 continue
             feet = 0.0 if hover.endswith("At normal pool") else float(m.group(1)) * (-1 if m.group(2) == "below" else 1)
             expected = ("More than 5 ft below normal" if feet < -5 else "2-5 ft below normal" if feet < -2
-                        else "Within 2 ft of normal" if feet <= 2 else "More than 2 ft above normal (flood storage in use)")
+                        else "Within 2 ft of normal" if feet <= 2 else "More than 2 ft above normal")
             self.assertEqual(label, expected, hover)
 
     def test_lake_files(self):
@@ -130,9 +130,12 @@ class ReservoirFiles(unittest.TestCase):
             self.assertIn("Reservoir levels", words, fips)
             self.assertIsNone(BAD_TEXT.search(words), fips)
         legend = text_of(load("legend.json")[VIEW])
+        # "Not available" is in the legend only on a day when a lake has no number.
+        missing = any(CLASSES[p["color"]] == "Not available" for p in self.by_id.values())
+        shown = [label for label in CLASSES.values() if label != "Not available" or missing]
         for label in CLASSES.values():
-            self.assertIn(label, legend.replace("&#x27;", "'"))
-        self.assertEqual(load("legend.json")[VIEW].count("<path d=\"M7 1.2L12.8 7L7 12.8L1.2 7Z\""), len(CLASSES))
+            self.assertEqual(label in legend.replace("&#x27;", "'"), label in shown, label)
+        self.assertEqual(load("legend.json")[VIEW].count("<path d=\"M7 1.2L12.8 7L7 12.8L1.2 7Z\""), len(shown))
         rows = [s for s in self.meta["sources"] if s["data"] == "Reservoir levels"]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["source"], "U.S. Army Corps of Engineers")

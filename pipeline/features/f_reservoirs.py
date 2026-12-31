@@ -488,7 +488,7 @@ def shares(storage, top, bottom, flood):
     if not all(is_num(v) for v in (storage, top, bottom)) or top <= bottom:
         return None, None
     if storage <= top:
-        return 100 * (storage - bottom) / (top - bottom), 0.0
+        return max(0.0, 100 * (storage - bottom) / (top - bottom)), 0.0
     flood_share = 100 * (storage - top) / (flood - top) if is_num(flood) and flood > top else None
     return 100.0, flood_share
 

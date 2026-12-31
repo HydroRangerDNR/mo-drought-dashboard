@@ -1,19 +1,20 @@
 """Browser test of the "Plan indices" map view: the drought plan trigger scorecard (pipeline/features/f_scorecard.py)
 and its page module (site/js/features/plan.js).
 
-At 1400 x 875, 1280 x 800 and 390 x 844 it checks: the button and the county colors (each county's color is its phase in
-data/views/plan.json), the legend (title on a line of its own, on a phone run on with the note; title and note never cut
-off, the five phases), the rail scorecard (summary line first, no row wider than the rail, every "Phase n" cell on its
-phase color, "Not available" rows across both value cells, no NaN, null, undefined or None; on a phone behind the
-Numbers button), a county click (selects, never moves the map, the pop-up does not cover the clicked spot), the hover
-tooltip (the indicated phase and how many indices agree while the view is shown, the Drought Monitor category again after
-leaving it), the keyboard
-(arrow keys and the focused button reach the view) and a shared link to a county (never zoomed in to it, the whole state
-in view); and the "How does this work?" window: its button only on this view, the dashboard's judgment first (what the plan
-says, why the middle, and a table of the counties in each phase had the highest, the middle or the lowest index decided,
-as in data/dock/plan.json), then three steps with the county's own numbers (Howell County statewide), for all 115 counties the window's phase equals the county's phase in data/views/plan.json
-(its color on the map), each outlined trigger range holds the county's value, Tab stays in the window, Esc closes it and
-keeps the county, and on a phone it fits the screen. Screenshots go to --out.
+At 1400 x 875, 1280 x 800 and 390 x 844 it checks: the button and the county colors (each county's color is its phase
+in data/views/plan.json), the legend (title on a line of its own, on a phone run on with the note; title and note never
+cut off, the five phases), the rail scorecard (summary line first, no row wider than the rail, no NaN, null, undefined
+or None; on a phone behind the Numbers button; for a county every counted index's "Phase n" cell on its phase color, no
+color on the ones not counted, "Not available" rows across both value cells; statewide the counties by name), a county
+click (selects, never moves the map, the pop-up does not cover the clicked spot), the hover tooltip (the indicated
+phase and how many indices agree while the view is shown, the Drought Monitor category again after leaving it), the
+keyboard (arrow keys and the focused button reach the view) and a shared link to a county (never zoomed in to it, the
+whole state in view); and the "How does this work?" window: its button only on this view, the dashboard's judgment
+first (what the plan says, why the middle, and a table of the counties in each phase had the highest, the middle or the
+lowest index decided, as in data/dock/plan.json), then three steps with the county's own numbers (Howell County
+statewide), for all 115 counties the window's phase equals the county's phase in data/views/plan.json (its color on the
+map), each outlined trigger range holds the county's value, Tab stays in the window, Esc closes it and keeps the
+county, and on a phone it fits the screen. Screenshots go to --out.
 
 Usage (from the repository root, with the site served locally):
     python3 -m http.server 8821 --directory site &
@@ -38,13 +39,14 @@ SIZES = [('desktop', {'width': 1400, 'height': 875}), ('laptop', {'width': 1280,
 BOONE, HOWELL = '29019', '29091'
 PHASE_COLORS = ['#FFFFFF', '#FBE4D5', '#F4B083', '#C55A11', '#FF0000']
 PHASE_NAMES = ['Advisory', 'Incipient', 'Alert', 'Conservation', 'Emergency']
+LEGEND_NAMES = ['Advisory (no drought)', *PHASE_NAMES[1:]]      # the plan's Phase 0 is the lack of drought
 PLAN = '#topic=Drought&view=plan'
 
 # The rail scorecard, measured in the page: rows wider than their table, cells whose text is cut, phase cells and
 # their colors, and the "Not available" cells with where they end.
 RAIL_LAYOUT = '''
   const nums = document.getElementById("nums");
-  const out = { numsScroll: nums.scrollWidth - nums.clientWidth, wide: [], cut: [], phases: [], spans: [] };
+  const out = { numsScroll: nums.scrollWidth - nums.clientWidth, wide: [], cut: [], phases: [], plain: 0, spans: [] };
   for (const table of nums.querySelectorAll("table")) {
     if (table.scrollWidth > table.clientWidth + 1) out.wide.push(table.innerText.slice(0, 60));
     const right = table.getBoundingClientRect().right;
@@ -53,6 +55,8 @@ RAIL_LAYOUT = '''
       const m = td.innerText.match(/^Phase (\\d)\\s/);
       if (m && td.colSpan === 1 && td.style.background) {
         out.phases.push([Number(m[1]), getComputedStyle(td).backgroundColor]);
+      } else if (m && td.innerText.includes("not counted")) {
+        out.plain += 1;
       }
       if (td.innerText.startsWith("Not available")) {
         out.spans.push([td.colSpan, Math.round(right - td.getBoundingClientRect().right), td.innerText.slice(0, 60)]);
@@ -123,18 +127,22 @@ def check_rail(c, page, where, heading, size):
     c.check(f'{size} {where}: rail starts with "{heading}"', blocks and blocks[0] == heading, blocks[:1])
     summary = blocks[1] if len(blocks) > 1 else ''
     first_ok = summary.startswith('In ') and ', the primary indices point to Phase ' in summary \
-        if where == 'statewide' else re.match(r'(Middle of \d indices: |The one index with a value points to )Phase \d', summary)
+        if where == 'statewide' else re.match(r'((Middle|Lower middle) of \d indices: |The one index with a value points to )Phase \d', summary)
     c.check(f'{size} {where}: the summary line comes first', first_ok, summary)
     layout = js(page, RAIL_LAYOUT)
     c.check(f'{size} {where}: no horizontal scrolling in the rail', layout['numsScroll'] <= 0 and not layout['wide'],
             layout)
     c.check(f'{size} {where}: no cell text cut off', not layout['cut'], layout['cut'][:3])
-    wrong = [(n, color) for n, color in layout['phases'] if color != rgb(PHASE_COLORS[n])]
-    c.check(f'{size} {where}: every phase cell is on its phase color', layout['phases'] and not wrong,
-            wrong or 'no phase cells')
-    spans = [s for s in layout['spans'] if s[0] != 2 or abs(s[1]) > 1]
-    c.check(f'{size} {where}: "Not available" rows span both value cells to the edge', layout['spans'] and not spans,
-            spans or 'no Not available rows')
+    if where == 'statewide':
+        c.check(f'{size} {where}: counties are listed by name',
+                re.search(r'Phase \d \([A-Z][a-z]+\): \d+ count(y|ies)\n[A-Z]', text_of(page, '#nums')), text_of(page, '#nums')[:300])
+    else:
+        wrong = [(n, color) for n, color in layout['phases'] if color != rgb(PHASE_COLORS[n])]
+        c.check(f'{size} {where}: every counted phase is on its phase color, the others on none',
+                0 < len(layout['phases']) <= 5 and not wrong and layout['plain'] == 4, (wrong, len(layout['phases']), layout['plain']))
+        spans = [s for s in layout['spans'] if s[0] != 2 or abs(s[1]) > 1]
+        c.check(f'{size} {where}: "Not available" rows span both value cells to the edge', layout['spans'] and not spans,
+                spans or 'no Not available rows')
     bad = bad_text(page)
     c.check(f'{size} {where}: no NaN, null, undefined or None on screen', not bad, bad)
     text = text_of(page, '#nums')
@@ -164,7 +172,7 @@ def check_map_and_legend(c, page, size, plan):
     c.check(f'{size}: legend names the plan and the five phases',
             len(head) == 2 and head[0] == '2023 drought plan phases'
             and head[1].lstrip('· ') == "This dashboard's reading, not a declaration"
-            and all(f'Phase {i} {n}' in lines for i, n in enumerate(PHASE_NAMES)), lines[:8])
+            and all(f'Phase {i} {n}' in lines for i, n in enumerate(LEGEND_NAMES)), lines[:8])
     # The legend's title row: [its text width, its width, the title's height, how far the note reaches past it].
     row = js(page, '''const d = document.querySelector("#legend > div");
       if (!d) return null;
@@ -288,7 +296,7 @@ EXPLAIN_ALL = '''
       const match = tr.querySelector("td.match");
       const value = tr.querySelector("td.value");
       return [tr.querySelector("th").firstChild.textContent, value.firstChild.textContent,
-              match ? match.childNodes[1].textContent : null];
+              match ? match.querySelector(".range").textContent : null];
     });
     out[option.value] = { phase: answer ? answer.dataset.phase : "missing", rows };
   }
@@ -296,14 +304,13 @@ EXPLAIN_ALL = '''
 
 FOCUS_INSIDE = 'return Boolean(document.activeElement && document.activeElement.closest(".plan-explain"));'
 
-# Visible text in the window with NaN, null, undefined or None; "None" is allowed as the Drought Monitor's Phase 0
-# trigger in the table.
+# Visible text in the window with NaN, null, undefined or None.
 EXPLAIN_BAD_TEXT = r'''
   const found = [];
   for (const n of document.querySelectorAll(".plan-explain *")) {
     if (n.children.length || !n.offsetParent) continue;
     const t = n.textContent.trim();
-    if (/\b(NaN|undefined|null)\b/.test(t) || (/\bNone\b/.test(t) && !(n.tagName === "TD" && t === "None"))) {
+    if (/\b(NaN|undefined|null|None)\b/.test(t)) {
       found.push(t);
     }
   }
@@ -319,8 +326,7 @@ def range_holds(index, value, rng):
     """True when the outlined Table E1 range holds the index's value: the window's printed ranges agree with the phase
     the pipeline gave the index."""
     if index.startswith('U.S. Drought Monitor'):
-        category = 'None' if value == 'No drought' else value
-        return category in rng.replace(' or ', ' ').split()
+        return value in rng.split(' or ')
     v = number_in(value)
     words = rng.split()
     if rng.startswith('Above'):
@@ -373,12 +379,14 @@ def check_explain_open(c, page, size, plan, out):
     c.check(f'{size}: Howell lines up its phases and points to its map phase, Phase {plan["fips"][HOWELL]}',
             'Middle of ' in howell and f'Points to Phase {plan["fips"][HOWELL]}' in howell, howell)
     for words in ("The phase on this map is this dashboard's judgment, not a State declaration", 'It gives no formula',
+                  'represents the lack of drought conditions', 'may declare a phase on any one index',
                   'takes the middle phase', 'used in concert with each other', 'does not mandate a declaration',
                   'What it can miss', 'Table E1', "this dashboard's choice", 'any single index',
                   'State officials declare drought phases', 'An index with no value is skipped'):
         c.check(f'{size}: the window says "{words}"', words in text)
     c.check(f'{size}: the judgment comes before the steps', 0 < text.index('judgment') < text.index('1. Match'))
     check_rules(c, page, size, plan)
+    check_nothing_cut(c, page, size)
     c.check(f'{size}: the window never says a county "is in Phase"', 'is in Phase' not in text)
     shot(page, f'{out}/plan-{size}-explain-howell.png')
     page.locator('.plan-explain summary').click()
@@ -387,7 +395,19 @@ def check_explain_open(c, page, size, plan, out):
             'From the 2023 state drought plan' in more and 'Chosen for this dashboard' in more
             and 'The middle phase' in more and 'is skipped' in more and 'not counted' in more, more[:200])
     bad = js(page, EXPLAIN_BAD_TEXT)
-    c.check(f'{size}: no NaN, null or undefined in the window ("None" only as a trigger)', not bad, bad)
+    c.check(f'{size}: no NaN, null, undefined or None in the window', not bad, bad)
+
+
+def check_nothing_cut(c, page, size):
+    """Every index's value, its matching trigger and every mark in the line of phases is inside the window: a phone
+    shows each index's own phase only, so the one that disagrees most is never off the screen."""
+    out = js(page, '''const body = document.querySelector(".plan-explain-body");
+      const right = body.getBoundingClientRect().right;
+      const parts = [...body.querySelectorAll(".lookup td.value, .lookup td.match, .line li, .bracket")];
+      return { parts: parts.length, cut: parts.filter((n) => !n.offsetParent || n.getBoundingClientRect().right > right)
+        .map((n) => n.textContent), sideways: body.scrollWidth - body.clientWidth };''')
+    c.check(f'{size}: every value, matching trigger and mark is inside the window', out['parts'] and not out['cut']
+            and out['sideways'] <= 0, out)
 
 
 def check_rules(c, page, size, plan):

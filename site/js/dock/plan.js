@@ -3,7 +3,8 @@
 // A county: each primary index is a chip in the lane of the phase it points to, in order from the lowest phase to the
 // highest, so the chips step down like a stair and the middle one, which sets the county's color, is in the middle.
 // Missouri: one row per index, the share of the counties it puts in each phase, from the index that points highest to
-// the one that points lowest, with the map's own row (the middle of each county's indices) ringed where it falls.
+// the one that points lowest, with the map's own row (the middle of each county's indices) ringed where it falls. The
+// title says where the indices point, not what they cause: an index far above the others is outvoted by the middle.
 // Values: dock/plan.json (pipeline/features/g_plan.py), which holds every phase and count; no trigger value is applied
 // here.
 import { chartConfig, plural, INK, INK2, NAVY, FONT_FAMILY } from './tools.js';
@@ -13,6 +14,7 @@ export const files = ['dock/plan.json'];
 const EDGE = 'rgba(20, 30, 40, 0.35)';
 const NO_VALUE = '#C9D1D8';
 const GAP = 6;                // px between a chip and the words beside it
+const MIN_PART = 5;           // px, the narrowest part of a bar that gets an edge line
 
 export function build(place, [plan]) {
   if (!plan) {
@@ -53,6 +55,7 @@ function wordsOnColor(ctx, text, x, y, color, print) {
 
 // The county's indices with a value from the lowest phase to the highest (ties in the plan's order), and which of them
 // is the middle one: with an even number the lower of the two (middle_phase() in pipeline/features/f_scorecard.py).
+// split: two different phases are in the middle, so which one is used matters and the words say so.
 function lineUp(plan, fips) {
   const rows = plan.indices.map((index, order) => ({ ...index, order, ...plan.counties[fips][order] }));
   const lined = rows.filter((r) => r.phase !== null).sort((a, b) => a.phase - b.phase || a.order - b.order);
@@ -61,7 +64,7 @@ function lineUp(plan, fips) {
   return { rows, lined, middle, split: Boolean(other) && other.phase !== lined[middle].phase };
 }
 
-function countyTitle(place, lined, middle) {
+function countyTitle(place, lined, middle, split) {
   const low = lined[0].phase;
   const high = lined[lined.length - 1].phase;
   if (lined.length === 1) {
@@ -69,6 +72,10 @@ function countyTitle(place, lined, middle) {
   }
   if (low === high) {
     return `${place.name}: all ${lined.length} indices point to Phase ${low}`;
+  }
+  if (split) {
+    const two = lined.length === 2 ? 'its two indices' : 'the middle two';
+    return `${place.name}: ${two} point to Phases ${lined[middle].phase} and ${lined[middle + 1].phase}; the map uses ${lined[middle].phase}`;
   }
   return `${place.name}: indices span Phases ${low} to ${high}; the middle one is Phase ${lined[middle].phase}`;
 }
@@ -81,10 +88,10 @@ function county(place, plan) {
   const skipped = rows.filter((r) => r.phase === null);
   const chosen = lined[middle];
   return {
-    title: countyTitle(place, lined, middle),
-    note: 'The middle is this dashboard\'s choice. The plan gives no formula.',
+    title: countyTitle(place, lined, middle, split),
+    note: 'Below 0 is drier. Taking the middle is this dashboard\'s choice, not the plan\'s.',
     summary: `${lined.map((r) => `${r.name} ${r.value}: ${phaseName(plan, r.phase)}`).join('. ')}. `
-      + `The middle one, ${chosen.name}, sets the map color.`
+      + `${split ? 'The lower of the two middle ones' : 'The middle one'}, ${chosen.name}, sets the map color.`
       + (skipped.length ? ` Skipped: ${skipped.map((r) => `${r.name}, ${r.why}`).join('; ')}.` : ''),
     table: {
       columns: ['index', 'value', 'period', 'phase', 'sets the map color'],
@@ -104,7 +111,7 @@ function county(place, plan) {
           title: (items) => (items.length ? lined[items[0].dataIndex].name : ''),
           label: (item) => {
             const r = lined[item.dataIndex];
-            return [`${r.value}${r.words ? `, ${r.words}` : ''} (${r.when.replace(/^To /, 'to ')})`,
+            return [r.measures, `${r.value}${r.words ? `, ${r.words}` : ''} (${r.when.replace(/^To /, 'to ')})`,
               `${phaseName(plan, r.phase)} in the plan: ${r.triggers[r.phase]}`,
               r === chosen ? `The ${split ? 'lower of the two middle ones' : 'middle one'}: it sets the map color` : ''];
           },
@@ -136,18 +143,23 @@ function lanes(plan, chosenPhase, place) {
         ctx.fillRect(x, top - head, width, head);
         ctx.strokeRect(Math.round(x) + 0.5, Math.round(top - head) + 0.5, Math.round(width), Math.round(bottom - top + head) - 1);
         ctx.font = font(place.phone ? 11 : 12, 600);
-        wordsOnColor(ctx, place.phone ? `Phase ${i}` : `Phase ${i} ${phase.name}`, x + width / 2, top - head / 2 + 0.5, phase.text, place.print);
+        // The plan's name for Phase 0 sounds like a warning; it "represents the lack of drought conditions" (page E-1).
+        wordsOnColor(ctx, place.phone ? `Phase ${i}` : `Phase ${i} ${phase.name}${i ? '' : ' (no drought)'}`, x + width / 2, top - head / 2 + 0.5, phase.text, place.print);
       });
       ctx.restore();
     },
   };
 }
 
-// The words beside a chip: { near } on the side with more room, { far } on the other. The middle chip's say what it does.
+// The words beside a chip: { near } on the side with more room, { far } on the other. The middle chip's say what it does,
+// and with two different phases in the middle the other one's say that it is not used.
 // On a phone a chip holds only its value, so the index's name stands beside it too, in the longest wording that fits.
 function wordsBeside(lined, i, middle, split, phone, fits) {
   const { short, phase } = lined[i];
   if (i !== middle) {
+    if (split && i === middle + 1 && !phone) {
+      return { near: 'Higher of the two middle ones: not used' };
+    }
     const end = { [lined[0].phase]: 'Lowest', [lined[lined.length - 1].phase]: 'Highest' }[phase];
     return { near: phone ? short : (phase !== lined[middle].phase && end) || '' };
   }
@@ -171,16 +183,17 @@ function chips(lined, middle, split, place) {
       ctx.save();
       ctx.textBaseline = 'middle';
       lined.forEach((r, i) => {
-        const x = c.scales.x.getPixelForValue(r.phase + 0.5);
         const y = c.scales.y.getPixelForValue(i);
         const isMiddle = i === middle;
         const name = place.phone ? '' : `${r.short}  `;
-        const value = place.phone ? r.value.replace(' percentile', '') : r.value;
+        const value = place.phone ? r.value.replace('percentile', 'pct.') : r.value;
         ctx.font = font(size);
         const nameWidth = ctx.measureText(name).width;
         ctx.font = font(size, 700);
         const textWidth = nameWidth + ctx.measureText(value).width;
         const half = textWidth / 2 + (place.phone ? 6 : 10);
+        // In the middle of its lane, but never past the ends of the chart, where a narrow phone would cut it.
+        const x = Math.min(Math.max(c.scales.x.getPixelForValue(r.phase + 0.5), left + half + 2), right - half - 2);
         ctx.beginPath();
         ctx.roundRect(x - half, y - height / 2, 2 * half, height, height / 2);
         ctx.fillStyle = '#FFFFFF';
@@ -261,14 +274,13 @@ function skippedList(skipped, place) {
 function statewide(place, plan) {
   const state = plan.statewide;
   const total = Object.keys(plan.counties).length;
-  const rows = plan.indices.map((index, i) => ({ ...index, ...state.indices[i] })).filter((r) => r.missing < total)
+  const rows = plan.indices.map((index, order) => ({ ...index, order, ...state.indices[order] })).filter((r) => r.missing < total)
     .sort((a, b) => (b.higher - b.lower) - (a.higher - a.lower));
   if (!rows.length) {
     return { title: 'Missouri: drought plan indices', empty: 'No primary index has a value yet.' };
   }
-  const up = rows.reduce((a, b) => (b.higher > a.higher ? b : a));
-  const down = rows.reduce((a, b) => (b.lower > a.lower ? b : a));
-  const map = { short: 'Map color (middle)', name: 'The map: the middle index', counts: state.rules.middle, missing: state.no_value };
+  const absent = plan.indices.filter((index) => !rows.some((r) => r.key === index.key)).map((index) => index.short);
+  const map = { short: 'Map color (middle)', name: 'The map: the middle index', measures: 'The middle phase of each county\'s indices', counts: state.rules.middle, missing: state.no_value };
   // The map's row goes where it belongs: under the indices that point higher more often than lower.
   const at = rows.filter((r) => r.higher >= r.lower).length;
   const all = [...rows.slice(0, at), map, ...rows.slice(at)];
@@ -276,8 +288,8 @@ function statewide(place, plan) {
   const parts = [...plan.phases.map((phase, i) => ({ text: `Phase ${i}`, full: phaseName(plan, i), color: phase.color, ink: phase.text, of: (r) => r.counts[i] })),
     { text: 'No value', full: 'No value', color: NO_VALUE, ink: INK, of: (r) => r.missing }];
   return {
-    title: statewideTitle(up, down),
-    note: place.phone ? '' : `Each bar: all ${total} counties`,
+    title: statewideTitle(rows),
+    note: place.phone ? '' : `Each bar: all ${total} counties.${absent.length ? ` No values now: ${absent.join(', ')}` : ''}`,
     // A phone has room for "Phase 0", then only the numbers.
     key: parts.map(({ color, text }, i) => ({ color, text: place.phone && i ? text.replace('Phase ', '') : text })),
     summary: all.map((r) => `${r.name}: ${parts.filter((p) => p.of(r)).map((p) => `${plural(p.of(r), 'county', 'counties')} ${p.full}`).join(', ')}`).join('. ') + '.',
@@ -290,17 +302,17 @@ function statewide(place, plan) {
       datasets: parts.map((part) => ({
         label: part.full,
         data: all.map((r) => part.of(r)),
-        backgroundColor: part.color,
-        borderColor: EDGE,
-        borderWidth: 1,
-        borderSkipped: false,
+        backgroundColor: part.color,   // no border: on a phone it would cover the one county of a narrow part
+        hoverBackgroundColor: part.color,
+        hoverBorderColor: NAVY,
+        hoverBorderWidth: 2,
         barPercentage: 1,
         categoryPercentage: place.height < 120 ? 0.88 : 0.78,
         stack: 'counties',
       })),
       x: { stacked: true, min: 0, max: total, display: false },
       y: { stacked: true, display: false },
-      padding: { top: 3, right: place.phone ? 4 : 236, bottom: 3, left: place.phone ? 110 : 130 },   // room for the words beside the bars
+      padding: { top: 3, right: place.phone ? 14 : 236, bottom: 3, left: place.phone ? 110 : 130 },   // room for the words beside the bars
       options: { indexAxis: 'y' },
       interaction: { mode: 'nearest', axis: 'xy', intersect: true },
       tooltip: {
@@ -308,27 +320,94 @@ function statewide(place, plan) {
           title: (items) => (items.length ? all[items[0].dataIndex].name : ''),
           label: (item) => {
             const r = all[item.dataIndex];
-            return [`${parts[item.datasetIndex].full}: ${item.raw} of ${total} counties`,
-              r === map ? '' : `Higher than the map in ${r.higher} counties, lower in ${r.lower}`];
+            return [r.measures, `${parts[item.datasetIndex].full}: ${item.raw} of ${total} counties`,
+              r === map ? '' : `Higher than the map in ${r.higher ? plural(r.higher, 'county', 'counties') : 'no county'}, lower in ${r.lower || 'none'}`];
           },
         },
       },
-      plugins: [rowWords(all, map, parts, place.phone ? 11 : size, place)],
+      plugins: [barEdges(parts), rowWords(all, map, parts, place.phone ? 11 : size, place), countyMarks(all, map, plan)],
     }),
+    elementsOf: () => [],   // the shared outline takes a flat bar's whole row; countyMarks() outlines the county's part of it
   };
 }
 
-function statewideTitle(up, down) {
-  if (up.higher && down.lower) {
-    return `${capital(up.label)} pushes phases up; ${down.label} holds them down`;
+// rows: from the index that points higher than the map most often to the one that points lower most often.
+function statewideTitle(rows) {
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  if (rows.length === 1) {
+    return `Only ${first.label} has values today`;
   }
-  if (up.higher) {
-    return `${capital(up.label)} points higher than the map in ${up.higher} counties`;
+  const up = first.higher > first.lower;
+  const down = last.lower > last.higher;
+  if (up && down) {
+    return `${capital(first.label)} points highest; ${last.label} points lowest`;
   }
-  if (down.lower) {
-    return `${capital(down.label)} points lower than the map in ${down.lower} counties`;
+  if (up) {
+    return `${capital(first.label)} points higher than the map in ${plural(first.higher, 'county', 'counties')}`;
   }
-  return 'In every county, all the primary indices point to the same phase';
+  if (down) {
+    return `${capital(last.label)} points lower than the map in ${plural(last.lower, 'county', 'counties')}`;
+  }
+  return rows.some((r) => r.higher) ? 'No index points higher than the map more often than lower'
+    : 'In every county, the indices with a value point to the same phase';
+}
+
+// The bar's own box, and the edges of the ends of a part.
+const boxOf = (bar) => ({ x0: Math.min(bar.base, bar.x), x1: Math.max(bar.base, bar.x), top: bar.y - bar.height / 2, height: bar.height });
+
+// A line around each bar and between its parts, so white Phase 0 has an edge and the parts show in black and white. A
+// part too narrow for the line keeps its color instead.
+function barEdges(parts) {
+  return {
+    id: 'planEdges',
+    beforeDatasetsDraw(c) {
+      const { left, right } = c.chartArea;
+      const { ctx } = c;
+      ctx.save();
+      ctx.strokeStyle = EDGE;
+      ctx.lineWidth = 2;                 // the bars cover its inner half
+      c.getDatasetMeta(0).data.map(boxOf).forEach(({ top, height }) => ctx.strokeRect(left, top, right - left, height));
+      ctx.restore();
+    },
+    afterDatasetsDraw(c) {
+      const { ctx } = c;
+      ctx.save();
+      ctx.fillStyle = EDGE;
+      parts.forEach((part, d) => c.getDatasetMeta(d).data.map(boxOf).forEach(({ x0, x1, top, height }) => {
+        if (d && x1 - x0 >= MIN_PART) {
+          ctx.fillRect(x0 - 0.5, top, 1, height);
+        }
+      }));
+      ctx.restore();
+    },
+  };
+}
+
+// The county the pointer is on in the map: the part it belongs to in every row, so its indices can be read here too.
+function countyMarks(all, map, plan) {
+  return {
+    id: 'planCounty',
+    afterDatasetsDraw(c) {
+      const fips = c.$mapPlace && c.$mapPlace.fips;     // set by js/chart-panel.js
+      if (!fips || !plan.counties[fips]) {
+        return;
+      }
+      const { lined, middle } = lineUp(plan, fips);
+      const { ctx } = c;
+      ctx.save();
+      all.forEach((r, i) => {
+        const phase = r === map ? (lined.length ? lined[middle].phase : null) : plan.counties[fips][r.order].phase;
+        const { x0, x1, top, height } = boxOf(c.getDatasetMeta(phase === null ? plan.phases.length : phase).data[i]);
+        [['#FFFFFF', 5], [NAVY, 3]].forEach(([color, width]) => {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.strokeRect(x0 + 1, top + 1, Math.max(2, x1 - x0 - 2), height - 2);
+        });
+      });
+      ctx.restore();
+    },
+  };
 }
 
 // The name of each row, the number of counties in each part of its bar, the ring around the map's row, and beside each
@@ -341,15 +420,18 @@ function rowWords(all, map, parts, size, place) {
       const { ctx } = c;
       ctx.save();
       ctx.textBaseline = 'middle';
+      const unnamed = [];                 // the parts of the map's row too narrow for their number
       parts.forEach((part, d) => {
         c.getDatasetMeta(d).data.forEach((bar, i) => {
           const n = part.of(all[i]);
           const width = Math.abs(bar.x - bar.base);
-          const words = [`${part.text}: ${n} counties`, `${part.text}: ${n}`, String(n)];
+          const words = [`${part.text}: ${plural(n, 'county', 'counties')}`, `${part.text}: ${n}`, String(n)];
           ctx.font = font(size, all[i] === map ? 700 : 500);
           const text = words.slice(all[i] === map || part.color === NO_VALUE ? 0 : 2).find((t) => ctx.measureText(t).width <= width - 6);
           if (n && text) {
             wordsOnColor(ctx, text, (bar.x + bar.base) / 2, bar.y + 0.5, part.ink, place.print);
+          } else if (n && all[i] === map) {
+            unnamed.push({ n, words: words[0], atEnd: Math.max(bar.x, bar.base) >= right - 1 });
           }
         });
       });
@@ -363,9 +445,14 @@ function rowWords(all, map, parts, size, place) {
         ctx.fillStyle = r === map ? NAVY : INK;
         ctx.textAlign = 'right';
         ctx.fillText(r.short, left - 7, bars[i].y + 0.5);
-        if (!place.phone) {
-          ctx.textAlign = 'left';
-          const text = r === map ? 'Middle of each county\'s indices'
+        ctx.textAlign = 'left';
+        if (place.phone) {
+          const last = r === map && unnamed.find((part) => part.atEnd);
+          if (last) {
+            ctx.fillText(String(last.n), right + 4, bars[i].y + 0.5);
+          }
+        } else {
+          const text = r === map ? unnamed.map((part) => part.words).join(', ') || 'Middle of each county\'s indices'
             : [r.higher && `Higher than the map in ${r.higher}`, r.lower && `${r.higher ? 'lower' : 'Lower than the map'} in ${r.lower}`].filter(Boolean).join(', ') || 'Same as the map everywhere';
           ctx.fillText(text, right + 12, bars[i].y + 0.5);
         }

@@ -18,7 +18,6 @@ let places = null;
 
 const VIEW = 'plan';
 const EXAMPLE = '29091';     // Howell County, shown when no county is picked (the first county with data if not)
-const SLOT = 104;            // px, width of one place in the line of phases; also how far a mark slides
 const PLAN_PAGE = 'https://dnr.mo.gov/sites/dnr/files/vfc/2023/05/main/mo-drought-mitigation-plan-2023.pdf#page=303'; // page E-1
 
 export async function setup(ctx) {
@@ -106,13 +105,16 @@ function indexRows(fips) {
 
 // The middle phase of the indices that have one, with an even count the lower of the two middle ones: the same rule
 // as middle_phase() in pipeline/features/f_scorecard.py. Ties keep the table's order, so the line reads steadily.
+// split: the two in the middle have different phases, so taking the lower one matters.
 function lineUpPhases(rows) {
   const lined = rows.filter((r) => r.phase !== null).sort((a, b) => a.phase - b.phase || a.order - b.order);
   if (!lined.length) {
-    return { rows, lined, middle: -1, even: false, phase: null };
+    return { rows, lined, middle: -1, even: false, split: false, phase: null };
   }
   const middle = Math.floor((lined.length - 1) / 2);
-  return { rows, lined, middle, even: lined.length % 2 === 0, phase: lined[middle].phase };
+  const even = lined.length % 2 === 0;
+  const { phase } = lined[middle];
+  return { rows, lined, middle, even, split: even && lined[middle + 1].phase !== phase, phase };
 }
 
 function countyName(fips) {
@@ -153,6 +155,19 @@ function rulesTable({ lined, phase }, fips) {
       el('td', { class: 'own' }, own === null ? 'No value' : [swatch(phaseColor(own)), `Phase ${own}`])))));
 }
 
+// What a missing streamflow value can do to a county's phase, with today's numbers; '' when it would raise none.
+function missingFlow(all) {
+  const { indices, rules, without_flow: without } = planData.statewide;
+  const { missing } = indices[planData.indices.findIndex((index) => index.key === 'flow')];
+  if (!missing || !without.raised) {
+    return '';
+  }
+  const top = planView.classes.length - 1;
+  return `The ${missing} counties with no streamflow value are judged on fewer indices, which can raise their phase: without `
+    + `streamflow, ${without.raised} of the other ${all - missing} counties would come out higher today`
+    + `${without.counts[top] > rules.middle[top] ? `, and Phase ${top} would have ${without.counts[top]} counties, not ${rules.middle[top]}` : ''}. `;
+}
+
 function judgment(found, fips) {
   const { apart, lower_of_two: lowerOfTwo } = planData.statewide;
   const all = Object.keys(planData.counties).length;
@@ -160,21 +175,23 @@ function judgment(found, fips) {
   return el('section', { class: 'judgment' },
     el('h3', {}, 'The phase on this map is this dashboard\'s judgment, not a State declaration'),
     el('p', {}, el('strong', {}, 'The plan\'s part: '), 'the 2023 state drought plan gives the values of each index that '
-      + 'point to each phase, and says to use the indices together. It gives no formula for that.'),
+      + 'point to each phase. Phase 0 (Advisory) "represents the lack of drought conditions." Officials may declare a phase '
+      + 'on any one index, but the plan says the five are generally meant to be used together. It gives no formula for that.'),
     el('p', {}, el('strong', {}, 'This dashboard\'s part: '), 'it takes the middle phase of a county\'s indices.'),
     el('div', { class: 'why' },
       el('div', {}, el('h4', {}, 'Why the middle'), el('ul', {},
         reason('It uses the indices together.', 'The plan says they are "generally intended to be used in concert with '
           + 'each other" (', el('a', { href: PLAN_PAGE, target: '_blank', rel: 'noopener' }, 'Appendix E, page E-1'), ').'),
-        reason('No single index decides.', 'The plan says one index alone "does not mandate a declaration." The map shows '
-          + 'a phase only when more than half of the county\'s indices point to it or to a higher one.'),
+        reason('No single index decides.', 'The plan allows a declaration on one index, but says one alone "does not '
+          + 'mandate a declaration." The map shows a phase only when more than half of the county\'s indices point to it or '
+          + 'to a higher one.'),
         reason('The indices often disagree.', 'They measure different things over different spans of time. Today they are '
           + `two or more phases apart in ${apart} of ${all} counties.`),
         reason('When two are in the middle, the lower one is used,', 'because only half of the indices reach the higher '
           + `one. Using the higher one would raise ${lowerOfTwo} ${lowerOfTwo === 1 ? 'county' : 'counties'} today.`))),
       rulesTable(found, fips)),
-    el('p', {}, el('strong', {}, 'What it can miss: '), 'an index far above the others is outvoted. The chart under the '
-      + 'map shows where every index points, so you can weigh them yourself.'));
+    el('p', {}, el('strong', {}, 'What it can miss: '), `an index far above the others is outvoted. ${missingFlow(all)}`
+      + 'The chart under the map shows where every index points, so you can weigh them yourself.'));
 }
 
 // ---------------------------------------------------------------- the window
@@ -183,32 +200,35 @@ function swatch(color) {
   return el('i', { class: 'plan-swatch', style: `background:${color}`, 'aria-hidden': 'true' });
 }
 
+// Each index's value and the trigger values of every phase, the matching one outlined. A phone has no room for five
+// phases side by side: there only the outlined one shows, with its phase in words (.plan-narrow in plan.css).
 function lookupTable({ rows }) {
   const head = el('tr', {}, el('th', { scope: 'col' }, 'Index'), el('th', { scope: 'col' }, 'Value now'),
     planView.classes.map((c, i) => el('th', { scope: 'col' },
       el('i', { class: 'strip', style: `background:${phaseColor(i)}`, 'aria-hidden': 'true' }),
-      `Phase ${i}`, el('span', {}, c[1].replace(/^Phase \d /, '')))));
+      `Phase ${i}`, el('span', {}, c[1].replace(/^Phase \d /, '')))),
+    el('th', { scope: 'col', class: 'plan-narrow' }, 'Points to'));
   const lines = rows.map((row) => el('tr', { class: row.phase === null ? 'skipped' : '' },
-    el('th', { scope: 'row' }, row.name, row.phase === null ? el('span', {}, `Skipped: ${row.why}`) : null),
+    el('th', { scope: 'row' }, row.name, el('span', {}, row.phase === null ? `Skipped: ${row.why}` : row.measures)),
     el('td', { class: 'value' }, row.phase === null ? 'No value' : row.value, row.when ? el('span', {}, row.when) : null),
     row.triggers.map((range, i) => (i === row.phase
-      ? el('td', { class: 'match' }, swatch(phaseColor(i)), range, el('span', { class: 'plan-unseen' }, ' (matches)'))
+      ? el('td', { class: 'match' }, swatch(phaseColor(i)), el('b', { class: 'plan-narrow' }, `Phase ${i}`),
+        el('span', { class: 'range' }, range), el('span', { class: 'plan-unseen' }, ' (matches)'))
       : el('td', {}, range)))));
-  return el('div', { class: 'plan-scroll' },
-    el('table', {}, el('caption', { class: 'plan-unseen' }, 'Trigger values of Table E1 for each primary index'),
-      el('thead', {}, head), el('tbody', {}, lines)));
+  return el('table', { class: 'lookup' },
+    el('caption', { class: 'plan-unseen' }, 'Trigger values of Table E1 for each primary index'),
+    el('thead', {}, head), el('tbody', {}, lines));
 }
 
-function lineUp({ lined, middle, even }) {
+function lineUp({ lined, middle, even, split }) {
   const byOrder = [...lined].sort((a, b) => a.order - b.order);
   const marks = lined.map((row, i) => el('li', { class: i === middle ? 'chosen' : '', 'data-from': byOrder.indexOf(row) },
     el('b', { class: row.phase > 2 ? 'dark' : '', style: `background:${phaseColor(row.phase)}` },
       el('span', { class: 'plan-unseen' }, 'Phase '), String(row.phase)),
     el('span', {}, row.short)));
-  const tie = even && lined[middle].phase === lined[middle + 1].phase;
-  const label = !even ? 'Middle' : tie ? 'Middle two, the same' : 'Middle two, lower one is used';
-  return el('div', { class: 'line', style: `--slot:${SLOT}px` }, el('ol', {}, marks),
-    el('div', { class: 'bracket', style: `margin-left:${middle * SLOT}px;width:${(even ? 2 : 1) * SLOT}px` }, label));
+  const label = !even ? 'Middle' : split ? 'Middle two, lower one is used' : 'Middle two, the same';
+  return el('div', { class: 'line', style: `--marks:${lined.length};--first:${middle};--wide:${even ? 2 : 1}` },
+    el('ol', {}, marks), el('div', { class: 'bracket' }, label));
 }
 
 function answer(found, fips) {
@@ -218,7 +238,7 @@ function answer(found, fips) {
   }
   const list = found.lined.map((r) => r.phase).join(', ');
   return el('div', { class: 'answer', 'data-phase': String(found.phase) },
-    el('div', {}, `${found.even ? 'Lower middle' : 'Middle'} of ${list}`),
+    el('div', {}, `${found.split ? 'Lower middle' : 'Middle'} of ${list}`),
     el('strong', {}, swatch(phaseColor(found.phase)), `Points to ${phaseName(found.phase)}`),
     el('div', {}, `The color of ${countyName(fips)} on the map`));
 }
@@ -302,7 +322,7 @@ function slide() {
     return;
   }
   body.querySelectorAll('.line li').forEach((mark, i) => {
-    const from = (Number(mark.dataset.from) - i) * SLOT;
+    const from = (Number(mark.dataset.from) - i) * mark.offsetWidth;
     if (from) {
       mark.animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }],
         { duration: 650, delay: 350, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
@@ -321,8 +341,8 @@ function show(fips) {
   body.replaceChildren(...[note,
     judgment(found, fips),
     step(1, 'Match each index to a phase',
-      'Table E1 of the plan lists the values that point to each phase. The outlined box holds this county\'s latest '
-      + 'value.', lookupTable(found)),
+      'Table E1 of the plan lists the values that point to each phase. The outlined box is the one that holds this '
+      + 'county\'s latest value. For precipitation, Palmer and Crop Moisture, below 0 is drier than normal.', lookupTable(found)),
     step(2, 'Put the phases in order and take the middle one',
       'The middle is this dashboard\'s choice. An index with no value is skipped.',
       el('div', { class: 'result', 'aria-live': 'polite' }, found.lined.length ? lineUp(found) : null,

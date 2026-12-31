@@ -26,7 +26,7 @@ PRIMARY = ["U.S. Drought Monitor", "Precipitation (SPI)", "Palmer index (PDSI)",
            "Streamflow (28-day)"]
 PURE = ["PLAN_PHASES", "PLAN_SPI_EDGES", "PLAN_PDSI_EDGES", "PLAN_CMI_EDGES", "PLAN_EDDI_EDGES", "PLAN_EDDI_LOW",
         "phase_at_or_below", "usdm_phase", "flow_phase", "eddi_percentile", "eddi_phase", "eddi_words",
-        "middle_phase"]
+        "middle_phase", "middle_name"]
 
 
 def load(name):
@@ -99,9 +99,10 @@ class TriggerTable(unittest.TestCase):
             self.assertEqual((self.f["eddi_phase"](pct), self.f["eddi_words"](pct)), (phase, words), f"z {z}")
 
     def test_middle_phase_ties_go_lower(self):
-        for phases, middle in (([0, 1, 1, 1, 2], 1), ([0, 0, 2, 4], 0), ([2, 2, 3, 3], 2), ([3, None, 0, None, None], 0),
-                               ([None] * 5, None)):
-            self.assertEqual(self.f["middle_phase"](phases), middle, phases)
+        for phases, middle, name in (([0, 1, 1, 1, 2], 1, "Middle"), ([0, 0, 2, 4], 0, "Lower middle"),
+                                     ([2, 2, 3, 3], 2, "Lower middle"), ([0, 1, 1, 4], 1, "Middle"),
+                                     ([3, None, 0, None, None], 0, "Lower middle"), ([None] * 5, None, "Middle")):
+            self.assertEqual((self.f["middle_phase"](phases), self.f["middle_name"](phases)), (middle, name), phases)
 
 
 @unittest.skipUnless(os.path.exists(VIEW_FILE), "views/plan.json not written yet (run the pipeline first)")
@@ -144,8 +145,8 @@ class PlanFiles(unittest.TestCase):
         html = load("legend.json")["plan"]
         self.assertIn("2023 drought plan phases", html)
         self.assertIn(html_text("This dashboard's reading, not a declaration"), html)
-        for label in PHASES:
-            self.assertIn(label, html)
+        for label in ["Phase 0 Advisory (no drought)"] + PHASES[1:]:
+            self.assertIn(f"{label}</span>", html)
 
     def phases_in_primary_table(self, html):
         primary = html.split("Also watched, not counted")[0]
@@ -161,22 +162,36 @@ class PlanFiles(unittest.TestCase):
             middle = phases[(len(phases) - 1) // 2] if phases else None
             self.assertEqual(self.view["fips"][fips], middle, f"{fips} map color and panel disagree")
             if phases:
-                summary = f"Middle of {len(phases)} indices: Phase {middle} " if len(phases) > 1 else \
+                name = "Middle" if phases[len(phases) // 2] == middle else "Lower middle"
+                summary = f">{name} of {len(phases)} indices: Phase {middle} " if len(phases) > 1 else \
                     f"The one index with a value points to Phase {middle} "
                 self.assertIn(summary, html, f"{fips} has no summary line")
 
-    def test_statewide_panel_counts_counties(self):
+    def test_uncounted_rows_have_no_phase_color(self):
+        """A Phase 4 block of an index that does not count would outshine the county's own phase."""
+        for fips in self.counties:
+            counted, uncounted = self.panels[fips]["plan"]["nums_html"].split("Also watched, not counted")
+            self.assertNotIn("background:", uncounted, fips)
+            self.assertNotIn("not counted", counted, fips)
+            self.assertEqual(len(re.findall(r">Phase \d<br>not counted</td>", uncounted)), uncounted.count(">Phase "), fips)
+
+    def test_statewide_panel_names_counties(self):
         html = self.panels["29000"]["plan"]["nums_html"]
         colored = [p for p in self.view["fips"].values() if p is not None]
         top = [self.counties[f] for f, p in self.view["fips"].items() if p == max(colored)]
         self.assertRegex(html, rf"In [^<]+, the primary indices point to Phase {max(colored)} \(|In every county")
         if max(colored) and len(top) <= 3:             # few enough to be named
             self.assertTrue(all(html_text(name) in html for name in top), top)
-        for phase in range(5):
-            n = colored.count(phase)
-            self.assertIn(f"{PHASES[phase][:7]} ({PHASES[phase][8:]})</td><td style=\"padding:1px 0 1px 8px;"
-                          f"border-bottom:1px solid #EDF0F3;text-align:right\">{n} {'county' if n == 1 else 'counties'}",
-                          html)
+        for phase in (max(colored), max(colored) - 1):   # the two highest phases, unless the summary line names them all
+            mine = [self.counties[f] for f, p in self.view["fips"].items() if p == phase]
+            if phase < 1 or not mine or (phase == max(colored) and len(mine) <= 3):
+                continue
+            head = f"{PHASES[phase][:7]} ({PHASES[phase][8:]}): {len(mine)} {'county' if len(mine) == 1 else 'counties'}</div>"
+            self.assertIn(head, html)
+            if len(mine) <= 40:
+                listed = re.sub(r"<[^>]+>", "|", html.split(head)[1]).strip("|").split("|")[0].split(", ")
+                self.assertEqual(sorted(listed), sorted(html_text(name.removesuffix(" County")) for name in mine))
+        self.assertNotIn("statewide values", html, "the plan works county by county")
 
     def test_wording(self):
         for fips, by_view in self.panels.items():
@@ -187,13 +202,13 @@ class PlanFiles(unittest.TestCase):
     def test_crop_moisture_index_note_or_source(self):
         """The Crop Moisture Index row explains NOAA's discontinued tables, or (when values come back) has a Sources row."""
         note = "Not available: NOAA stopped publishing it"
-        explained = all(note in by_view["plan"]["nums_html"] for by_view in self.panels.values())
+        explained = all(note in self.panels[fips]["plan"]["nums_html"] for fips in self.counties)
         has_source = any(s["data"] == "Crop Moisture Index" for s in self.meta["sources"])
-        self.assertTrue(explained != has_source, "either every panel explains, or there are values and a Sources row")
+        self.assertTrue(explained != has_source, "either every county's panel explains, or there are values and a Sources row")
 
     def test_sources_rows(self):
         data = {s["data"]: s for s in self.meta["sources"]}
-        for name in ("Precipitation index (SPI) and statewide Palmer index, for the plan indices",
+        for name in ("Precipitation index (SPI), for the plan indices",
                      "Evaporative demand, 1 and 4 weeks", "Streamflow, 28-day average percentile"):
             self.assertIn(name, data)
             self.assertTrue(data[name]["latest"])

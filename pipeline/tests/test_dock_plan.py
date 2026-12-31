@@ -28,7 +28,7 @@ def number(text):
 def in_range(value, printed):
     """True when a value ("D3", "-4.88", "17th percentile") lies in a range as Table E1 prints it."""
     if value == "No drought":
-        return printed == "None"
+        return printed == value
     if value.startswith("D"):
         return value in printed.split(" or ")
     v = number(value)
@@ -52,6 +52,7 @@ class DockPlan(unittest.TestCase):
         cls.phases = {f: sorted(r["phase"] for r in rows if r["phase"] is not None)
                       for f, rows in cls.plan["counties"].items()}
         cls.middle = {f: p[(len(p) - 1) // 2] if p else None for f, p in cls.phases.items()}
+        cls.split = {f for f, p in cls.phases.items() if len(p) % 2 == 0 and p and p[len(p) // 2 - 1] != p[len(p) // 2]}
 
     def counts(self, phases):
         phases = list(phases)
@@ -89,8 +90,40 @@ class DockPlan(unittest.TestCase):
                                           "lowest": self.counts(p[0] for p in seen)})
         self.assertEqual(state["no_value"], 115 - len(seen))
         self.assertEqual(state["apart"], sum(p[-1] - p[0] > 1 for p in seen))
-        self.assertEqual(state["lower_of_two"],
-                         sum(len(p) % 2 == 0 and p[len(p) // 2 - 1] != p[len(p) // 2] for p in seen))
+        self.assertEqual(state["lower_of_two"], len(self.split))
+
+    def test_what_a_missing_streamgage_can_do(self):
+        """The window says how many counties would come out higher had none a streamflow value."""
+        flow = [i["key"] for i in self.plan["indices"]].index("flow")
+        without = {}
+        for fips, rows in self.plan["counties"].items():
+            have = sorted(r["phase"] for i, r in enumerate(rows) if i != flow and r["phase"] is not None)
+            without[fips] = have[(len(have) - 1) // 2] if have else None
+        self.assertEqual(self.plan["statewide"]["without_flow"],
+                         {"counts": self.counts(p for p in without.values() if p is not None),
+                          "raised": sum(p is not None and self.middle[f] is not None and p > self.middle[f]
+                                        for f, p in without.items())})
+
+    def test_skipped_streamflow_says_the_true_reason(self):
+        """No streamgage, too few recent days, or too short a record: checked against the gages of the map and, when
+        the saved download is here, against each gage's years of record."""
+        gages = {f["properties"]["fips"] for f in load("gages.geojson")["features"]}
+        saved = os.path.join(ROOT, "pipeline", "cache", "source_plan_flow28.json")
+        records = {}
+        if os.path.exists(saved):
+            with open(saved, encoding="utf-8") as f:
+                kept = json.load(f)
+            for gage in (kept.get("data") or kept)["gages"]:
+                records.setdefault(gage["fips"], []).append(gage)
+        for fips, rows in self.plan["counties"].items():
+            row = rows[[i["key"] for i in self.plan["indices"]].index("flow")]
+            if row["phase"] is not None:
+                continue
+            self.assertEqual(row["why"] == "no streamgage in the county", fips not in gages, (fips, row["why"]))
+            years = [g["years"] for g in records.get(fips, [])]
+            if fips in gages and years:
+                self.assertEqual(row["why"], "too few recent days of flow data" if max(years) >= 10 else
+                                 "less than 10 years of flow data", fips)
 
     def test_counts_per_index(self):
         for i, row in enumerate(self.plan["statewide"]["indices"]):
@@ -106,19 +139,42 @@ class DockPlan(unittest.TestCase):
             self.assertNotRegex(text, r"\bis in Phase\b|\bNone\b|\bnan\b|—", fips)
             self.assertNotIn("Drought covers", text, "the Drought Monitor's paragraph is for its own view")
             phases = self.phases.get(fips)
-            if phases and phases[0] != phases[-1]:
+            if not phases:
+                continue
+            mine = self.middle[fips]
+            self.assertEqual("In the plan, Phase 0 means no drought conditions." in text, mine == 0, fips)
+            above, below = phases[-1] - mine, mine - phases[0]
+            if above != below:
+                far = phases[-1] if above > below else phases[0]
+                self.assertRegex(text, rf" (is|are) farthest from the middle, at Phase {far}\.", fips)
+            elif above:
                 self.assertRegex(text, rf"points? highest \(Phase {phases[-1]}\); .+ points? lowest \(Phase {phases[0]}\)\.")
+            higher = sum(p is not None and p > mine for p in self.middle.values())
+            self.assertRegex(text, rf"{higher or 'No'} (county|counties) points? to a higher phase\.$", fips)
         apart = self.plan["statewide"]["apart"]
         self.assertIn(f"In {apart} of 115 counties, the indices are two or more phases apart" if apart else
                       "In no county are the indices two or more phases apart", self.panels["29000"]["plan"]["take_html"])
 
+    def test_where_the_phases_are_highest(self):
+        """A band from the west to the east of the state is named by its end counties, never as a single region."""
+        counties = {f["properties"]["fips"]: f["properties"] for f in load("counties.geojson")["features"]}
+        text = re.sub(r"<[^>]+>", "", self.panels["29000"]["plan"]["take_html"])
+        top = max(p for p in self.middle.values() if p is not None)
+        high = sorted((f for f, p in self.middle.items() if p is not None and p >= min(top, 3)), key=lambda f: counties[f]["cx"])
+        if top and counties[high[0]]["cx"] < -93.6 and counties[high[-1]]["cx"] > -91.5:
+            self.assertIn(f"from {counties[high[0]]['county_name']} to {counties[high[-1]]['county_name']}.", text)
+        elif top:
+            self.assertRegex(text, r"^The phases are highest in [a-z-]+ Missouri\.")
+
     def test_hover(self):
         hover = load("hover.json")["plan"]
-        self.assertIn("Not a declaration", hover["what"])
+        self.assertRegex(hover["what"], r"^Plan indices, [A-Z][a-z]+ to [A-Z][a-z]{2} \d{1,2}\. Not a declaration\.$",
+                         "the values are of different ages: the oldest month and the newest day")
         for fips, phases in self.phases.items():
             if len(phases) > 1:
                 n = phases.count(self.middle[fips])
-                self.assertTrue(hover["fips"][fips][0].startswith(f"Middle of {len(phases)} indices; {n} point"), fips)
+                name = "Lower middle" if fips in self.split else "Middle"
+                self.assertTrue(hover["fips"][fips][0].startswith(f"{name} of {len(phases)} indices; {n} point"), fips)
 
 
 if __name__ == "__main__":

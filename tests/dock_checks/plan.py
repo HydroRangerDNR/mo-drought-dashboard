@@ -34,7 +34,7 @@ def check(c, lab, base):
     def load(path):
         return json.load(urllib.request.urlopen(f'{base}data/{path}'))
     panels, view = load('panels.json'), load('views/plan.json')
-    phases, wrong = {}, []
+    phases, wrong, takes_lower = {}, [], 0
     for fips, color in view['fips'].items():
         values = card_values(panels[fips]['plan']['nums_html'])
         phases[fips] = {i: phase_of(i, v) if v else None for i, v in values.items()}
@@ -50,13 +50,22 @@ def check(c, lab, base):
         chosen = [row[3] for row in drawn.values() if row[4] == 'yes']
         if middle != color or chosen != ([] if middle is None else [middle]):
             wrong.append((fips, 'middle', middle, color, chosen))
-        if middle is not None and len(have) > 1 and have[0] != have[-1] \
-                and not facts['title'].endswith(f'Phases {have[0]} to {have[-1]}; the middle one is Phase {middle}'):
-            wrong.append((fips, facts['title']))
+        if middle is None:
+            continue
+        other = have[len(have) // 2]        # with an even number of indices, the higher of the two in the middle
+        takes_lower += other != middle
+        ending = f'point to Phases {middle} and {other}; the map uses {middle}' if other != middle else \
+            f'point to Phase {middle}' if have[0] == have[-1] else \
+            f'Phases {have[0]} to {have[-1]}; the middle one is Phase {middle}'
+        if len(have) > 1 and not facts['title'].endswith(ending):
+            wrong.append((fips, facts['title'], ending))
+        if ('lower of the two middle ones' in facts['summary']) != (other != middle):
+            wrong.append((fips, facts['summary']))
     c.check('plan: every county\'s indices, phases and middle agree with the card, Table E1 and the map color',
             len(phases) == 115 and not wrong, wrong[:4])
 
-    rows = {row[0]: row[1:] for row in lab.build('plan', STATEWIDE)['table']['rows']}
+    facts = lab.build('plan', STATEWIDE)
+    rows = {row[0]: row[1:] for row in facts['table']['rows']}
     colors = list(view['fips'].values())
     expected = {'The map: the middle index': [colors.count(p) for p in range(5)] + [colors.count(None), '', '']}
     for index, name in INDICES.items():
@@ -67,3 +76,19 @@ def check(c, lab, base):
                               sum(p > m for p, m in have), sum(p < m for p, m in have)]
     c.check('plan: statewide, the counties each index puts in each phase, above and below the map', rows == expected,
             {k: (rows.get(k), expected.get(k)) for k in {*rows, *expected} if rows.get(k) != expected.get(k)})
+
+    # The title names the first and the last row: the indices that most often point higher and lower than the map.
+    net = {name: row[6] - row[7] for name, row in expected.items() if row[6] != ''}
+    order = [row[0] for row in facts['table']['rows'] if row[0] in net]
+    c.check('plan: statewide, the rows run from the index that points highest to the one that points lowest',
+            [net[name] for name in order] == sorted(net.values(), reverse=True), [(n, net[n]) for n in order])
+    words = re.fullmatch(r'(.+) points highest; (.+) points lowest', facts['title'])
+    if len(order) > 1 and net[order[0]] > 0 > net[order[-1]]:
+        named = [w.lower().removeprefix('the ') for w in words.groups()] if words else []
+        c.check('plan: statewide, the title names the first and the last row',
+                len(named) == 2 and named[0] != named[1] and all(w in n.lower() for w, n in zip(named, (order[0], order[-1]))),
+                (facts['title'], order))
+
+    file = load('dock/plan.json')['statewide']
+    c.check('plan: the counties where the lower of two middle phases is used', file['lower_of_two'] == takes_lower,
+            (file['lower_of_two'], takes_lower))

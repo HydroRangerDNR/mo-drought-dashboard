@@ -583,9 +583,7 @@ def lake_feature(n):
         "lines": popup_lines(n),
         "link": lake["link"],
         "link_text": "Ameren lake level reports" if lake["operator"] == "Ameren Missouri" else "Corps of Engineers lake data",
-        "fips": fips_at(lake["lon"], lake["lat"]),
-        # every county the lake is in, the one with the most of it first (the page's headline of a county)
-        "counties": sorted(LAKE_COUNTIES[lake["id"]], key=lambda f: -LAKE_COUNTIES[lake["id"]][f])})
+        "fips": fips_at(lake["lon"], lake["lat"])})
 
 
 def series_for_days(days_by_date, first_day, rounder):

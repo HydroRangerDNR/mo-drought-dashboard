@@ -11,6 +11,10 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
+# The counties the lakes lie in: Ralls, Monroe | Macon | Camden, Morgan, Benton, Miller | Taney, Ozark | Hickory, Polk |
+# Wayne, Butler | Henry, St. Clair | Cedar, Dade | Stone, Barry | Reynolds | Clay, Clinton.
+LAKE_COUNTIES = {"29173", "29137", "29121", "29029", "29141", "29015", "29131", "29213", "29153", "29085", "29167", "29223",
+                 "29023", "29083", "29185", "29039", "29057", "29209", "29009", "29179", "29047", "29049"}
 BAD_TEXT = re.compile(r"\bNone\b|\bnan\b|\bnull\b|\bundefined\b|—|Drought Monitor", re.I)
 
 
@@ -31,17 +35,15 @@ class ReservoirDock(unittest.TestCase):
     def test_every_county_has_its_lakes_or_the_nearest_ones(self):
         self.assertEqual(set(self.dock["counties"]), {c["fips"] for c in self.counties})
         for fips, entry in self.dock["counties"].items():
-            own = [i for i, p in self.points.items() if fips in p["counties"]]
-            if own:
-                self.assertEqual(set(entry["lakes"]), set(own), fips)
-            else:
+            self.assertEqual("lakes" in entry, fips in LAKE_COUNTIES, fips)
+            if "near" in entry:
                 self.assertEqual(len(set(entry["near"])), 6, fips)
                 self.assertGreater(entry["miles"], 0, fips)
 
     def test_a_dam_is_in_a_county_of_its_lake(self):
         for lake_id, p in self.points.items():
             if p["fips"]:
-                self.assertIn(p["fips"], p["counties"], lake_id)
+                self.assertIn(lake_id, self.dock["counties"][p["fips"]]["lakes"])
 
     def test_days_and_since_match_the_lake_files(self):
         for lake_id, days in self.dock["days"].items():

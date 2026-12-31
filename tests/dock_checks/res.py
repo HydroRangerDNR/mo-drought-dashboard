@@ -84,8 +84,10 @@ def check_counties(c, lab, base, points):
             f'({len(LAKE_COUNTIES)} counties)', not wrong, wrong[:3])
 
     shapes = [f['properties'] for f in fetch(base, 'counties.geojson')['features']]
-    has_lake = {fips for p in points for fips in p['properties']['counties']}
-    wrong = []
+    counties = fetch(base, 'dock/res.json')['counties']
+    has_lake = {fips for fips, entry in counties.items() if 'lakes' in entry}
+    wrong = [('the county of a dam has no lake', p['properties']['id']) for p in points
+             if p['properties']['fips'] and p['properties']['fips'] not in has_lake]
     for county in shapes:
         if county['fips'] in has_lake:
             continue

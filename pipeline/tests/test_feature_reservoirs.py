@@ -21,8 +21,7 @@ LAKES = {"truman", "stockton", "pomme_de_terre", "smithville", "long_branch", "r
          "table_rock", "bull_shoals", "norfork", "clearwater", "wappapello", "mark_twain"}
 RIVER_COUNTIES = 25     # Missouri counties on the Missouri River
 BAD_TEXT = re.compile(r"\bNone\b|\bNaN\b|\bnan\b|\bundefined\b|\bnull\b")
-POINT_KEYS = {"id", "name", "color", "shape", "size", "hover_line", "kind_label", "lines", "link", "link_text", "fips",
-              "counties"}
+POINT_KEYS = {"id", "name", "color", "shape", "size", "hover_line", "kind_label", "lines", "link", "link_text", "fips"}
 
 
 def load(name):

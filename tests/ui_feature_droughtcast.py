@@ -105,6 +105,18 @@ def drought_site(forecast):
     return next(iter(forecast['sites']))
 
 
+def site_in_the_open(page, forecast):
+    """A streamgage a finger can reach on the phone's map: not under a button or card, and with no other one near it. In
+    drought in week 1 when there is such a one."""
+    dry = [n for n, s in forecast['sites'].items() if s['cls'][0] in ('extreme', 'severe', 'moderate')]
+    order = dry + [n for n in forecast['sites'] if n not in dry]
+    return u.js(page, f'''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect(); const at = new Map();
+      m.querySourceFeatures("view-dcast").forEach((f) => {{ const p = m.project(f.geometry.coordinates);
+        at.set(f.properties.id, [p.x + r.left, p.y + r.top]); }});
+      return {json.dumps(order)}.find((id) => at.has(id) && document.elementFromPoint(...at.get(id)) === m.getCanvas()
+        && [...at].every(([other, q]) => other === id || Math.hypot(q[0] - at.get(id)[0], q[1] - at.get(id)[1]) > 24)) || null;''')
+
+
 def rects_overlap(a, b):
     return not (a['right'] <= b['left'] or b['right'] <= a['left'] or a['bottom'] <= b['top'] or b['bottom'] <= a['top'])
 
@@ -422,7 +434,7 @@ def test_phone(c, browser, base, out, forecast, errors):
             u.js(page, WEEK_PARAM) == '8' and tip.startswith(forecast['weeks'][7]['label']) and f'{dry} of ' in tip,
             (u.js(page, WEEK_PARAM), tip))
     page.screenshot(path=f'{out}/dcast-phone-chart-tap.png')
-    site_no = drought_site(forecast)
+    site_no = site_in_the_open(page, forecast)
     p = u.js(page, POINT_XY.format(json.dumps(site_no)))
     page.touchscreen.tap(p['x'], p['y'])
     u.wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')

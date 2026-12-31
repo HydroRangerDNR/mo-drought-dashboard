@@ -131,18 +131,24 @@ function watchNumbers() {
   new MutationObserver(() => rewriteChangeRow(nums)).observe(nums, { childList: true, subtree: true });
 }
 
+// Resolves once the styles are in (or failed to load), so the list is never drawn unstyled and then rearranged,
+// which would count as a layout shift.
 function addStyleSheet() {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = new URL('./dmcard.css', import.meta.url).href;
-  document.head.append(link);
+  return new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL('./dmcard.css', import.meta.url).href;
+    link.addEventListener('load', resolve);
+    link.addEventListener('error', resolve);
+    document.head.append(link);
+  });
 }
 
 export async function setup(context) {
   ctx = context;
-  addStyleSheet();
   watchNumbers();
-  const [data, places] = await Promise.all([ctx.data.optional('dm_weekly.json'), ctx.data.optional('places.json')]);
+  const [data, places] = await Promise.all([ctx.data.optional('dm_weekly.json'), ctx.data.optional('places.json'),
+    addStyleSheet()]);
   weekly = data && data.county_worst && data.weeks ? data : null;
   Object.entries(places || {}).forEach(([fips, p]) => { names[fips] = p.county_name; });
   ctx.state.subscribe(draw);

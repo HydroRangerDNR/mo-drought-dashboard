@@ -16,6 +16,7 @@ from collections import Counter
 
 DAILY_URL = "https://water.noaa.gov/resources/downloads/precip/stageIV"
 DAILY_DAYS = 123               # days kept: the 120-day window, and a few more in case the newest file is late
+DAILY_TIME_BUDGET = 300        # seconds for the files (3.5 MB each): about 6 on most days, all 123 at the first run
 RECHECK_DAYS = 5               # the NWS corrects the newest days, so these are downloaded again at every run
 D120_DAYS, R7_DAYS = 120, 30   # days in each chart
 WET, GOOD_RAIN = 0.01, 0.25    # inches in a day: "it rained" (the map's first class), and a rain that helps
@@ -68,8 +69,11 @@ def fetch_rain_daily(counties):
     each county as fetch_observed_rain uses, so the days add up to the card's totals."""
     points = [(c["fips"], *rain_cell(*p)) for c in counties for p in c["samples"][:3]]
     cells = [p[1:] for p in points]
+    deadline = time.time() + DAILY_TIME_BUDGET
 
     def day_values(day):
+        if time.time() > deadline:
+            raise RuntimeError("time budget used up")
         name = f"nws_precip_1day_{day:%Y%m%d}_conus.tif"
         data = http_get(f"{DAILY_URL}/{day:%Y/%m/%d}/{name}", expect="bytes", timeout=NOAA_TIMEOUT, tries=2)
         means = []
@@ -83,6 +87,8 @@ def fetch_rain_daily(counties):
     kept = (load_cache("source_rain_daily.json") or {}).get("days", {})
     wanted = [TODAY - n * ONE_DAY for n in range(DAILY_DAYS)]
     days = {d.isoformat(): kept[d.isoformat()] for d in wanted[RECHECK_DAYS:] if d.isoformat() in kept}
+    yesterday = TODAY - ONE_DAY
+    days[yesterday.isoformat()] = day_values(yesterday)        # first, so a service that is down fails at once
     failed = {}
     for day, values in parallel(day_values, [d for d in wanted if d.isoformat() not in days], workers=4):
         if isinstance(values, Exception) and day.isoformat() in kept:

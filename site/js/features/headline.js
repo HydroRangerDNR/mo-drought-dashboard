@@ -590,16 +590,19 @@ function drawPipelineHero(hero, place) {
   hero.replaceChildren(box);
 }
 
-// The text with each date ("Dec 31", "Jan 5-9") on one line, so a narrow card never leaves "31" alone on the next one.
-function wholeDates(text) {
-  return text.split(new RegExp(`(${SHORT_DATE.source})`)).map((piece, i) => {
+// The text with each date ("Dec 31", "Jan 5-9") and range ("5th-10th") whole on one line, so a narrow card never leaves
+// "31" or "10th" alone on the next one.
+const KEEP_WHOLE = new RegExp(`(${SHORT_DATE.source}|\\b\\d+(?:st|nd|rd|th)?-\\d+(?:st|nd|rd|th)\\b)`);
+
+function wholePieces(text) {
+  return text.split(KEEP_WHOLE).map((piece, i) => {
     if (i % 2 === 0) {
       return piece;
     }
-    const date = document.createElement('span');
-    date.className = 'nowrap';
-    date.textContent = piece;
-    return date;
+    const whole = document.createElement('span');
+    whole.className = 'nowrap';
+    whole.textContent = piece;
+    return whole;
   });
 }
 
@@ -618,7 +621,7 @@ function drawViewHero(hero, kicker, line, view) {
     .forEach(([text, style]) => {
       const part = document.createElement('div');
       part.style.cssText = style;
-      part.append(...wholeDates(text));
+      part.append(...wholePieces(text));
       lines.append(part);
     });
   box.append(lines);

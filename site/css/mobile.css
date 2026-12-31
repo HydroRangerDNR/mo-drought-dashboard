@@ -215,9 +215,7 @@
   }
 
   .legend-label {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.15; /* "90-110% (near normal)" takes two lines beside its share */
   }
 
   /* ---------- the button for the numbers, in the open corner below the state ---------- */

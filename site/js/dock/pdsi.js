@@ -120,7 +120,7 @@ export function build(place, [data]) {
 
   return {
     title: titleOf(who, now, month, spells.find((s) => s.to === shown - 2)),
-    note: place.statewide ? 'By month: the average of the county values (NOAA). 0 is normal for the place and season'
+    note: place.statewide ? 'By month: the average of the counties (NOAA). 0 is normal for the season'
       : 'By month (NOAA). 0 is normal for the place and season',
     summary: `One column per month, ${label(0)} to ${label(shown - 1)}, down for drier than normal and up for wetter. Lowest `
       + `${signed(low)} in ${label(values.indexOf(low))}, highest ${signed(high)} in ${label(values.indexOf(high))}, latest `

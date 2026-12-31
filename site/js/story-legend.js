@@ -47,6 +47,7 @@ function row(swatch, label, share) {
   mark.style.background = swatch.style.background || swatch.style.backgroundColor;
   const name = document.createElement('span');
   name.className = 'legend-label';
+  name.title = label; // the whole pipeline label, also where a phone shows it short
   // "D2 Severe drought": the last word in a span of its own, so a phone can show the short "D2 Severe".
   const tail = /^(D\d .+)( drought)$/.exec(label);
   if (tail) {

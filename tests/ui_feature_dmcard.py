@@ -4,7 +4,9 @@
 It checks, against the data files read here on their own (dm_weekly.json, places.json, panels.json, meta.json):
 "Most severe now, past 12 months" on the Drought Monitor view statewide (the six counties, their order, every strip
 color of every week, a click picks the county), that the list is absent for a county, on other views and while Better or
-worse is on; the rewritten "Counties better or worse" row ("83 better, 0 worse (4 weeks)" from "0 / 83"); the notes
+worse is on; a county picked from the keyboard leaves the focus on "All of Missouri", not the page; the row reworded
+as mock-up v4 has it ("Counties since 4 weeks ago | 83 better, 0 worse" from "... | 0 / 83", the pipeline's words kept
+as the tooltip); the notes
 folded under "About this map" (closed at first, the pipeline's words verbatim once opened); that the card's feature
 blocks come in the fixed order (view blocks first, right after the page's numbers); the fit at 1440x900, 1280x650 and
 390x844; no NaN, null, undefined or None on screen and no console errors. Screenshots go to --out.
@@ -50,6 +52,13 @@ ORDER = '''
 
 ROWS = '''
   return [...document.querySelectorAll("#nums tr")].map((r) => [...r.cells].map((c) => c.textContent.trim()));'''
+
+TIPS = '''
+  return [...document.querySelectorAll("#nums tr")].map((r) => [...r.cells].map((c) => c.title));'''
+
+FOCUS = '''
+  const a = document.activeElement;
+  return a ? { tag: a.tagName, id: a.id, cls: a.className, text: a.textContent.trim().slice(0, 40) } : null;'''
 
 ABOUT = '''
   const d = document.getElementById("sidebar-about"); const n = document.getElementById("sidebar-note");
@@ -130,6 +139,15 @@ def test_list(c, page, base, out, data):
         c.check(f'list: not shown for {what}', js(page, LIST) is None)
     page.evaluate('() => { location.hash = "#topic=Drought&view=dm"; }')
     c.check('list: back on the Drought Monitor view statewide it shows again', wait_for(page, LIST, 10) is not None)
+    # Keyboard: Enter on a county removes the list (and the focused button); the focus must not fall to the page.
+    page.focus(f'#severe-list .severe-rank[data-fips="{expected[1]["fips"]}"]')
+    page.keyboard.press('Enter')
+    time.sleep(0.8)
+    focus = js(page, FOCUS)
+    c.check('list: after Enter on a county the focus is on "All of Missouri" (or the headline), not the page',
+            focus and focus['tag'] != 'BODY' and ('back-link' in focus['cls'] or focus['id'] == 'hero'), focus)
+    page.evaluate('() => { location.hash = "#topic=Drought&view=dm"; }')
+    wait_for(page, LIST, 10)
     # Better or worse on: its own lists take this place.
     button = page.locator('.change-pill, [data-change-button], button:has-text("Better or worse")').first
     if button.count():
@@ -152,12 +170,15 @@ def test_row(c, page, base, data):
     m = re.search(r'Counties worse / better than (\d+) weeks ago\s+(\d+) / (\d+)', text)
     if not m:
         c.check('row: the pipeline row is not in panels.json today, so nothing is rewritten',
-                not any(r and r[0] == 'Counties better or worse' for r in rows), rows)
+                not any(r and r[0].startswith('Counties since') for r in rows), rows)
         return
     weeks, worse, better = m.groups()
-    want = ['Counties better or worse', f'{better} better, {worse} worse ({weeks} weeks)']
-    c.check(f'row: "{worse} / {better}" reads "{want[1]}"', want in rows, rows)
-    c.check('row: the pipeline wording is gone from the card', not any('worse / better' in ' '.join(r) for r in rows))
+    want = [f'Counties since {weeks} weeks ago', f'{better} better, {worse} worse']
+    c.check(f'row: "{worse} / {better}" reads as mock-up v4 words it, "{want[0]} | {want[1]}"', want in rows, rows)
+    pipeline_words = f'Counties worse / better than {weeks} weeks ago: {worse} / {better}'
+    tips = js(page, TIPS)
+    c.check('row: the pipeline\'s own words stay available as the tooltip of both cells',
+            [pipeline_words, pipeline_words] in tips, tips)
     page.evaluate('() => { location.hash = "#topic=Drought&view=soil"; }')
     time.sleep(1.0)
     rows = js(page, ROWS)

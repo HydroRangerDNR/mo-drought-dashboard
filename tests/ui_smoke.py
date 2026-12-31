@@ -482,8 +482,8 @@ DOCK_CHART = '''const c = window.Chart.getChart(document.getElementById("chart")
 def test_dock_chart(c, page, base, out):
     """Round 3 critic items a to d on the dock chart (presentation only; chart.json's rows and sums are unchanged):
     the Drought Monitor categories stack D4 at the bottom up to D0, on a fixed 0% to 100% axis with 0%, 50% and 100%
-    labels; the date axis labels every month ("Jan 2026", "Feb", ...); the chart's title is the short one and wraps
-    instead of being cut off. Then every chart mode still draws."""
+    labels; the date axis labels every month ("Jan 2026", "Feb", ...); the chart's title is the pipeline's own
+    (chart_title_html, as in mock-up v4), wraps instead of being cut off and is whole in its tooltip. Then every chart mode still draws."""
     open_site(page, base, '#topic=Drought&view=dm')
     d = js(page, DOCK_CHART)
     c.check('dock chart: Drought Monitor stack from D4 at the bottom up to D0',
@@ -496,14 +496,14 @@ def test_dock_chart(c, page, base, out):
             d and len(d['x']) >= 11 and all(n in months for n in names)
             and all(months.index(b) == (months.index(a) + 1) % 12 for a, b in zip(names, names[1:]))
             and re.fullmatch(r'[A-Z][a-z]{2} \d{4}', str(d['x'][0])), d and d['x'])
-    c.check('dock chart: short title "Share of Missouri by Drought Monitor category, past 12 months", not cut off',
-            d and d['title'] == 'Share of Missouri by Drought Monitor category, past 12 months' and not d['cut'],
-            d and [d['title'], d['cut']])
+    c.check('dock chart: the pipeline\'s title "Share of Missouri in each Drought Monitor category, weekly, last 12 months", '
+            'not cut off', d and d['title'] == 'Share of Missouri in each Drought Monitor category, weekly, last 12 months'
+            and not d['cut'], d and [d['title'], d['cut']])
     page.locator('#dock').screenshot(path=f'{out}/dock-chart-dm.png')
     open_site(page, base, '#topic=Drought&view=dm&county=29091')
     d = js(page, DOCK_CHART)
-    c.check('dock chart: a county\'s title names it ("Share of Howell County by ...")',
-            d and d['title'].startswith('Share of Howell County by Drought Monitor category') and not d['cut'],
+    c.check('dock chart: a county\'s title names it ("Share of Howell County in each ...")',
+            d and d['title'].startswith('Share of Howell County in each Drought Monitor category') and not d['cut'],
             d and d['title'])
     for hash_, label in (('#topic=Rain&view=p30', 'rain'), ('#topic=Streams&view=flow', 'streams'),
                          ('#topic=Groundwater&view=wlvl', 'wells'), ('#topic=Drought&view=rare', 'Palmer'),

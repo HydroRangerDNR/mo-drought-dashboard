@@ -8,7 +8,7 @@ computed here with an equal-area projection and a fine grid of points (the page 
 a coarser grid), so the two agree within one point statewide and two points in a county.
 
 It also checks that the Drought Monitor view keeps the pipeline's headline (also after another view), that the
-paragraph under the headline is the pipeline's, unchanged, that the headline and the paragraph agree (30-day rain,
+paragraph under the headline and the Drought Monitor chart line are the pipeline's, unchanged, that the headline and the paragraph agree (30-day rain,
 streamgages, wells), that the River DroughtCast headline follows the forecast week (address and slider), that a
 change of the address redraws it, that it fits at 1440x900, 1280x650 and 390x844, no em dash, no NaN, null,
 undefined or None, and no console errors. Screenshots go to --out.
@@ -450,6 +450,20 @@ def test_paragraph(c, page, data):
             c.check(f'{fips} {view}: shortened look-back labels keep the pipeline\'s words as a tooltip',
                     all(re.fullmatch(r'\d+ weeks ago', t) for t in tips) and len(tips) == len(re.findall(r'wks ago', take)),
                     tips)
+        # The line above the chart is the pipeline's chart_title_html word for word (mock-up v4 shows it whole), with
+        # the same words as its tooltip in case a narrow dock cuts it off.
+        go(page, hash_for(meta, 'dm', fips))
+        want = html.unescape(re.sub(r'<[^>]+>', ' ', data['panels'][fips]['dm']['chart_title_html']))
+        want = re.sub(r'\s+', ' ', want).strip()
+        read_line = ('const t = document.getElementById("chart-title"); '
+                     'return { text: t.textContent.replace(/\\s+/g, " ").trim(), tip: t.title };')
+        end = time.time() + 30
+        line = js(page, read_line)
+        while line['text'] != want and time.time() < end:   # the page may still show the last view's line
+            time.sleep(0.2)
+            line = js(page, read_line)
+        c.check(f'{fips} dm: the chart line is the pipeline\'s, unchanged, and whole in its tooltip',
+                line['text'] == want and line['tip'] == want, [line, want])
         rain = re.search(r'last 30 days was (\d+)% of normal', take)
         if rain:
             c.check(f'{fips}: 30-day rain in the headline matches the paragraph ({rain.group(1)}%)',

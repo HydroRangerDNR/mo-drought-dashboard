@@ -5,7 +5,8 @@
 //      or worse use), whose county_worst is each county's worst category covering 10% or more (the dashboard's rule).
 //      While Better or worse is on, its own lists take this place, as in the mock-up (dmcard.css, .change-on; a page
 //      opened with change= in its address leaves the list out from the start).
-//   2. The pipeline's row "Counties worse / better than 4 weeks ago | 0 / 83" reads as "83 better, 0 worse (4 weeks)".
+//   2. The pipeline's row "Counties worse / better than 4 weeks ago | 0 / 83" reads as the mock-up words it,
+//      "Counties since 4 weeks ago | 83 better, 0 worse", with the pipeline's own words as the row's tooltip.
 //      Only a row whose label and value match exactly is rewritten; anything else is left as the pipeline wrote it.
 
 const VIEW = 'dm';
@@ -72,13 +73,32 @@ function buildBlock() {
     button.title = now;
     button.setAttribute('aria-label', `${county.name}: ${now} now. Show this county`);
     button.append(element('span', 'severe-name', county.name), strip(county.weeks));
-    button.addEventListener('click', () => ctx.state.set({ county: county.fips }));
+    button.addEventListener('click', () => {
+      ctx.state.set({ county: county.fips });
+      keepFocusOnCard();
+    });
     section.append(button);
   });
   const weeks = weekly.weeks;
   section.append(element('p', 'severe-note', `Each strip is one county, week by week from ${shortDay(weeks[0])} to `
     + `${shortDay(weeks[weeks.length - 1])}: its worst category covering 10% or more. Gray: no drought.`));
   return section;
+}
+
+// Picking a county removes this list, and with it the focused button. The focus goes to the "All of Missouri" link
+// at the top of the story card (as a county picked by search does), else to the headline, never to the page itself.
+function keepFocusOnCard() {
+  if (document.activeElement && document.activeElement !== document.body) {
+    return;
+  }
+  const backLink = document.querySelector('#story-card .back-link');
+  const hero = document.getElementById('hero');
+  if (backLink && !backLink.hidden) {
+    backLink.focus();
+  } else if (hero) {
+    hero.tabIndex = -1;
+    hero.focus();
+  }
 }
 
 function changeOn() {
@@ -102,7 +122,7 @@ function draw() {
 }
 
 // ------------------------------------------------------------------ 2. the worse / better row
-// "Counties worse / better than 4 weeks ago | 0 / 83" -> "Counties better or worse | 83 better, 0 worse (4 weeks)".
+// "Counties worse / better than 4 weeks ago | 0 / 83" -> "Counties since 4 weeks ago | 83 better, 0 worse" (mock-up v4).
 export function rewriteChangeRow(root) {
   root.querySelectorAll('tr').forEach((row) => {
     const cells = row.cells;
@@ -116,8 +136,12 @@ export function rewriteChangeRow(root) {
     }
     const [, weeks] = label;
     const [, worse, better] = value;
-    cells[0].textContent = 'Counties better or worse';
-    cells[1].textContent = `${better} better, ${worse} worse (${weeks} weeks)`;
+    // The pipeline's words stay readable as the tooltip of both cells (project rule: pipeline text is shown as written).
+    const pipelineWords = `${label[0]}: ${value[0]}`;
+    cells[0].textContent = `Counties since ${weeks} ${weeks === '1' ? 'week' : 'weeks'} ago`;
+    cells[1].textContent = `${better} better, ${worse} worse`;
+    cells[0].title = pipelineWords;
+    cells[1].title = pipelineWords;
   });
 }
 

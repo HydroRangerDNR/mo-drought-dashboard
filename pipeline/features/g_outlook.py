@@ -272,8 +272,8 @@ for _view, _kind in OUTLOOK_KIND.items():
 # ---------------------------------------------------------------- the chart of the four outlooks: dock/outlook.json
 def outlook_chart():
     """{"today", "periods": view -> {start, end, issued}, "steps": view -> [step, ...], "counties": fips -> view -> index
-    into steps, "most": view -> the index of most counties, "normal": fips ("29000" = county average) -> view -> inches
-    of rain or [high, low]}."""
+    into steps, "most": view -> the index of most counties, "normal": fips ("29000" = county average) -> view ->
+    [inches of rain, the same in words as the card says it] or [high, low]}."""
     out = {"today": TODAY.isoformat(), "periods": CPC_DATES, "steps": {}, "counties": {}, "most": {}, "normal": {}}
     for view in CPC_PRODUCTS:
         steps = sorted({step_key(s): s for s in STEPS[view].values()}.values(), key=step_key)
@@ -287,7 +287,7 @@ def outlook_chart():
             v = normal_at(place, view)
             if v is not None:
                 out["normal"].setdefault(STATE_FIPS if place is None else place["fips"], {})[view] = (
-                    round(v, 2) if view.endswith("p") else [round(x) for x in v])
+                    [round(v, 2), rain_text(v)] if view.endswith("p") else [round(x) for x in v])
     return out
 
 

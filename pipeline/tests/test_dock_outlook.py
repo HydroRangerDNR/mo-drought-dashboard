@@ -61,7 +61,8 @@ class OutlookTab(unittest.TestCase):
         for fips, normal in self.outlook["normal"].items():
             for view, value in normal.items():
                 if view.endswith("p"):
-                    self.assertTrue(0 <= value < 5, (fips, value))          # inches in 5 or 7 days
+                    self.assertTrue(0 <= value[0] < 5, (fips, value))       # inches in 5 or 7 days
+                    self.assertIn(value[1], plain(self.panels[fips][view]["nums_html"]))
                 else:
                     self.assertTrue(-10 < value[1] < value[0] < 110, (fips, value))     # low, then high, degrees F
 

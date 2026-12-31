@@ -151,6 +151,17 @@ def check_outlook(c, lab, base, view):
                if p['fips'] in months and any(abs(a - b) > 0.0101 for a, b in zip(table[p['county_name']][-len(want):], want))]
         c.check(f"{view}: what is normal comes from the months' 1991-2020 normals", not off, off[:3])
 
+    # What the chart says is normal is what the card and the paragraph say.
+    differ = []
+    for fips in ('29000', '29027', '29091', '29019', '29213', '29005', '29155'):
+        card, take = (re.sub(r'<[^>]+>', ' ', panels[fips][view][k]) for k in ('nums_html', 'take_html'))
+        said = re.findall(r'about ((?:under )?[\d.]+) in|high (-?\d+)°F, low (-?\d+)°F', lab.build(view, fips)['summary'])
+        if said:
+            values = [v for v in said[0] if v]
+            if not all(re.search(rf'(?<![\d.]){re.escape(v)}(?![\d.])', card) and v in take for v in values):
+                differ.append((fips, values))
+    c.check(f'{view}: normal is the same in the chart, the card and the paragraph', not differ, differ)
+
     # Outlooks that today's data does not have.
     up, down = ('wetter', 'drier') if view.endswith('p') else ('warmer', 'colder')
     even = {'side': 0, 'lo': None, 'hi': None, 'words': 'Equal chances', 'chance': '', 'cls': 2}

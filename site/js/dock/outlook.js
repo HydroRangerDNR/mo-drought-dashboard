@@ -6,12 +6,11 @@
 // Values: dock/outlook.json (pipeline/features/g_outlook.py). CPC gives the leading outcome and its chance only, so the
 // chances of the other outcomes are not shown.
 import {
-  DAY_MS, chartConfig, dayNumber, isoOf, shortDay, fixed, plural, textOn, INK, INK2, NAVY, GRID, FONT_FAMILY,
+  DAY_MS, chartConfig, dayNumber, isoOf, shortDay, plural, INK, INK2, NAVY, FONT_FAMILY,
 } from './tools.js';
 
 export const files = ['dock/outlook.json'];
 
-const STATEWIDE = '29000';
 const EVEN = 33;             // percent: past years are sorted into three equal groups, so 33% leans no way
 const DAYS = 14;
 const PAIR = { c610p: 'c814p', c814p: 'c610p', c610t: 'c814t', c814t: 'c610t' };
@@ -75,20 +74,21 @@ function stateTitle(file, view, own, other, ways) {
   const count = (side) => sides.filter((s) => s === side).length;
   const parts = [[1, ways[1]], [0, 'near normal'], [-1, ways[-1]]].filter(([side]) => count(side))
     .map(([side, word]) => `${count(side)} lean ${word}`);
-  return `Missouri is split for ${own.days}: of 115 counties, ${parts.join(', ')}`;
+  return `Missouri is split for ${own.days}: of ${sides.length} counties, ${parts.join(', ')}`;
 }
 
 // ------------------------------------------------------------------ the drawing
-// Text with a white halo, so a line of the grid behind it never runs through the letters.
-function words(ctx, text, x, y, { bold = false, size = 12, color = INK, align = 'left', halo = true } = {}) {
-  ctx.font = `${bold ? '600 ' : ''}${size}px ${FONT_FAMILY}`;
-  ctx.textAlign = align;
+const fontOf = (size, bold = false) => `${bold ? '600 ' : ''}${size}px ${FONT_FAMILY}`;
+
+// Words with a white halo, so a line of the grid behind them never runs through the letters. Returns their width.
+function words(ctx, text, x, y, font, color = INK, halo = true) {
+  ctx.font = font;
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   if (halo) {
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 4;
     ctx.lineJoin = 'round';
-    ctx.setLineDash([]);
     ctx.strokeText(text, x, y);
   }
   ctx.fillStyle = color;
@@ -114,16 +114,29 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
     };
   };
   // One or two lines of words: in the middle of a block tall enough for them, else just above it (below it, when the
-  // block hangs down). text: [bold, plain].
-  const label = (c, { y0, y1 }, side, x, text, colors) => {
-    const lines = low ? 1 : 2;
-    const inside = y1 - y0 >= lines * line + 2;
+  // block hangs down). text: [bold, plain]. plate: a white ground for words on a strong color, which neither dark nor
+  // white letters stand out from enough (WCAG AA).
+  const label = (c, { y0, y1 }, side, x, text, { color, plate = false }) => {
+    const { ctx } = c;
+    const lines = low || !text[1] ? 1 : 2;
+    const tall = lines * line;
+    const inside = y1 - y0 >= tall + 2;
     const { top, bottom } = c.chartArea;
-    const middle = inside ? (y0 + y1) / 2 : side < 0 ? y1 + (lines * line) / 2 + 2 : y0 - (lines * line) / 2 - 2;
-    const at = Math.min(Math.max(middle, top + (lines * line) / 2), bottom - (lines * line) / 2) - ((lines - 1) * line) / 2;
-    const style = { color: inside ? colors.inside : colors.outside, halo: !inside };
-    const wide = words(c.ctx, text[0], x, at, { ...style, size, bold: true });
-    words(c.ctx, text[1], low ? x + wide + 6 : x, low ? at : at + line, { ...style, size: size - 0.5 });
+    const middle = inside ? (y0 + y1) / 2 : side < 0 ? y1 + tall / 2 + 2 : y0 - tall / 2 - 2;
+    const first = Math.min(Math.max(middle, top - 6 + tall / 2), bottom - tall / 2) - ((lines - 1) * line) / 2;
+    const [boldFont, plainFont] = [fontOf(size, true), fontOf(size - 0.5)];
+    ctx.font = boldFont;
+    const wide = ctx.measureText(text[0]).width;
+    if (inside && plate) {
+      ctx.font = plainFont;
+      const plain = ctx.measureText(text[1]).width;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.beginPath();
+      ctx.roundRect(x - 5, first - line / 2 - 1, (low ? wide + 6 + plain : Math.max(wide, plain)) + 10, tall + 2, 3);
+      ctx.fill();
+    }
+    words(ctx, text[0], x, first, boldFont, color, !inside);
+    words(ctx, text[1], low ? x + wide + 6 : x, low ? first : first + line, plainFont, color, !inside);
   };
   return {
     id: 'outlookBlocks',
@@ -149,21 +162,25 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       // A flat block's words stand over the days the quiet block does not reach, when that block ends first.
       const flat = mine.y1 - mine.y0 < line + 2 && !phone && other && other.last < own.last;
       label(c, mine, own.step.side, (flat ? c.scales.x.getPixelForValue(other.last + 1) : mine.x0) + 7,
-        [own.step.words, chance], { inside: textOn(own.color), outside: INK });
+        [own.step.words, chance], { color: INK, plate: true });
       if (other && !phone) {
         const theirs = box(c, other);
         const x = (other.last > own.last ? mine.x1 : theirs.x0) + 7;   // the days the two do not share
         label(c, theirs, other.step.side, x, low ? [lower(other.step.words), ''] : [other.days, lower(other.step.words)],
-          { inside: INK2, outside: INK2 });
+          { color: other.step.side && theirs.y1 - theirs.y0 > line ? INK : INK2 });
       }
+      // What normal is, in the empty days before the first outlook: above the line, or below it when only that is used.
       const until = c.scales.x.getPixelForValue(Math.min(own.first, other ? other.first : own.first));
       if (normalLines && until - left > 170) {
-        const y = c.scales.y.getPixelForValue(EVEN) - (low ? line : 2 * line) + 3;
-        const wide = words(ctx, normalLines[0], left + 10, y, { size: size - 0.5, color: INK2 });
-        words(ctx, normalLines[1], left + 10 + (low ? wide + 5 : 0), low ? y : y + line, { bold: true, size: size - 0.5, color: INK2 });
+        const even = c.scales.y.getPixelForValue(EVEN);
+        const y = !scaleWords.up && scaleWords.down ? even + line / 2 + 4 : even - (low ? line : 2 * line) + 3;
+        const wide = words(ctx, normalLines[0], left + 10, y, fontOf(size - 0.5), INK2);
+        words(ctx, normalLines[1], left + 10 + (low ? wide + 5 : 0), low ? y : y + line, fontOf(size - 0.5, true), INK2);
       }
-      words(ctx, scaleWords.up, left + 10, top + 6, { size: 11, color: INK2 });
-      words(ctx, scaleWords.down, left + 10, bottom - 7, { size: 11, color: INK2 });
+      if (!(low && scaleWords.up && scaleWords.down)) {     // no room for them beside the rest
+        words(ctx, scaleWords.up, left + 10, top + 6, fontOf(11), INK2);
+        words(ctx, scaleWords.down, left + 10, bottom - 7, fontOf(11), INK2);
+      }
       ctx.restore();
     },
   };
@@ -192,31 +209,46 @@ function linesPlugin(rows, split) {
     },
     afterDatasetsDraw(c) {
       c.ctx.save();
+      let above = -Infinity;       // rows run from the top down; words closer than a line of text move apart
       (split ? rows : []).forEach((row) => {
-        words(c.ctx, row.text, c.scales.counties.getPixelForValue(row.end) + 10, c.scales.y.getPixelForValue(row.at),
-          { size: 11.5, bold: row.bold });
+        above = Math.max(c.scales.y.getPixelForValue(row.at), above + 12);
+        words(c.ctx, row.text, c.scales.counties.getPixelForValue(row.end) + 10, above, fontOf(11.5, row.bold));
       });
       c.ctx.restore();
     },
   };
 }
 
-// Every county as a dot at the height of its chance, in two lines of dots per step. The near-normal counties stand just
-// under the line of even odds when others stand just above it (or over it, when others hang below). px: the width of
-// the dots' part; perPercent: how many px one percent of the scale is.
+// Every county as a dot at the height of its chance, in two lines of dots per step. Near even odds there is no room for
+// all the rows at their exact heights: the near-normal counties stand just under the line when others stand just above
+// it (or over it, when others hang below), and rows that would touch are moved outward. px: the width of the dots'
+// part; perPercent: how many px one percent of the scale is.
 function countyDots(file, view, place, px, perPercent, radius) {
   const steps = file.steps[view];
   const byStep = steps.map(() => []);
   Object.keys(file.counties).forEach((fips) => byStep[file.counties[fips][view]].push(fips));
   const has = (side) => steps.some((step) => step.side === side);
+  const both = has(1) && has(-1);
   const thick = (2 * radius + 1) / perPercent;       // one line of dots, in percent of the scale
+  const nearest = { 1: EVEN + (both && has(0) ? thick / 2 : 0), '-1': EVEN - (both && has(0) ? thick / 2 : 0) };
+  const heights = new Map();                         // step -> where the middle of its row is
+  steps.forEach((step) => {
+    if (!step.side) {
+      heights.set(step, both || (!has(1) && !has(-1)) ? EVEN : has(1) ? EVEN - thick - 1 : EVEN + thick + 1);
+    }
+  });
+  [...steps].filter((step) => step.side).sort((a, b) => a.lo - b.lo).forEach((step) => {
+    const exact = EVEN + step.side * ((step.lo + step.hi) / 2 - EVEN);
+    const free = nearest[step.side] + step.side * thick;
+    heights.set(step, step.side > 0 ? Math.max(exact, free) : Math.min(exact, free));
+    nearest[step.side] = heights.get(step) + step.side * thick;
+  });
   const dots = [];
   const rows = [];
   byStep.forEach((names, index) => {
     const step = steps[index];
-    const lines = step.side || !(has(1) && has(-1)) ? 2 : 1;
-    const middle = step.side ? EVEN + step.side * ((step.lo + step.hi) / 2 - EVEN)
-      : has(1) && !has(-1) ? EVEN - thick - 1 : has(-1) && !has(1) ? EVEN + thick + 1 : EVEN;
+    const lines = !step.side && both ? 1 : 2;
+    const middle = heights.get(step);
     names.sort((a, b) => (b === place.fips) - (a === place.fips)
       || place.counties.get(a).county.localeCompare(place.counties.get(b).county));
     const across = Math.ceil(names.length / lines);
@@ -235,6 +267,7 @@ function countyDots(file, view, place, px, perPercent, radius) {
     });
   });
   dots.sort((a, b) => (a.fips === place.fips) - (b.fips === place.fips));   // the picked county is drawn last, on top
+  rows.sort((a, b) => b.at - a.at);
   return { dots, rows };
 }
 
@@ -256,7 +289,8 @@ function tableOf(file, view, place, own, other) {
   };
   const normalOf = (fips) => {
     const value = (file.normal[fips] || {})[view];
-    return value === undefined ? (rain ? ['Not available'] : ['Not available', 'Not available']) : [value].flat();
+    const known = value || ['Not available', 'Not available'];
+    return rain ? known.slice(0, 1) : known;
   };
   return {
     columns: ['county', `outlook ${own.days}`, `chance ${own.days}`,
@@ -301,26 +335,25 @@ export function build(place, [file]) {
   const days = Array.from({ length: last - first }, (_, i) => first + i);
   const classes = place.meta.view_classes[view];
 
-  // The scale reaches 80% on the side in use (100% when a chance is higher), and leaves room for text below the line.
-  const reach = (side) => {
-    const highest = Math.max(0, ...items.concat(Object.values(file.steps[view]).map((step) => ({ step })))
-      .filter((i) => i.step.side === side).map((i) => i.step.hi));
-    return highest > 80 ? 100 : highest > 0 ? 80 : 0;
-  };
-  const [up, down] = [reach(1), reach(-1)];
-  const max = up || (down ? EVEN + 10 : 80);
-  const min = down ? EVEN - (down - EVEN) : EVEN - 9;
+  const low = !place.phone && place.height < LOW;
+  // The scale reaches 80% on the side in use (100% when a chance is higher). With both sides in use it may stop at 60%.
+  // A side not in use has room for words or dots.
+  const highest = (side) => Math.max(0, ...items.map((i) => i.step).concat(file.steps[view])
+    .filter((step) => step.side === side).map((step) => step.hi));
+  const mixed = highest(1) > 0 && highest(-1) > 0;
+  const reach = (side) => (highest(side) > 80 ? 100 : mixed && highest(side) <= 60 ? 60 : 80);
+  const [up, down] = [highest(1) > 0, highest(-1) > 0];
+  const max = up || !down ? reach(1) : EVEN + (low || place.phone ? 26 : 15);
+  const min = down ? EVEN - (reach(-1) - EVEN) : EVEN - 9;
 
   const normal = (file.normal[place.fips] || {})[view];
   const month = MONTH_NAMES[Number(isoOf(Math.floor((own.first + own.last) / 2)).slice(5, 7)) - 1];
-  const inches = rain && normal !== undefined ? (normal < 0.095 ? 'under 0.1 in' : `${fixed(normal, 1)} in`) : '';
   const normalText = normal === undefined ? null
-    : rain ? [`Normal for ${own.days}:`, `about ${inches}`] : [`Normal ${month} day:`, `high ${normal[0]}°F, low ${normal[1]}°F`];
+    : rain ? [`Normal for ${own.days}:`, `about ${normal[1]}`] : [`Normal ${month} day:`, `high ${normal[0]}°F, low ${normal[1]}°F`];
 
   const split = !place.phone;
   const plotWidth = place.width - 75;
   const dotsWidth = plotWidth * (1 - CALENDAR_SHARE);
-  const low = !place.phone && place.height < LOW;
   const radius = low ? 2.1 : 3;
   const { dots, rows } = countyDots(file, view, place, dotsWidth, (place.height - 38) / (max - min), radius);
   const nameOf = (fips) => place.counties.get(fips).county_name;
@@ -362,7 +395,10 @@ export function build(place, [file]) {
           const day = Math.floor(value);
           const iso = isoOf(day);
           const date = iso.endsWith('-01') ? shortDay(iso) : String(Number(iso.slice(8)));
-          return day === today ? 'Today' : place.phone ? (iso.endsWith('-01') ? '1' : date) : `${weekday(day)} ${date}`;
+          if (place.phone) {
+            return day === today ? 'Today' : day === today + 1 ? '' : String(Number(iso.slice(8)));   // "Today" needs two days' room
+          }
+          return day === today ? 'Today' : `${weekday(day)} ${date}`;
         },
       },
     },
@@ -370,7 +406,8 @@ export function build(place, [file]) {
       min,
       max,
       afterBuildTicks: (scale) => {
-        scale.ticks = [EVEN - 37, EVEN - 17, EVEN, 50, 70].filter((v) => v >= min && v <= max).map((value) => ({ value }));
+        scale.ticks = [...(down ? [EVEN - 37, EVEN - 17] : []), EVEN, ...(up || !down ? [50, 70] : [])]
+          .filter((v) => v >= min && v <= max).map((value) => ({ value }));
       },
       ticks: { callback: (v) => (v === EVEN ? (place.phone ? '33%' : 'Even odds') : `${EVEN + Math.abs(v - EVEN)}%`) },
     },
@@ -383,7 +420,11 @@ export function build(place, [file]) {
             return [`${withChance(hit.raw.step)}`, `for ${own.days}`];
           }
           const found = items.filter((i) => hit.raw.day >= i.first && hit.raw.day <= i.last);
-          return found.length ? found.map((i) => `${i.days}: ${lower(withChance(i.step))}`) : ['Before the outlooks begin'];
+          if (!found.length) {
+            return hit.raw.day > own.last ? ['After the outlooks end']
+              : ['Before the outlooks begin', ...(rain ? ['See Rain, Next 7 days forecast'] : [])];
+          }
+          return found.map((i) => `${i.days}: ${lower(withChance(i.step))}`);
         },
       },
     },
@@ -393,7 +434,7 @@ export function build(place, [file]) {
         own,
         other,
         phone: place.phone,
-        low,
+        low: low || (place.phone && mixed),
         normalLines: normalText,
         scaleWords: {
           up: up && !place.phone ? `Chance it is ${ways[1]} than normal` : '',
@@ -409,7 +450,7 @@ export function build(place, [file]) {
     };
   }
   return {
-    title: place.phone ? title.replace(/(\d)-(\d)/g, '$1\u2060-\u2060$2') : title,   // never broken inside "Jan 5-9"
+    title: place.phone ? title.replace(/(\d)-(\d)/g, '$1\u2060-\u2060$2').replace(/([A-Z][a-z][a-z]) (\d)/g, '$1\u00A0$2') : title,   // no line break inside "Jan 5-9"
     note: 'Even odds = 33%. Each dot is a county at its own chance.',
     summary: summaryOf(file, view, own, other, normalText),
     table: tableOf(file, view, place, own, other),

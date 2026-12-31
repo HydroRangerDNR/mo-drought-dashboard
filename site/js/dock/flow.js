@@ -252,7 +252,7 @@ function everyGage(place, all, nearest) {
   return {
     title: nearest.length
       ? `No streamgage in ${place.name}. Nearest: ${riverOf(nearest[0].gage.name)}, ${nearest[0].miles} miles away`
-      : `Rivers run low at ${low} streamgages today and high at ${high}`,
+      : `On ${shortDay(all.time.slice(0, 10))}, rivers run low at ${low} streamgages and high at ${high}`,
     note: 'Each dot: one streamgage, placed against past years on this date',
     // On a phone the classes are too narrow for their names, all but the middle one.
     key: place.phone ? classes.filter((_, k) => k !== 2)
@@ -260,7 +260,7 @@ function everyGage(place, all, nearest) {
     summary: `One dot for each of Missouri's ${ranked.length} ranked streamgages, from lowest to highest for the date: `
       + `${classes.map((c, k) => `${counts[k]} ${c.label.toLowerCase()}`).join(', ')}.`,
     table: {
-      columns: ['streamgage', 'county', 'percentile for the date', 'class', 'flow now, cubic feet per second', 'usual flow for the date'],
+      columns: ['streamgage', 'county', 'percentile for the date', 'class', 'flow now, cubic feet per second', 'usual flow for the date (median)'],
       rows: [...ranked].sort((a, b) => a.pctl - b.pctl)
         .map((g) => [g.name, g.county, g.pctl, classes[classOf(g.pctl)].label, g.flow, g.usual]),
     },

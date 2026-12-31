@@ -49,7 +49,7 @@ def check_state(c, lab, gages, colors):
     high = sum(g['flow_class'] in HIGH for g in ranked)
     spec = lab.build('flow')
     c.check('flow: the title counts the low and high streamgages of the map',
-            re.findall(r'\d+', spec['title']) == [str(low), str(high)], (spec['title'], low, high))
+            spec['title'].endswith(f'rivers run low at {low} streamgages and high at {high}'), (spec['title'], low, high))
     c.check('flow: the description counts every class of the map', all(
         f"{sum(g['flow_class'] == k for g in ranked)} {k.lower()}" in spec['summary'] for k in CLASS_ENDS), spec['summary'])
     rows = {(r[0], r[1]): r for r in spec['table']['rows']}

@@ -85,7 +85,8 @@ class StreamflowView(unittest.TestCase):
         shares = self.daily_shares()
         found = re.search(r"(\d+)% four weeks ago", take)
         if found:
-            self.assertEqual(int(found[1]), round(shares[-29]), take)
+            then = dt.date.fromisoformat(self.chart["time"][:10]) - dt.timedelta(weeks=4)
+            self.assertEqual(int(found[1]), round(shares[(then - dt.date.fromisoformat(self.start)).days]), take)
         found = re.search(r"peaked at (\d+)% in (early |mid-|late )(\w+)", take)
         if found:
             most = max(s for s in shares if s is not None)

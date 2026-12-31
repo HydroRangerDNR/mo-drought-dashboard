@@ -129,13 +129,15 @@ def low_history(g):
 
 
 def low_shares():
-    """Percent of ranked streamgages below normal on each day of the past year; None on a day with few readings."""
-    columns = [low_days(g) for g in FLOW_RANKED]
-    out = []
-    for i in range(max((len(c) for c in columns), default=0)):
-        day = [c[i] for c in columns if i < len(c) and c[i] is not None]
-        out.append(100 * sum(day) / len(day) if len(day) >= FLOW_REPORTING else None)
-    return out
+    """Day -> percent of the ranked streamgages below normal that day, over the past year; days with few readings are
+    left out."""
+    by_day = {}
+    for g in FLOW_RANKED:
+        start = to_date(gage_year(g)["start"]) if gage_year(g) else None
+        for i, low in enumerate(low_days(g)):
+            if low is not None:
+                by_day.setdefault(start + dt.timedelta(days=i), []).append(low)
+    return {day: 100 * sum(low) / len(low) for day, low in by_day.items() if len(low) >= FLOW_REPORTING}
 
 
 def flow_regions():
@@ -162,14 +164,13 @@ def state_flow_take():
         if lowest or highest:
             parts.append(f"Rivers are {' and '.join(filter(None, (lowest, highest)))}.")
     now = 100 * sum(map(is_low, FLOW_RANKED)) / len(FLOW_RANKED)
-    then = FLOW_SHARES[-29] if len(FLOW_SHARES) >= 29 else None      # the last entry is today
+    then = FLOW_SHARES.get(to_date(FLOW_TIME) - dt.timedelta(weeks=4))
     if then is not None:
         change = "up from" if now - then >= 3 else "down from" if then - now >= 3 else "about the same as"
         parts.append(f"The share below normal is {change} {round(then)}% four weeks ago.")
-    most = max((s for s in FLOW_SHARES if s is not None), default=None)
-    if most is not None and most >= now + 3:
-        when = TODAY - dt.timedelta(days=len(FLOW_SHARES) - 1 - FLOW_SHARES.index(most))
-        parts.append(f"It peaked at {round(most)}% in {part_of_month(when)}.")
+    worst = max(FLOW_SHARES, key=FLOW_SHARES.get, default=None)
+    if worst and FLOW_SHARES[worst] >= now + 3:
+        parts.append(f"It peaked at {round(FLOW_SHARES[worst])}% in {part_of_month(worst)}.")
     return " ".join(parts)
 
 
@@ -182,9 +183,9 @@ def around_take(place):
     miles, nearest = around[0]
     low = sum(map(is_low, within))
     count = f"all {low}" if low == len(within) else f"{low or 'none'} of the {len(within)}"
+    near = f"The nearest, {nearest['name']} ({round(miles)} miles), is {percentile_class(nearest['pctl']).lower()}."
     return (f"Within {reach} miles of the center of the county, {count} ranked streamgages "
-            f"{'is' if low == 1 else 'are'} below normal. The nearest, {nearest['name']} ({round(miles)} miles), is "
-            f"{percentile_class(nearest['pctl']).lower()}.")
+            f"{'is' if low == 1 else 'are'} below normal. {near}" if within else near)
 
 
 def flow_take(place):

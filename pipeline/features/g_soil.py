@@ -2,7 +2,7 @@
 # Everything these two views say, about their own dataset (tailor_view), and the data of their bottom charts
 # (site/js/dock/soil.js and eddi.js).
 #
-# Soil moisture: every county's map area in each class of the map (grid_shares), and its rank from driest to wettest.
+# Soil moisture: every county's map area in each class of the map, and its rank by the share in the driest 10%.
 # Evaporative demand: NOAA publishes the index of the map (the past 2 weeks) for other lengths of time too, all ending on
 # the same day. Eight of them, from the past 12 months to the past week, show whether the air's thirst is speeding up.
 #

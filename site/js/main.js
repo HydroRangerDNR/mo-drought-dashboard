@@ -11,7 +11,7 @@ import { setupPanels } from './panels.js';
 import { setupRailScroll } from './rail-scroll.js';
 import { setupChart } from './chart-panel.js';
 import { setupSources, openSources } from './sources.js';
-import { createMap, fitHome } from './map-setup.js';
+import { createMap, fitHome, refitHomeIfUnmoved } from './map-setup.js';
 import { setupMapControls } from './map-controls.js';
 import { setupScaleBar } from './scale-bar.js';
 import { setupViews, showView, preloadViews, isSiteView } from './map-views.js';
@@ -134,6 +134,7 @@ async function setupMap(data) {
   onStateChange((s, changed) => {
     if (changed.view) {
       followView();
+      refitHomeIfUnmoved(map, data.meta.bbox);
     }
     if (changed.fips) {
       followPlace();

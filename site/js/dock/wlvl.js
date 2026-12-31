@@ -177,11 +177,12 @@ function countyChart(place, own) {
   const { well, start, values, p25, p50, p75 } = own;
   const first = dayNumber(start);
   const last = dayNumber(well.date);
-  const days = values.slice(0, last - first + 1).map((v, i) => first + i);
+  const days = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const at = (list) => days.map((x, i) => ({ x, y: Number.isFinite(list[i]) ? list[i] : null }));
   const seen = days.map((x, i) => values[i]).filter(Number.isFinite);
   const ranked = Number.isFinite(well.ft) && p50.some(Number.isFinite);
-  const which = own.wells === 1 ? "The county's only monitoring well" : `The lowest for the date of the county's ${own.wells} wells`;
+  const which = own.wells === 1 ? "The county's only monitoring well"
+    : `${ranked ? 'The lowest for the date' : 'One'} of the county's ${own.wells} wells`;
   const line = (list, extra) => ({ type: 'line', data: at(list), pointRadius: 0, pointHoverRadius: 0, borderWidth: 0, ...extra });
   const levels = [...seen, ...(ranked ? [...p25, ...p75].filter(Number.isFinite) : [])];
   const pad = Math.max(0.3, (Math.max(...levels) - Math.min(...levels)) * 0.06);
@@ -194,7 +195,7 @@ function countyChart(place, own) {
       + `from ${fixed(Math.min(...seen))} (highest water) to ${fixed(Math.max(...seen))} (lowest water), latest ${fixed(seen[seen.length - 1])}.`
       + (ranked ? ` It is ${against(well.ft)} for the date.` : ''),
     table: { columns: ['date', 'depth_ft', 'normal_low_depth_ft', 'normal_depth_ft', 'normal_high_depth_ft'],
-      rows: days.map((x, i) => [isoOf(x), values[i], p25[i], p50[i], p75[i]]) },
+      rows: days.map((x, i) => [isoOf(x), ...[values, p25, p50, p75].map((list) => list[i] ?? null)]) },
     placeOf: () => ({ well: well.site_no }),
     config: chartConfig({
       type: 'line',
@@ -224,7 +225,7 @@ function countyChart(place, own) {
             Number.isFinite(p50[i]) ? capital(against(p50[i] - raw.y)) : ''],
         },
       },
-      plugins: [moreWater(), ...(ranked ? [gapMark(well.ft, last, seen[seen.length - 1], p50[last - first], place.phone)] : [])],
+      plugins: [moreWater(), ...(ranked ? [gapMark(well.ft, days, values, p50, place.phone)] : [])],
     }),
   };
 }
@@ -235,12 +236,15 @@ const capital = (text) => text[0].toUpperCase() + text.slice(1);
 function moreWater() {
   return {
     id: 'moreWater',
-    beforeDatasetsDraw(c) {
+    afterDatasetsDraw(c) {
       const { ctx, chartArea: { left, top } } = c;
       ctx.save();
       ctx.font = `11px ${FONT_FAMILY}`;
       ctx.fillStyle = INK2;
       ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';   // a white edge keeps the words clear of the lines
+      ctx.lineWidth = 4;
+      ctx.strokeText('↑ More water', left + 6, top + 7);
       ctx.fillText('↑ More water', left + 6, top + 7);
       ctx.restore();
     },
@@ -248,14 +252,18 @@ function moreWater() {
 }
 
 // The gap to normal at the newest day: a bracket right of the plot with the feet beside it.
-function gapMark(ft, day, now, normal, phone) {
+function gapMark(ft, days, values, normals, phone) {
+  const newest = days.findLastIndex((x, i) => Number.isFinite(values[i]) && Number.isFinite(normals[i]));
   return {
     id: 'gapMark',
     afterDatasetsDraw(c) {
       const { ctx, scales: { x, y } } = c;
-      const at = x.getPixelForValue(day) + 7;
-      const a = y.getPixelForValue(now);
-      const b = y.getPixelForValue(normal);
+      const at = x.getPixelForValue(days[days.length - 1]) + 7;
+      const a = y.getPixelForValue(values[newest]);
+      const b = y.getPixelForValue(normals[newest]);
+      if (newest < 0) {
+        return;
+      }
       ctx.save();
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.4;
@@ -268,7 +276,8 @@ function gapMark(ft, day, now, normal, phone) {
       ctx.fillStyle = INK;
       ctx.textBaseline = 'middle';
       ctx.font = `600 12px ${FONT_FAMILY}`;
-      const words = Math.abs(ft) < 0.05 ? ['At normal', ''] : [`${fixed(Math.abs(ft), Math.abs(ft) >= 99.5 ? 0 : 1)} ft`, `${ft < 0 ? 'below' : 'above'}${phone ? '' : ' normal'}`];
+      const words = Math.abs(ft) < 0.05 ? ['At', 'normal']
+        : [`${fixed(Math.abs(ft), Math.abs(ft) >= 99.5 ? 0 : 1)} ft`, `${ft < 0 ? 'below' : 'above'}${phone ? '' : ' normal'}`];
       ctx.fillText(words[0], at + 6, (a + b) / 2 - 7);
       ctx.font = `11px ${FONT_FAMILY}`;
       ctx.fillText(words[1], at + 6, (a + b) / 2 + 7);

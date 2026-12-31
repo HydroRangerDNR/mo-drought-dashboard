@@ -179,7 +179,7 @@ function stepsChart(place, own) {
   const stepOf = (day) => well.steps.find((s) => day >= dayNumber(s.from) && day <= dayNumber(s.to));
   return {
     title: stepsTitle(well),
-    note: `${own.wells === 1 ? "The county's only well" : `The lowest for the date of the county's ${own.wells} wells`}. Steady: under ${fixed(well.threshold)} feet`,
+    note: `${own.wells === 1 ? "The county's only well" : `${Number.isFinite(well.ft) ? 'The lowest for the date' : 'One'} of the county's ${own.wells} wells`}. Steady: under ${fixed(well.threshold)} feet`,
     key: [{ color: DOT, text: 'Water each day, feet below the ground', mark: 'dot' }, { color: INK2, text: '30-day trend', mark: 'line' }],
     summary: `Daily depth to water in the ${well.name}, ${shortDay(isoOf(first))} to ${shortDay(well.date)}, with a trend line for each 30 days: `
       + `${well.steps.map((s) => `${s.trend.toLowerCase()} (${s.change > 0 ? 'up' : 'down'} ${feet(s.change)}) to ${shortDay(s.to)}`).join(', ')}.`,

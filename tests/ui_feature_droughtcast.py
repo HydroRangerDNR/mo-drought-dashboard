@@ -219,6 +219,10 @@ def test_links(c, page, base, forecast):
     open_fresh(page, base, '#topic=Rain&view=p30&week=3')
     u.wait_until(page, 'return (document.documentElement.dataset.features || "").includes("droughtcast");', 20, 'module')
     c.check('link: a week in a link to another view is dropped', u.js(page, WEEK_PARAM) is None, u.current_hash(page))
+    u.js(page, f'location.hash = "#topic=Streams&view={VIEW}";')
+    u.wait_until(page, 'const s = document.querySelector(".dcast-week"); return !!s && !s.hidden;', 20, 'the slider')
+    c.check('link: the forecast view opened after it starts on week 1', slider_label(page) == forecast['weeks'][0]['slider_label'],
+            slider_label(page))
 
 
 def check_card(c, page, forecast, site, where, picked_week):
@@ -407,6 +411,17 @@ def test_phone(c, browser, base, out, forecast, errors):
     c.check('phone: tapping the slider track picks a week (near the end)', week is not None and int(week) >= 11, week)
     c.check('phone: the slider is tall enough to drag with a finger (28 px or more)', rng and
             u.js(page, 'return document.querySelector(".dcast-week-range").getBoundingClientRect().height;') >= 28)
+    # A tap on the chart: the map shows that week, and the week's totals stay on screen (js/dock/render.js keeps a
+    # tap's tooltip until the next tap elsewhere).
+    dot = u.js(page, CHART_DOT.format(json.dumps(drought_site(forecast)), 8))
+    page.touchscreen.tap(dot['x'], dot['y'])
+    page.wait_for_timeout(1200)
+    tip = u.js(page, DOCK_TIP)
+    dry = sum(s['cls'][7] in ('extreme', 'severe', 'moderate') for s in forecast['sites'].values())
+    c.check('phone: a tap on the chart shows that week on the map and keeps its totals on screen',
+            u.js(page, WEEK_PARAM) == '8' and tip.startswith(forecast['weeks'][7]['label']) and f'{dry} of ' in tip,
+            (u.js(page, WEEK_PARAM), tip))
+    page.screenshot(path=f'{out}/dcast-phone-chart-tap.png')
     site_no = drought_site(forecast)
     p = u.js(page, POINT_XY.format(json.dumps(site_no)))
     page.touchscreen.tap(p['x'], p['y'])

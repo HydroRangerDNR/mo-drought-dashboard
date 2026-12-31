@@ -127,12 +127,13 @@ export async function setup(ctx) {
     return;
   }
   addStyles();
-  week = weekFromLink(ctx) || 1;
+  if (ctx.currentView() === VIEW) {
+    week = weekFromLink(ctx) || 1;
+  } else {
+    ctx.state.setParam(PARAM, null); // a link to another view that carries a week: the week belongs to this view
+  }
   if (ctx.map) {
     buildSlider(ctx);
-  }
-  if (ctx.currentView() !== VIEW) {
-    ctx.state.setParam(PARAM, null); // a link to another view that carries a week: the week belongs to this view
   }
   // A link whose week was changed by hand while this view is open: show that week, or put a valid week back.
   window.addEventListener('hashchange', () => {

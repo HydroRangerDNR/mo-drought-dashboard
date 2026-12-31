@@ -199,7 +199,7 @@ function stateChart(place, own, layout, forecast) {
         hoverRadius: dotRadius,   // ringDots marks the dot pointed at
         hitRadius: () => field.step / 2,
       }],
-      padding: { top: TOP, left: place.phone ? 58 : region ? 112 : 56 },
+      padding: { top: TOP, left: place.phone ? 62 : region ? 112 : 56 },
       interaction: place.phone ? { mode: 'nearest', axis: 'x', intersect: false } : { mode: 'nearest', intersect: true },
       x: weekScale(place, layout, forecast),
       y: { display: false, min: 0, max: 1 },
@@ -285,7 +285,8 @@ function weekCounts({ dry, known, all, region }, place) {
         ctx.font = fontOf(place.phone ? 10 : 11, peak ? 700 : 500);
         ctx.fillStyle = peak ? INK : INK2;
         const text = choices.find((t) => ctx.measureText(t).width < weekWidth * (w ? 1 : 1.15)) || choices[choices.length - 1];
-        ctx.fillText(text, x.getPixelForValue(w || OBSERVED_AT), top + 2);
+        // (On a phone "23/51" is as wide as its week: a little to the left it stays clear of the box around week 1.)
+        ctx.fillText(text, x.getPixelForValue(w || OBSERVED_AT) - (place.phone && !w ? 3 : 0), top + 2);
       });
       ctx.restore();
     },

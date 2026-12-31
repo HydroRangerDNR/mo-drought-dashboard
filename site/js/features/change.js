@@ -11,17 +11,20 @@
 //
 // Where it mounts (the page layout may or may not have these yet): the button in #views-row, else beside the
 // sidebar's view buttons, else a fixed bar on the page; the card in #story-card, else a fixed card on the page; the
-// "changed most" lists in #data-extra, else at the end of the card.
+// numbers and the "changed most" lists in #data-extra, else at the end of the card. While the mode is on they take the
+// place of the Drought Monitor's numbers, and the dock shows the mode's own chart without the look-back's buttons, so
+// every part of the page is about the change (change.css hides the others).
 import { dayText } from '../text.js';
 import { setDockMode } from '../chart-panel.js';
+import { START_PARAM, PICK_EVENT, startIndexOf, categoryAt as categoryIn } from '../dock/change.js';
 
 const VIEW = 'dm';
 const TOPIC = 'Drought';
-const PARAM = 'change';
 const LAYER = 'change-fill';
 const DM_LAYER = 'view-dm';          // the Drought Monitor view's shapes (map-views.js), hidden under the change map
-const DEFAULT_WEEKS_BACK = 4;
 const LIST_LENGTH = 5;
+const DROUGHT = 1;                   // D1, the mildest category that counts as drought
+const EXTREME = 3;                   // D3
 
 // ColorBrewer BrBG (colorblind safe): blue-green for better, brown for worse, light gray for no change. A step is one
 // category, counting "no drought" -> D0 -> D1 ... D4.
@@ -47,10 +50,9 @@ function latestIndex() {
   return weekly.weeks.length - 1;
 }
 
-// A county's worst category in a week: -1 for no drought (not even abnormally dry), 0 to 4 for D0 to D4.
+// A county's worst category in a week: -1 for no drought, 0 to 4 for D0 to D4 (as in the dock's chart).
 function categoryAt(fips, index) {
-  const value = weekly.county_worst[fips][index];
-  return Number.isInteger(value) ? value : -1;
+  return categoryIn(weekly, fips, index);
 }
 
 // Categories moved from the start week to the latest map: negative is better, positive is worse.
@@ -307,24 +309,70 @@ function countyBlock(fips) {
   return block;
 }
 
-// The counties that improved most and worsened most, each a button that picks the county.
-function drawLists(changes) {
+// A small table: a heading, then a line for each [label, value].
+function numberBlock(title, rows) {
+  const table = element('dl', 'change-numbers');
+  rows.forEach(([label, value]) => {
+    const row = element('div', 'change-numbers-row');
+    row.append(element('dt', '', label), element('dd', '', value));
+    table.append(row);
+  });
+  return [element('h3', 'change-list-title', title), table];
+}
+
+// Statewide: how many counties were in drought at the start week and are now.
+function stateNumbers() {
+  const all = Object.keys(weekly.county_worst);
+  const count = (index, fits) => all.filter((fips) => fits(categoryAt(fips, index))).length;
+  const thenNow = (fits) => `${count(startIndex, fits)} then, ${count(latestIndex(), fits)} now`;
+  return numberBlock(`Counties since ${dayText(weekly.weeks[startIndex])}`, [
+    ['In drought (D1 or worse)', thenNow((c) => c >= DROUGHT)],
+    ['In extreme or exceptional drought', thenNow((c) => c >= EXTREME)],
+    ['Not even abnormally dry', thenNow((c) => c < 0)],
+  ]);
+}
+
+// A county: its 12 months in numbers (its category then and now is in the story card).
+function countyNumbers(fips) {
+  const values = weekly.weeks.map((week, i) => categoryAt(fips, i));
+  const worst = Math.max(...values);
+  const inDrought = values.filter((c) => c >= DROUGHT).length;
+  let last = latestIndex();
+  while (last > 0 && values[last] === values[last - 1]) {
+    last -= 1;
+  }
+  const changed = last ? `${values[last] < values[last - 1] ? 'Better' : 'Worse'}, ${dayText(weekly.weeks[last])}` : 'None in 12 months';
+  return numberBlock(`${names[fips] || fips}, last 12 months`, [
+    ['Weeks in drought (D1 or worse)', `${inDrought} of ${values.length}`],
+    ['Worst category', categoryWords(worst)],
+    ['Weeks in that category', String(values.filter((c) => c === worst).length)],
+    ['Last change', changed],
+  ]);
+}
+
+// The numbers, then the counties that improved most, worsened most, and are in drought and no better, each county a
+// button that picks it.
+function drawLists(changes, picked) {
   const byName = (a, b) => a.name.localeCompare(b.name);
+  const now = (x) => categoryAt(x.fips, latestIndex());
   const better = changes.filter((x) => x.steps < 0).sort((a, b) => a.steps - b.steps || byName(a, b));
   const worse = changes.filter((x) => x.steps > 0).sort((a, b) => b.steps - a.steps || byName(a, b));
+  const stuck = changes.filter((x) => x.steps === 0 && now(x) >= DROUGHT).sort((a, b) => now(b) - now(a) || byName(a, b));
   const since = dayText(weekly.weeks[startIndex]);
-  const blocks = [['Improved most', better], ['Worsened most', worse]].filter(([, list]) => list.length);
-  parts.lists.replaceChildren(...blocks.flatMap(([title, list]) => {
+  const blocks = [[`Improved most since ${since}`, better], [`Worsened most since ${since}`, worse],
+    [`In drought and no better: ${countiesText(stuck.length)}`, stuck]].filter(([, list]) => list.length);
+  parts.lists.replaceChildren(...(picked ? countyNumbers(picked) : stateNumbers()), ...blocks.flatMap(([title, list]) => {
     const items = list.slice(0, LIST_LENGTH).map((x) => {
       const button = element('button', 'change-rank');
       button.type = 'button';
       button.dataset.fips = x.fips;
-      const codes = `${shortCode(categoryAt(x.fips, startIndex))} to ${shortCode(categoryAt(x.fips, latestIndex()))}`;
+      const then = categoryAt(x.fips, startIndex);
+      const codes = x.steps ? `${shortCode(then)} to ${shortCode(now(x))}` : `still ${shortCode(then)}`;
       button.append(element('span', '', x.name), element('span', 'change-rank-codes', codes));
       button.addEventListener('click', () => ctx.state.set({ county: x.fips }));
       return button;
     });
-    return [element('h3', 'change-list-title', `${title} since ${since}`), ...items];
+    return [element('h3', 'change-list-title', title), ...items];
   }));
 }
 
@@ -359,12 +407,11 @@ function drawCard() {
   [...parts.quick.children].forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.index) === startIndex)));
   const since = element('label', 'change-since');
   since.append(element('span', '', 'Since'), parts.picker);
-  const picked = !ctx.state.statewide && weekly.county_worst[ctx.state.county];
-  const county = picked ? [countyBlock(ctx.state.county)] : [];
+  const picked = !ctx.state.statewide && weekly.county_worst[ctx.state.county] ? ctx.state.county : null;
+  const county = picked ? [countyBlock(picked)] : [];
   const note = element('p', 'change-note',
-    'A county counts at the worst category covering 10% or more of it. A step is one category (no drought, then D0 to D4). ' +
-    'The "Counties worse / better" row also counts smaller changes in coverage, so its numbers can differ.');
-  drawLists(changes);
+    'A county counts at the worst category covering 10% or more of it. A step is one category: no drought, then D0 to D4.');
+  drawLists(changes, picked);
   const lists = parts.listsInCard ? [parts.lists] : [];
   parts.card.replaceChildren(headline, sub, since, parts.quick, ...county, legendBlock(changes), ...lists, note);
   drawMapLegend();
@@ -430,19 +477,14 @@ function draw() {
   setDockMode('change');   // the dock's chart is this mode's own (js/dock/change.js), from the picked start week
 }
 
-function indexOfDate(date) {
-  const i = weekly.weeks.indexOf(date);
-  return i >= 0 && i < latestIndex() ? i : Math.max(0, latestIndex() - DEFAULT_WEEKS_BACK);
-}
-
 function turnOn(date) {
   if (ctx.state.topic !== TOPIC || ctx.state.view !== VIEW) {
     ctx.state.set({ topic: TOPIC, view: VIEW });
   }
   ctx.exclusive.claim(turnOff);   // ends the playback or Compare
   on = true;
-  startIndex = indexOfDate(date);
-  ctx.state.setParam(PARAM, weekly.weeks[startIndex]);
+  startIndex = startIndexOf(weekly.weeks, date);
+  ctx.state.setParam(START_PARAM, weekly.weeks[startIndex]);
   ctx.setHoverText(hoverText);
   document.documentElement.classList.add('change-on');
   parts.card.hidden = false;
@@ -463,8 +505,8 @@ function turnOff() {
   setDockMode(null);
   ctx.setHoverText(null);
   ctx.exclusive.release();
-  if (ctx.state.param(PARAM) !== null) {
-    ctx.state.setParam(PARAM, null);
+  if (ctx.state.param(START_PARAM) !== null) {
+    ctx.state.setParam(START_PARAM, null);
   }
   document.documentElement.classList.remove('change-on');
   removeMapLegend();
@@ -482,17 +524,17 @@ function pickStart(index) {
     return;
   }
   startIndex = index;
-  ctx.state.setParam(PARAM, weekly.weeks[startIndex]);
+  ctx.state.setParam(START_PARAM, weekly.weeks[startIndex]);
   draw();
 }
 
 // A link with change= opens the mode; Back, Forward and a pasted link follow the address.
 function followAddress() {
-  const wanted = ctx.state.param(PARAM);
+  const wanted = ctx.state.param(START_PARAM);
   if (!wanted || ctx.state.view !== VIEW) {
     turnOff();
     if (wanted) {
-      ctx.state.setParam(PARAM, null);
+      ctx.state.setParam(START_PARAM, null);
     }
   } else if (!on || wanted !== weekly.weeks[startIndex]) {
     turnOn(wanted);
@@ -506,8 +548,8 @@ export async function setup(theCtx) {
   weekly = await ctx.data.optional('dm_weekly.json');
   if (!ctx.map || !weekly || !weekly.weeks || weekly.weeks.length < 2 || !weekly.county_worst) {
     weekly = null;
-    if (ctx.state.param(PARAM) !== null) {
-      ctx.state.setParam(PARAM, null);
+    if (ctx.state.param(START_PARAM) !== null) {
+      ctx.state.setParam(START_PARAM, null);
     }
     return;
   }
@@ -521,6 +563,7 @@ export async function setup(theCtx) {
   mountCard();
   watchOtherViewButtons();
   ctx.map.on('idle', hideDmLayer);
+  window.addEventListener(PICK_EVENT, (event) => on && pickStart(weekly.weeks.indexOf(event.detail.week)));
   // state.js reads the address first (it listened first), so ctx.state.param already has the new week.
   window.addEventListener('hashchange', followAddress);
   window.addEventListener('popstate', followAddress);

@@ -1,5 +1,5 @@
 /* Better or worse (js/features/change.js): the button with the map view buttons, the card with the start week, the
-   legend with counts, the county lines and the "changed most" lists. */
+   legend with counts, the county lines, the numbers and the "changed most" lists. */
 
 /* The button reads as one of the view buttons; pressed, it takes the selected view's blue. */
 .change-pill-row {
@@ -30,6 +30,22 @@
 
 .change-on .sidebar .sb-note {
   display: none;
+}
+
+/* The Drought Monitor's numbers (some count changes by another rule) and the look-back's buttons are about this week's
+   map or a past one, not about the change, so they give way to the mode's own numbers and chart. */
+.change-on #nums,
+.change-on #dock-modes {
+  display: none;
+}
+
+.change-on .data-extra > .change-lists {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.change-on .data-extra {
+  margin-top: 0;
 }
 
 /* The legend row under the map shows the change classes in place of the Drought Monitor categories. */
@@ -200,6 +216,25 @@
 
 .change-county-line {
   margin: 0;
+}
+
+.change-numbers {
+  margin: 0;
+}
+
+.change-numbers-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid #EEF0F3;
+  font-size: 13px;
+}
+
+.change-numbers dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
 }
 
 .change-rank {

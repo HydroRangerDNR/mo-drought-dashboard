@@ -53,6 +53,18 @@ COCORAHS_IMPACTS = {"Agriculture": "Agriculture", "Energy": "Energy", "Fire": "F
                     "Tourism And Recreation": "Tourism and recreation",
                     "Business And Industry": "Business and industry",
                     "Relief Response": "Relief, response and restrictions"}
+# The two forms name the same things differently; the counts in the cards put them together: topic -> their names.
+REPORT_TOPICS = {"Farming and livestock": {"Crop production", "Livestock production", "Agriculture", "Forestry"},
+                 "Plants and wildlife": {"Plants and wildlife", "Shrubs and trees", "Wildlife habitat",
+                                         "Freshwater fish", "Spawning fish"},
+                 "Water supply": {"Municipal water supply", "Water supply and quality"},
+                 "Fire": {"Fire"},
+                 "Homes and gardens": {"Household", "Home and garden"},
+                 "Energy": {"Community hydropower", "Energy"},
+                 "Health and community": {"Public and community health", "Society and public health"},
+                 "Recreation and tourism": {"Recreation or tourism", "Tourism and recreation"},
+                 "Business and industry": {"Business or industry", "Business and industry"},
+                 "Relief and restrictions": {"Relief, response and restrictions"}}
 
 
 # ---------------------------------------------------------------- words shared by both sources
@@ -220,6 +232,74 @@ def report_color(r):
     return REPORT_COLORS.get(r["condition"], REPORT_NO_CONDITION_COLOR)
 
 
+def report_is_dry(r):
+    return r["condition"] in REPORT_DRY
+
+
+def report_topics(reports):
+    """[(topic, how many of the reports are about it)], most first; a report can be about several."""
+    counts = [(name, sum(1 for r in reports if forms & set(r["impacts"]))) for name, forms in REPORT_TOPICS.items()]
+    return sorted([c for c in counts if c[1]], key=lambda c: -c[1])
+
+
+# ---------------------------------------------------------------- neighboring counties
+# Most counties send no report in 60 days, so the page then says what its neighbors report.
+NEIGHBOR_STEP = 0.02       # degrees between the points tested along a county line
+NEIGHBOR_REACH = 0.012     # degrees: county shapes are simplified by 0.002, and a river line can differ a little more
+NEIGHBOR_POINTS = 3        # points in reach that make a shared line (about 5 km), so a touching corner does not count
+
+
+def county_outline(place):
+    """(points along the county line about NEIGHBOR_STEP apart, segment starts, segment ends), longitudes scaled so a
+    degree is the same length both ways at Missouri's latitude."""
+    scale = np.array([math.cos(math.radians(38.5)), 1.0])
+    points, starts, ends = [], [], []
+    for ring in place["rings"]:
+        xy = np.asarray(ring, float) * scale
+        a, b = xy[:-1], xy[1:]
+        starts.append(a)
+        ends.append(b)
+        for p, q in zip(a, b):
+            n = max(1, int(np.hypot(*(q - p)) / NEIGHBOR_STEP))
+            points.append(p + (q - p) * (np.arange(n)[:, None] / n))
+    return np.concatenate(points), np.concatenate(starts), np.concatenate(ends)
+
+
+def distance_to_line(points, starts, ends):
+    """Each point's distance to the nearest of the segments."""
+    along = ends - starts
+    length2 = np.maximum((along ** 2).sum(axis=1), 1e-12)
+    t = np.clip(((points[:, None, :] - starts) * along).sum(axis=2) / length2, 0, 1)
+    nearest = starts + t[:, :, None] * along
+    return np.hypot(*np.moveaxis(points[:, None, :] - nearest, 2, 0)).min(axis=1)
+
+
+def neighbor_counties():
+    """fips -> [fips of the counties it shares a line with], by name."""
+    lines = {c["fips"]: county_outline(c) for c in COUNTIES}
+    found = {c["fips"]: [] for c in COUNTIES}
+    for i, a in enumerate(COUNTIES):
+        for b in COUNTIES[i + 1:]:
+            (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = a["bbox"], b["bbox"]
+            gap = 2 * NEIGHBOR_REACH
+            if ax0 - gap > bx1 or bx0 - gap > ax1 or ay0 - gap > by1 or by0 - gap > ay1:
+                continue
+            near = distance_to_line(lines[a["fips"]][0], *lines[b["fips"]][1:]) <= NEIGHBOR_REACH
+            if near.sum() >= NEIGHBOR_POINTS:
+                found[a["fips"]].append(b["fips"])
+                found[b["fips"]].append(a["fips"])
+    return found
+
+
+NEIGHBORS = neighbor_counties()
+
+
+def reports_around(place):
+    """The reports of a county's neighbors, newest first."""
+    around = set(NEIGHBORS[place["fips"]])
+    return [r for r in REPORTS if r["fips"] in around]
+
+
 # ---------------------------------------------------------------- the map points
 def report_capitalized(text):
     """The observer's words with the first letter capitalized ("the garden" -> "The garden"); nothing else changes."""
@@ -265,11 +345,19 @@ def report_first_sentence(text):
 
 
 def report_condition_bar(reports):
-    """A stacked bar of the reports by condition (only conditions that have reports), dry to wet."""
+    """A stacked bar of the reports by condition (only conditions that have reports), dry to wet, with their counts."""
     counts = [(color, name, sum(1 for r in reports if r["condition"] == name)) for name, color in REPORT_CONDITIONS]
-    missing = sum(1 for r in reports if r["condition"] is None)
-    counts += [(REPORT_NO_CONDITION_COLOR, NA, missing)]
-    return bar_html([(color, f"{name} ({n})", 100 * n / len(reports)) for color, name, n in counts if n])
+    counts.append((REPORT_NO_CONDITION_COLOR, "Condition not given", sum(1 for r in reports if r["condition"] is None)))
+    counts = [c for c in counts if c[2]]
+    bar = "".join(f'<td style="width:{100 * n / len(reports):.1f}%;height:12px;padding:0;background:{color}"></td>'
+                  for color, _, n in counts)
+    keys = [f'<td style="width:50%;padding:1px 0;vertical-align:middle"><span style="display:inline-block;width:11px;'
+            f'height:11px;border:1px solid rgba(0,0,0,.35);background:{color};margin-right:5px;vertical-align:middle">'
+            f'</span>{esc(name)}: {n}</td>' for color, name, n in counts]
+    rows = "".join(f'<tr>{"".join(keys[i:i + 2])}</tr>' for i in range(0, len(keys), 2))
+    return (f'<table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #C9D1D8;'
+            f'margin:1px 0 3px"><tr>{bar}</tr></table><table style="width:100%;border-collapse:collapse;'
+            f'font-size:11.5px;line-height:1.25;margin-bottom:2px;color:{INK}">{rows}</table>')
 
 
 def report_count_text(reports):
@@ -281,22 +369,30 @@ def report_count_text(reports):
     return f"{len(reports)} ({', '.join(f'{n} {s}' for s, n in counts)})"
 
 
-def report_recent_rows(reports, n=3):
-    """The newest reports: date on the left; condition and the first sentence on the right."""
+def report_recent_rows(reports, n=3, named=False):
+    """The newest reports: date on the left; the county (when named), condition and first sentence on the right."""
     rows = []
     for r in reports[:n]:      # reports are newest first
         # Capitalized first, so a sentence that starts "None of..." still loses the word the run summary flags.
         sentence = report_rail_words(report_capitalized(report_first_sentence(r["text"])))
-        rows.append((day_text(r["date"]), report_condition_text(r) + (f". {sentence}" if sentence else "")))
+        says = report_condition_text(r)
+        if named:
+            says = f'{BY_FIPS[r["fips"]]["county_name"]}: {says[:1].lower() + says[1:]}'
+        rows.append((day_text(r["date"]), says + (f". {sentence}" if sentence else "")))
     return outlook_rows_html(rows)
 
 
 def report_most_dry_rows(n=3):
-    """Counties with the most dry reports (mildly, moderately or severely dry), most first."""
-    dry = [(sum(1 for r in reports if r["condition"] in REPORT_DRY), BY_FIPS[fips]["county_name"])
+    """Counties with the most dry reports (mildly, moderately or severely dry), most first: "8 of 9"."""
+    dry = [(sum(1 for r in reports if report_is_dry(r)), len(reports), BY_FIPS[fips]["county_name"])
            for fips, reports in REPORTS_BY_FIPS.items()]
-    top = sorted([d for d in dry if d[0]], key=lambda d: (-d[0], d[1]))[:n]
-    return rows_html([(name, f"{count}", False) for count, name in top])
+    top = sorted([d for d in dry if d[0]], key=lambda d: (-d[0], d[2]))[:n]
+    return rows_html([(name, f"{count} of {total}", False) for count, total, name in top])
+
+
+def report_topic_rows(dry, n=4):
+    """What the dry reports are about: "19 of 51"."""
+    return rows_html([(name, f"{count} of {len(dry)}", False) for name, count in report_topics(dry)[:n]])
 
 
 REPORT_ABOUT = "Observers' own words, sent to CMOR (National Drought Mitigation Center) or CoCoRaHS (rain observers)."
@@ -312,12 +408,16 @@ def report_numbers(place):
     name = "Missouri" if place is None else place["county_name"]
     reports = REPORTS if place is None else REPORTS_BY_FIPS.get(place["fips"], [])
     if not reports:
+        around = [] if place is None else reports_around(place)
+        near = [group_html("Most recent from neighboring counties"), report_recent_rows(around, named=True)]
         return panel_html(head_html(f"Condition reports, last {REPORT_DAYS} days"),
                           empty_html(f"No condition reports from {name} in the last {REPORT_DAYS} days."),
-                          small_html(REPORT_ABOUT))
-    # Short on purpose: the numbers panel is 35% of the rail height (design K) and scrolls when its text is longer.
+                          *(near if around else []), small_html(REPORT_ABOUT))
     parts = [report_head(reports), report_condition_bar(reports)]
-    if place is None and any(r["condition"] in REPORT_DRY for r in reports):
+    dry = [r for r in reports if report_is_dry(r)]
+    if place is None and dry:
+        if report_topics(dry):
+            parts += [group_html("What the dry reports are about"), report_topic_rows(dry)]
         parts += [group_html("Counties with the most dry reports"), report_most_dry_rows()]
     else:
         parts += [group_html("Most recent"), report_recent_rows(reports)]

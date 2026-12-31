@@ -113,12 +113,14 @@ class StreamflowView(unittest.TestCase):
             year = file["year"]
             low = [None if v is None or q is None else v < q for v, q in zip(year["values"], year["p25"])]
             day = lambda i: (dt.date.fromisoformat(year["start"]) + dt.timedelta(days=i)).strftime("%b %-d")
-            since = re.search(r"below normal since (\w+ \d+)\.", take)
+            since = re.search(r"(?:below normal|Every reading) since (\w+ \d+)", take)
             last = re.search(r"last below normal on (\w+ \d+)\.", take)
             newest = max(i for i, v in enumerate(low) if v is not None)
             if since:
-                start = newest - next(n for n, v in enumerate(reversed(low[:newest + 1])) if not v) + 1
+                normal = max(i for i, v in enumerate(low) if v is False)
+                start = min(i for i, v in enumerate(low) if v is not None and i > normal)
                 self.assertEqual(since[1], day(start), take)
+                self.assertEqual("Every reading" in take, None in low[start:newest], take)
                 self.assertLess(featured["pctl"], 25, take)
             if last:
                 self.assertEqual(last[1], day(max(i for i, v in enumerate(low) if v)), take)

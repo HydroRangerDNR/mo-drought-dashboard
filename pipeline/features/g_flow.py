@@ -119,10 +119,13 @@ def low_history(g):
     if is_low(g):
         if last_low != known[-1]:
             return "It has just dropped below normal."
-        start = last_low
-        while start > 0 and days[start - 1]:
-            start -= 1
-        return f"It has been below normal since {year_day(g, start)}." if start else "It has been below normal all year."
+        others = [i for i in known if not days[i]]
+        if not others:
+            return "It has been below normal all year."
+        run = [i for i in known if i > others[-1]]
+        if len(run) == run[-1] - run[0] + 1:
+            return f"It has been below normal since {year_day(g, run[0])}."
+        return f"Every reading since {year_day(g, run[0])} has been below normal."      # some days have none
     if last_low is None:
         return "It was never below normal in the past year."
     return f"It was last below normal on {year_day(g, last_low)}."
@@ -166,11 +169,10 @@ def state_flow_take():
     now = 100 * sum(map(is_low, FLOW_RANKED)) / len(FLOW_RANKED)
     then = FLOW_SHARES.get(to_date(FLOW_TIME) - dt.timedelta(weeks=4))
     if then is not None:
-        change = "up from" if now - then >= 3 else "down from" if then - now >= 3 else "about the same as"
-        parts.append(f"The share below normal is {change} {round(then)}% four weeks ago.")
-    worst = max(FLOW_SHARES, key=FLOW_SHARES.get, default=None)
-    if worst and FLOW_SHARES[worst] >= now + 3:
-        parts.append(f"It peaked at {round(FLOW_SHARES[worst])}% in {part_of_month(worst)}.")
+        worst = max(FLOW_SHARES, key=FLOW_SHARES.get)
+        peak = (f" and peaked at {round(FLOW_SHARES[worst])}% in {part_of_month(worst)}"
+                if FLOW_SHARES[worst] >= max(now, then) + 3 else "")
+        parts.append(f"The share below normal was {round(then)}% four weeks ago{peak}.")
     return " ".join(parts)
 
 

@@ -296,17 +296,22 @@ const KEY_PX = 690;   // about the width of the color key and the gaps beside it
 const NORMAL_GREEN = 'rgba(65, 163, 90, 0.24)';   // the map's "Normal" color, light enough to lie behind the line
 const NORMAL_GREEN_KEY = '#CFE8D5';               // the same on white
 
-// Tick values of a logarithmic axis: 1, 10, 100, and 2 and 5 (or 3) between them when there is room (about 15 px each).
+// Tick values of a logarithmic axis: the closest of these patterns whose labels stay TICK_PX apart (powers of ten alone
+// for a creek that runs from a trickle to a flood, 1.5, 2, 3, 5 and 7 between them for a spring that hardly changes).
+const TICK_PATTERNS = [[1, 1.5, 2, 3, 5, 7], [1, 2, 5], [1, 3], [1]];
+const TICK_PX = 14;
+
 function logTicks(min, max, height) {
-  const lists = [[1, 2, 5], [1, 3], [1]].map((leads) => {
+  const px = (a, b) => (Math.log(b / a) / Math.log(max / min)) * height;
+  const lists = TICK_PATTERNS.map((leads) => {
     const list = [];
     for (let power = Math.floor(Math.log10(min)); power <= Math.ceil(Math.log10(max)); power += 1) {
-      leads.forEach((lead) => list.push(Number((lead * 10 ** power).toPrecision(1))));
+      leads.forEach((lead) => list.push(Number((lead * 10 ** power).toPrecision(2))));
     }
     return list.filter((v) => v >= min && v <= max);
   });
-  const decades = lists[2];   // every other one when even these do not fit
-  return lists.find((list) => list.length >= 2 && list.length * 15 <= height) || decades.filter((_, i) => i % 2 === 0);
+  return lists.find((list) => list.length > 1 && list.every((v, i) => i === 0 || px(list[i - 1], v) >= TICK_PX))
+    || lists[lists.length - 1].filter((_, i) => i % 2 === 0);   // every other power of ten when even those are too close
 }
 
 // Chart.js finds what is pointed at with this: the nearest streamgage in the strip, else the day of the year.

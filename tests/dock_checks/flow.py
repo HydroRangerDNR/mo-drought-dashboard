@@ -73,8 +73,13 @@ def check_state(c, lab, gages, colors):
         c.check(f'flow, {size}: no dot covers another', not close, close[:3])
 
 
+# The labels of the flow scale, from the lowest: their words and where they stand (px).
+TICKS = '''const s = window.chartNow.scales.y;
+  return s.ticks.map((t) => ({ label: t.label, y: s.getPixelForValue(t.value) }));'''
+
+
 def check_counties(c, lab, base, gages, points, counties):
-    wrong_year, wrong_gage, wrong_near = [], [], []
+    wrong_year, wrong_gage, wrong_near, bad_scale = [], [], [], []
     for county in counties:
         fips = county['fips']
         spec = lab.build('flow', fips)
@@ -87,6 +92,10 @@ def check_counties(c, lab, base, gages, points, counties):
             if not shown or shown[0]['pctl'] != lowest:
                 wrong_gage.append((county['county'], spec['title']))
                 continue
+            lab.draw('flow', fips)
+            ticks = lab.js(TICKS)
+            if len(ticks) < 2 or any(b['y'] - a['y'] < 12 for a, b in zip(ticks[1:], ticks)):
+                bad_scale.append((county['county'], ticks))
             year = years[shown[0]['site_no']]
             if not spec['title'].endswith(f'ran low on {low_days(year)}'):
                 wrong_year.append((spec['title'], low_days(year)))
@@ -100,6 +109,7 @@ def check_counties(c, lab, base, gages, points, counties):
             river = re.split(r' (?:at|near|above|below|ab) ', near['site_name'], flags=re.I)[0]
             if spec['title'] != f"No streamgage in {county['county_name']}. Nearest: {river}, {far} miles away":
                 wrong_near.append((spec['title'], river, far))
+    c.check('flow: every county chart has a readable flow scale', not bad_scale, bad_scale[:4])
     c.check('flow: a county shows a streamgage that is its lowest for the date', not wrong_gage, wrong_gage[:3])
     c.check('flow: its low days and its year are those of the pop-up\'s record', not wrong_year, wrong_year[:3])
     c.check('flow: a county without a streamgage names the nearest one and its distance', not wrong_near, wrong_near[:3])

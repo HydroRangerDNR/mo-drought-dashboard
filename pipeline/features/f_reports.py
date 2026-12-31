@@ -428,7 +428,9 @@ def report_topic_rows(dry, n=4):
     return rows_html([(name, f"{count} of {len(dry)}", False) for name, count in report_topics(dry)[:n]])
 
 
-REPORT_ABOUT = "Observers' own words, sent to CMOR (National Drought Mitigation Center) or CoCoRaHS (rain observers)."
+REPORT_SENT_TO = "sent to CMOR (National Drought Mitigation Center) or CoCoRaHS (rain observers)."
+REPORT_QUOTED = f"Observers' own words, {REPORT_SENT_TO}"        # under a list that quotes them
+REPORT_COUNTED = f"Reports that observers {REPORT_SENT_TO}"      # under counts only
 
 
 def report_head(reports):
@@ -456,11 +458,11 @@ def report_numbers(place):
         near = [group_html("Most recent from neighboring counties"), report_recent_rows(around, named=True)]
         return panel_html(head_html(f"Condition reports, last {REPORT_DAYS} days"),
                           empty_html(f"No condition reports from {name} in the last {REPORT_DAYS} days."),
-                          *(near if around else []), small_html(REPORT_ABOUT))
-    more = report_statewide_groups() if place is None else []
+                          *(near if around else []), small_html(REPORT_QUOTED if around else REPORT_COUNTED))
+    more, about = report_statewide_groups() if place is None else [], REPORT_COUNTED
     if not more:
-        more = [group_html("Most recent"), report_recent_rows(reports, named=place is None)]
-    return panel_html(report_head(reports), report_condition_bar(reports), *more, small_html(REPORT_ABOUT))
+        more, about = [group_html("Most recent"), report_recent_rows(reports, named=place is None)], REPORT_QUOTED
+    return panel_html(report_head(reports), report_condition_bar(reports), *more, small_html(about))
 
 
 # ---------------------------------------------------------------- legend and Sources rows

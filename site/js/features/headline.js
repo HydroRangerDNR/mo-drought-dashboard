@@ -590,9 +590,9 @@ function drawPipelineHero(hero, place) {
   hero.replaceChildren(box);
 }
 
-// The text with each date ("Dec 31", "6 AM Dec 31", "Jan 5-9") and range ("5th-10th") whole on one line, so a narrow
+// The text with each date ("Dec 31", "6 AM Dec 31", "Jan 5-9") and range ("5th-10th", "33-40%") whole on one line, so a narrow
 // card never leaves "31" or "10th" alone on the next one.
-const KEEP_WHOLE = new RegExp(`((?:\\b\\d{1,2} [AP]M )?${SHORT_DATE.source}|\\b\\d+(?:st|nd|rd|th)?-\\d+(?:st|nd|rd|th)\\b)`);
+const KEEP_WHOLE = new RegExp(`((?:\\b\\d{1,2} [AP]M )?${SHORT_DATE.source}|\\b\\d+(?:st|nd|rd|th)?-\\d+(?:st|nd|rd|th|%))`);
 
 function wholePieces(text) {
   return text.split(KEEP_WHOLE).map((piece, i) => {

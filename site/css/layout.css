@@ -651,6 +651,11 @@ html:not([data-features]):not([data-view="dm"]) #hero {
   color: var(--soft);
 }
 
+/* With a county picked, the card's "All of Missouri" link says the way back and the paragraph gets the room. */
+.story-card:has(> .back-link:not([hidden])) .map-title {
+  display: none;
+}
+
 /* The data card: its numbers come from the data pipeline (panels.json); the mockup's sizes replace the rail's. */
 .data-head {
   display: none;

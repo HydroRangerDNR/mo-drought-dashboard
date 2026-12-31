@@ -1035,15 +1035,15 @@ def test_preload_and_fonts(c, u, browser, base, out, errors):
             ready, views)
     c.check('round 4: the Drought forecast data and the Compare list are loaded in idle moments',
             all(f in fetched for f in ('dcast/sites.json', 'compare/index.json')), sorted(fetched)[:12])
-    # Dec 31, 2026: then every view's own chart (js/dock/) with its files, so a chart shows at once too.
-    end = time.time() + 60
+    # Dec 31, 2026: every view's own chart (js/dock/) with its files too, so a chart shows at once.
+    end = time.time() + 180   # drawing each view once out of sight takes long without a graphics card
     asked = []
     modules = u.js(page, "return import('./js/dock/index.js').then((m) => [...new Set(Object.values(m.DOCK_CHARTS))]);")
     while time.time() < end and not all(m in asked for m in modules):
         asked = u.js(page, '''return performance.getEntriesByType("resource").map((e) => e.name)
           .filter((n) => n.includes("/js/dock/")).map((n) => n.split("/js/dock/")[1].replace(".js", ""));''')
         time.sleep(0.5)
-    c.check('every view\'s chart is loaded in idle moments after the views', all(m in asked for m in modules),
+    c.check('every view\'s chart is loaded in idle moments', all(m in asked for m in modules),
             [m for m in modules if m not in asked])
     fonts = u.js(page, '''return { preload: [...document.querySelectorAll('link[rel=preload]')].map((l) => l.href),
       fetched: performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.includes("/fonts/")) };''')

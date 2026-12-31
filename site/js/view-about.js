@@ -48,8 +48,9 @@ const ABOUT = {
   c814p: ['The chance that rain on these days will be above or below normal. It does not say how much will fall.', ODDS],
   c610t: ['The chance that these days will be warmer or colder than normal. It does not say by how much.', ODDS],
   c814t: ['The chance that these days will be warmer or colder than normal. It does not say by how much.', ODDS],
-  haz: ['Where the National Oceanic and Atmospheric Administration sees a risk of drought 3 to 7 days from now.',
-    'It is a forecast, not a Drought Monitor category.'],
+  haz: ['The drought risk area in the National Oceanic and Atmospheric Administration\'s hazards outlook for the next 3 to '
+    + '7 days. Forecasters draw it where the Drought Monitor shows severe drought (D2) or worse.',
+  'It is an outlook, not a Drought Monitor category.'],
 };
 const FOR_EVERY_VIEW = 'For awareness only. Data are provisional. Sources and dates: menu at top right.';
 

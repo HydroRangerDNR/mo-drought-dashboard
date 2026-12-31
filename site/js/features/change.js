@@ -327,7 +327,26 @@ function drawLists(changes) {
   }));
 }
 
+// Redrawing the card takes its controls out of the page for a moment, and a control taken out loses keyboard focus
+// (it falls to <body>). So the focused control is noted before and focused again after: the same week picker or
+// quick-pick button, or the new rank button of the same county.
+function focusedInCard() {
+  const active = document.activeElement;
+  return active && (parts.card.contains(active) || parts.lists.contains(active)) ? active : null;
+}
+
+function refocus(was) {
+  if (!was || document.activeElement === was) {
+    return;
+  }
+  const target = was.isConnected ? was : was.dataset.fips && parts.lists.querySelector(`.change-rank[data-fips="${was.dataset.fips}"]`);
+  if (target) {
+    target.focus();
+  }
+}
+
 function drawCard() {
+  const focused = focusedInCard();
   const changes = allChanges();
   const improved = changes.filter((x) => x.steps < 0).length;
   const worse = changes.filter((x) => x.steps > 0).length;
@@ -348,6 +367,7 @@ function drawCard() {
   const lists = parts.listsInCard ? [parts.lists] : [];
   parts.card.replaceChildren(headline, sub, since, parts.quick, ...county, legendBlock(changes), ...lists, note);
   drawMapLegend();
+  refocus(focused);
 }
 
 // ------------------------------------------------------------------ the map

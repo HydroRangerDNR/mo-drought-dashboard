@@ -5,7 +5,7 @@ For Howell (29091: no streamgage, three wells), DeKalb (29063: no 30-day rain va
 line of the block against the data files, read here on their own (panels.json, legend.json, counties.geojson,
 gages.geojson, wells.geojson, meta.json): the words, the chip colors in the map's own class colors, and "No reading"
 where the data has no value (never a blank). It also checks that the block shows in every map view while a county is
-picked and not statewide, that each line opens its map and keeps the county, that a change of the address (a pasted
+picked and not statewide, that each line opens its map and keeps the county (and keyboard focus), that a change of the address (a pasted
 link, Back) redraws it, that it fits at 1440x900, 1280x650 and 390x844, no NaN, null, undefined or None on screen and
 no console errors. Screenshots go to --out.
 
@@ -301,6 +301,11 @@ def test_clicks(c, page, base, out):
     page.focus('#county-glance .glance-line[data-view="p30"]')
     page.keyboard.press('Enter')
     c.check('the lines work from the keyboard (Enter)', 'view=p30' in current_hash(page), current_hash(page))
+    # The block is drawn anew for the new view; keyboard focus must stay on that line, not fall to <body>.
+    wait_block(page, HOWELL)
+    time.sleep(0.5)   # the second draw, a frame later
+    focused = js(page, 'const a = document.activeElement; return a.matches("#county-glance .glance-line") ? a.dataset.view : a.tagName;')
+    c.check('after Enter on a line, keyboard focus stays on that line', focused == 'p30', focused)
     # Back returns to the view before, still with the county, and the block follows.
     page.go_back()
     drawn = wait_block(page, HOWELL)

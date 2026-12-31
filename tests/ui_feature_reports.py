@@ -153,10 +153,11 @@ def check_legend(c, page, name):
             text[:200])
     shapes = u.js(page, '''const cells = [...document.querySelectorAll("#legend td")];
       const cell = (word) => cells.find((td) => td.textContent.trim().endsWith(word));
-      const cmor = cell("CMOR"); const coco = cell("CoCoRaHS");
-      const box = coco && coco.querySelector("span"); const r = box && box.getBoundingClientRect();
-      return [!!cmor && cmor.textContent.includes("●"), !!r && Math.round(r.width) === Math.round(r.height) && r.width > 10];''')
-    c.check(f'{name}: legend shows a circle for CMOR and a square for CoCoRaHS', shapes == [True, True], shapes)
+      return ["CMOR", "CoCoRaHS"].map((name) => {
+        const box = cell(name) && cell(name).querySelector("span"); const r = box && box.getBoundingClientRect();
+        const even = !!r && Math.round(r.width) === Math.round(r.height) && r.width > 10;
+        return even && (getComputedStyle(box).borderRadius === "50%" ? "circle" : "square"); });''')
+    c.check(f'{name}: legend shows a circle for CMOR and a square for CoCoRaHS', shapes == ['circle', 'square'], shapes)
 
 
 def check_stack_on_top_and_hover(c, page, name, stack):

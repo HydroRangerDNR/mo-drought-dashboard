@@ -128,10 +128,12 @@ class ConditionReportsWords(unittest.TestCase):
         rated = self.places([r for r in self.reports if r["condition"] != "Not available"])
         often = [reports for reports in rated.values() if len(reports) >= 4]
         self.assertEqual(bool(often), "Places with 4 or more reports, first and newest" in text)
-        self.assertEqual(len(re.findall(r", now |Still ", text)), min(8, len(often)))      # the list holds eight places
+        self.assertEqual(len(re.findall(r"(?:Near normal|\w+ly(?: dry| wet)?) to (?:near|\w+ly) |Still ", text)), min(8, len(often)))   # it holds eight
         for reports in often if len(often) <= 8 else []:
             first, now = reports[0]["condition"], reports[-1]["condition"]
-            says = f"Still {now.lower()}" if first == now else f"{first}, now {now.lower()}"
+            says = f"Still {now.lower()}" if first == now else f"{first} to {now.lower()}"
+            for side in ("dry", "wet"):
+                says = re.sub(rf"^(\w+) {side} to (\w+ {side})$", r"\1 to \2", says)       # "Severely to moderately dry"
             self.assertIn(f"{self.counties[reports[0]['fips']]['county_name']} {says}", text)
 
     def test_statewide_paragraph_adds_up(self):

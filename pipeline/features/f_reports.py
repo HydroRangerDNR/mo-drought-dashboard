@@ -406,14 +406,21 @@ def report_recent_rows(reports, n=3, named=False):
     return outlook_rows_html(rows)
 
 
+def report_change_words(first, now):
+    """'Still severely dry', 'Severely to moderately dry', 'Mildly dry to near normal'."""
+    if first == now:
+        return f"Still {now.lower()}"
+    same_side = first.split()[-1] == now.split()[-1]      # both dry, or both wet: that word is said once
+    return f"{first.split()[0] if same_side else first} to {now.lower()}"
+
+
 def report_frequent_rows(n=8):
-    """The places that report often, first and newest condition, the driest now first: "Moderately dry, now mildly dry"."""
+    """The places that report often, by county, with their first and newest condition, the driest now first."""
     order = [name for name, _ in REPORT_CONDITIONS]
     ends = [(p[0]["condition"], p[-1]["condition"], BY_FIPS[p[-1]["fips"]]["county_name"])
             for p in map(report_rated, report_frequent_places(REPORTS))]
     ends.sort(key=lambda e: (order.index(e[1]), e[2]))
-    return rows_html([(name, f"{first}, now {now.lower()}" if first != now else f"Still {now.lower()}", False)
-                      for first, now, name in ends[:n]])
+    return rows_html([(name, report_change_words(first, now), False) for first, now, name in ends[:n]])
 
 
 def report_topic_rows(dry, n=4):
@@ -457,23 +464,22 @@ def report_numbers(place):
 
 
 # ---------------------------------------------------------------- legend and Sources rows
-def report_legend_note():
-    newest = max((r["date"] for r in REPORTS), default=None)
-    return f"Newest {day_text(newest)}" if newest else "No reports in this period"
-
-
 def report_legend_html():
     """The legend in two columns on every screen (the page's own is one class per line on a desktop), so its nine lines
-    leave room for the paragraph under it. The two shapes start a line of their own."""
-    items = [(color, name, "box") for name, color in REPORT_CONDITIONS]
+    leave room for the paragraph under it. The two programs' shapes, at the size of the colors, start a line of their
+    own. No date: the headline above says when the newest report is from."""
+    items = [(color, name, "3px") for name, color in REPORT_CONDITIONS]
     if any(r["condition"] is None for r in REPORTS):
-        items.append((REPORT_NO_CONDITION_COLOR, NA, "box"))
-    items += [(INK2, "CMOR", "circle"), (INK2, "CoCoRaHS", "square")]
-    html = legend_items_html(f"Condition reports, last {REPORT_DAYS} days", report_legend_note(), items)
-    html = html.replace("<tr>", '<tr style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 6px">')
-    html = html.replace("margin-left:5px;", "margin-left:5px;font-size:13.5px;")
-    shapes = html.rindex("<td", 0, html.index(">CMOR<"))
-    return html[:shapes] + '<td style="grid-column:1;' + html[shapes:].removeprefix('<td style="')
+        items.append((REPORT_NO_CONDITION_COLOR, NA, "3px"))
+    items += [(INK2, "CMOR", "50%"), (INK2, "CoCoRaHS", "0")]           # a circle and a square, as on the map
+    cells = "".join(
+        f'<td style="padding:0;{"grid-column:1;" if name == "CMOR" else ""}"><span style="flex:none;display:inline-block;'
+        f'width:14px;height:14px;box-sizing:border-box;border:1px solid rgba(0,0,0,.35);border-radius:{corner};'
+        f'background:{color}"></span><span style="margin-left:6px;font-size:13px">{esc(name)}</span></td>'
+        for color, name, corner in items)
+    return (f'<div style="color:{INK};line-height:1.2"><span style="font-size:13px;font-weight:600">Condition reports, '
+            f'last {REPORT_DAYS} days</span></div><table style="border-collapse:collapse;margin-top:4px;color:{INK}">'
+            f'<tr style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 6px">{cells}</tr></table>')
 
 
 def report_newest(source):

@@ -311,10 +311,16 @@ def check_keyboard(c, page, base, name):
     c.check(f'{name}: keyboard: a searched county shows its condition reports in the rail',
             u.selected_fips(page) == '29049'
             and re.match(r'^\d+ condition reports? in the last 60 days', u.text_of(page, '#nums')) is not None)
-    c.check(f'{name}: keyboard: the focus is in the county pop-up', u.js(page, 'return !!document.activeElement.closest(".popup");'))
+    # Layout 1A (v4): a county has no pop-up; its card is the story card, and the focus lands on its
+    # "All of Missouri" link.
+    c.check(f'{name}: keyboard: the focus is in the county story card',
+            u.js(page, 'return document.activeElement.classList.contains("back-link")'
+                       ' && !!document.activeElement.closest("#story-card");'))
     page.keyboard.press('Escape')
-    c.check(f'{name}: keyboard: Escape closes the pop-up and gives the focus back to search',
-            u.popup_closed(page) and u.js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
+    u.wait_map_idle(page, SLOW)
+    c.check(f'{name}: keyboard: Escape leaves the county (back to statewide, no pop-up) and gives the focus back to search',
+            u.selected_fips(page) == '29000' and u.popup_closed(page)
+            and u.js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
 
 
 def show_numbers(page, phone, shown):

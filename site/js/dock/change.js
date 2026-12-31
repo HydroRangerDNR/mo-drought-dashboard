@@ -74,7 +74,8 @@ function comparedTime(from, to) {
 }
 
 function comparedKey(weeks, start) {
-  return [{ color: NAVY, mark: 'line', text: `The map compares ${shortDay(weeks[start])} with ${shortDay(weeks[weeks.length - 1])}` }];
+  const latest = weeks[weeks.length - 1];
+  return [{ color: NAVY, mark: 'line', text: `The map compares ${shortDay(weeks[start])} with ${shortDay(latest)}` }];
 }
 
 // ------------------------------------------------------------------ statewide: the spikes
@@ -146,13 +147,14 @@ function drawSpikes(spikes) {
 function spikeWords(spikes, phone) {
   const tallest = (side) => spikes.filter((s) => s[side] >= PEAK_LEAST)
     .sort((a, b) => b[side] - a[side]).slice(0, phone ? PEAKS.phone : PEAKS.page);
-  const sidesOf = [['better', BETTER, 1], ['worse', WORSE, -1]].map(([side, look, sign]) => ({ side, look, sign, peaks: tallest(side) }));
+  const sides = [['better', BETTER, 1], ['worse', WORSE, -1]].map(([side, look, sign]) => (
+    { side, look, sign, peaks: tallest(side) }));
   return {
     id: 'changeWords',
     afterDatasetsDraw(c) {
       const { ctx, chartArea: { left, right }, scales: { x, y } } = c;
       ctx.save();
-      sidesOf.forEach(({ side, look, sign, peaks }) => {
+      sides.forEach(({ side, look, sign, peaks }) => {
         ctx.fillStyle = look.text;
         ctx.font = `600 11px ${FONT_FAMILY}`;
         ctx.textBaseline = 'middle';
@@ -199,8 +201,8 @@ function stateChart(place, weekly, start) {
     note: `Counties that changed category, by week.${CAN_POINT && !place.print ? ' Click a week to start there.' : ''}`,
     key: comparedKey(weeks, start),
     summary: `Counties that moved to a better or a worse Drought Monitor category each week, ${shortDay(weeks[0])} to `
-      + `${shortDay(weeks[latest])}. Most better: ${best.better}, in the week to ${shortDay(best.week)}. Most worse: ${worst.worse}, in the week to `
-      + `${shortDay(worst.week)}. Since ${shortDay(weeks[start])}: ${now.better} better, ${now.worse} worse.`,
+      + `${shortDay(weeks[latest])}. Most better: ${best.better}, in the week to ${shortDay(best.week)}. `
+      + `Most worse: ${worst.worse}, in the week to ${shortDay(worst.week)}. Since ${shortDay(weeks[start])}: ${now.better} better, ${now.worse} worse.`,
     table: { columns: ['week_to', 'counties_better', 'counties_worse'], rows: spikes.map((s) => [s.week, s.better, s.worse]) },
     config: chartConfig({
       datasets: [{   // the spikes are drawn by drawSpikes; these bars are what the pointer finds
@@ -310,13 +312,15 @@ function countyChart(place, weekly, start) {
   // One point in the middle of each week, and one at each end of the plot so the line reaches both.
   const points = [pointAt(0, days[0]), ...days.map((day, i) => pointAt(i, day + 3.5)), pointAt(latest, days[latest] + 7)];
   const named = (category) => (category < 0 ? 'No drought' : `D${category} ${weekly.words[category]}`);
+  const codeOf = (category) => (category < 0 ? 'None' : `D${category}`);
   const highest = Math.max(...values);
   return {
     title: countyTitle(place.name, weekly, values),
     note: CAN_POINT && !place.print ? 'Click a week to start the map there.' : '',
     key: comparedKey(weeks, start),
-    summary: `The worst Drought Monitor category covering 10% or more of ${place.name}, week by week, ${shortDay(weeks[0])} to `
-      + `${shortDay(weeks[latest])}. Highest: ${named(highest)}. On ${shortDay(weeks[start])}: ${named(values[start])}. Latest: ${named(values[latest])}.`,
+    summary: `The worst Drought Monitor category covering 10% or more of ${place.name}, week by week, `
+      + `${shortDay(weeks[0])} to ${shortDay(weeks[latest])}. Highest: ${named(highest)}. `
+      + `On ${shortDay(weeks[start])}: ${named(values[start])}. Latest: ${named(values[latest])}.`,
     table: { columns: ['week', 'category'], rows: weeks.map((week, i) => [week, named(values[i])]) },
     config: chartConfig({
       type: 'line',
@@ -335,7 +339,10 @@ function countyChart(place, weekly, start) {
         max: 5.15,
         afterFit: (scale) => { scale.width = place.phone ? NAMES.countyPhone : NAMES.county; },
         afterBuildTicks: (scale) => { scale.ticks = [0, 1, 2, 3, 4, 5].map((value) => ({ value })); },
-        ticks: { font: { family: FONT_FAMILY, size: place.height < SHORT ? 10 : 11 }, callback: (value) => (place.phone ? (value ? `D${value - 1}` : 'None') : named(value - 1)) },
+        ticks: {
+          font: { family: FONT_FAMILY, size: place.height < SHORT ? 10 : 11 },
+          callback: (value) => (place.phone ? codeOf(value - 1) : named(value - 1)),
+        },
         grid: { color: GRID },
       },
       tooltip: {

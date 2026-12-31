@@ -251,11 +251,12 @@ export function build(place, [points, period]) {
   const height = place.height - AXIS - TOP;
   const layout = layOut(placed, (place.width - names - RIGHT) / (last + 1 - first), height);
   const newest = picked[picked.length - 1];
+  const from = { own: ` from ${place.name}`, near: ` from the counties around ${place.name}`, all: '' }[whose];
   return {
     title,
     note: `Darker brown is drier.${place.print ? '' : ' Point at a mark to read its report.'}`,
     key: keyOf(place, whose),
-    summary: `${plural(picked.length, 'report')}${{ own: ` from ${place.name}`, near: ` from the counties around ${place.name}`, all: '' }[whose]}, `
+    summary: `${plural(picked.length, 'report')}${from}, `
       + `${shortDay(period.first)} to ${shortDay(period.last)}: ${countsText(picked, classes)}. `
       + `The newest is from ${newest.county}, ${shortDay(newest.date)}: ${conditionOf(newest, classes)}.`,
     table: {

@@ -205,8 +205,7 @@ class PalmerViews(unittest.TestCase):
             self.assertLessEqual(as_far, inside, f"{fips}: a month this far lies outside every spell")
             self.assertTrue(all(as_far & set(range(a, b + 1)) for a, b in facts["spells"]), f"{fips}: a spell never went as far")
             self.assertEqual(facts["spells"][-1][1], len(values) - 1, f"{fips}: the spell going on now is the last")
-            row = "Dry spells this deep, any month" if facts["side"] == "dry" else "Wet spells this wet, any month"
-            self.assertEqual(rows[row], f"{len(facts['spells'])}, with this one", fips)
+            self.assertEqual(rows[f"Spells this {facts['side']}, any month"], f"{len(facts['spells'])}, with this one", fips)
             before = [m for i, m in enumerate(self.months) if i in as_far and i < facts["spells"][-1][0]]
             take = plain(self.panels[fips]["rare"]["take_html"])
             if len(facts["spells"]) > 5:

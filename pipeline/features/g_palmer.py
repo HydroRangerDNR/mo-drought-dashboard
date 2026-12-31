@@ -411,8 +411,7 @@ def rare_card(place):
         rows.append((f"{months}-month precipitation", f"{inches(total)}, {rank_text(total_rank)}" if is_num(total) else NA,
                      is_rare_dry(total_rank)))
     if facts["side"] != "near":
-        rows.append((f"{facts['side'].capitalize()} spells this {'deep' if facts['side'] == 'dry' else 'wet'}, any month",
-                     f"{len(facts['spells'])}, with this one", False))
+        rows.append((f"Spells this {facts['side']}, any month", f"{len(facts['spells'])}, with this one", False))
     rule = small_html(RED_RULE) if any(r[2] for r in rows) else ""
     return panel_html(head, rows_html(rows), rule)
 

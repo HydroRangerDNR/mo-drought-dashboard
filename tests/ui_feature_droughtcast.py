@@ -4,6 +4,7 @@ It checks the Streams view "Drought forecast": the week slider at the bottom cen
 touch), the recolored streamgages and their hover line for each week, the week kept in the page link (a link with a
 week opens that week, other parameters stay), the card "Streamflow drought forecast, next 13 weeks" in the pop-ups of
 the view's points and of forecast streamgages in "Streamflow vs normal" (and no card for a gage without a forecast),
+the bottom chart (js/dock/dcast.js: its box is the map's week, dragged or clicked; its dots name and open streamgages),
 reduced motion, and Zack's rules: clicks never move the map, hovering names the point, the pop-up never covers what
 was clicked; at 1400 x 875, 1280 x 800 and 390 x 844, with no console errors and no NaN/null/undefined text.
 
@@ -315,6 +316,56 @@ def test_gage_popups(c, page, base, out, forecast):
     u.popup_closed(page)
 
 
+# Where one streamgage's dot of a week is on the page (dataset 1 holds every week's dots, the observed day first).
+CHART_DOT = '''const c = window.Chart.getChart(document.getElementById("chart")); if (!c) return null;
+  const i = c.data.datasets[1].data.findIndex((d) => d.id === {0} && d.w === {1}); if (i < 0) return null;
+  const e = c.getDatasetMeta(1).data[i]; const r = c.canvas.getBoundingClientRect();
+  return {{ x: r.left + e.x, y: r.top + e.y, top: r.top + c.chartArea.top }};'''
+DOCK_TIP = 'const t = document.querySelector(".dock-tip"); return t && !t.hidden ? t.innerText : "";'
+POPUP_TITLE = 'const t = document.querySelector(".popup-title"); return t ? t.textContent : "";'
+
+
+def test_chart(c, page, base, out, forecast):
+    open_view(page, base, fresh=True)
+    start = u.camera(page)
+    site_no = drought_site(forecast)
+    site = forecast['sites'][site_no]
+    dot = lambda week: u.js(page, CHART_DOT.format(json.dumps(site_no), week))
+    if not c.check('chart: every forecast streamgage has a dot in the bottom chart', dot(8)):
+        return
+    p = dot(8)
+    page.mouse.move(p['x'], p['y'])
+    page.wait_for_timeout(300)
+    tip = u.js(page, DOCK_TIP)
+    c.check('chart: pointing at a dot names the streamgage and gives that week\'s forecast',
+            tip.startswith(site['name']) and site['week_lines'][7][0] in tip, repr(tip))
+    c.check('chart: pointing at a dot lights up the streamgage on the map',
+            u.js(page, f'return (window.droughtMap.getFeatureState({{ source: "view-dcast", id: "{site_no}" }}).grow || 0) > 0;'))
+    page.screenshot(path=f'{out}/dcast-desktop-chart-hover.png')
+    page.mouse.click(p['x'], p['top'] + 6)
+    c.check('chart: a click above the dots shows that week on the map and opens nothing',
+            u.js(page, WEEK_PARAM) == '8' and colors_match(page, forecast, 8) and not u.js(page, POPUP_TITLE),
+            (u.current_hash(page), u.js(page, POPUP_TITLE)))
+    a, b = dot(8), dot(11)
+    page.mouse.move(a['x'], a['y'])
+    page.mouse.down()
+    page.mouse.move((a['x'] + b['x']) / 2, a['y'], steps=4)
+    page.mouse.move(b['x'], b['y'], steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    c.check('chart: dragging moves the map to the week under the pointer, and the drag opens no streamgage',
+            u.js(page, WEEK_PARAM) == '11' and slider_label(page) == forecast['weeks'][10]['slider_label']
+            and not u.js(page, POPUP_TITLE), (u.current_hash(page), u.js(page, POPUP_TITLE)))
+    p = dot(3)
+    page.mouse.click(p['x'], p['y'])
+    u.wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
+    c.check('chart: a click on a dot shows its week and opens its streamgage on the map',
+            u.js(page, WEEK_PARAM) == '3' and u.js(page, POPUP_TITLE) == site['name'], u.js(page, POPUP_TITLE))
+    c.check('chart: none of it moved the map', u.camera(page) == start)
+    page.keyboard.press('Escape')
+    u.popup_closed(page)
+
+
 def test_laptop(c, browser, base, out, forecast, errors):
     page = slow_ok(u.new_page(browser, LAPTOP, errors))
     u.route_live(page)
@@ -408,6 +459,7 @@ def main():
                 lambda: test_links(c, page, base, forecast),
                 lambda: test_point_popup(c, page, base, args.out, forecast),
                 lambda: test_gage_popups(c, page, base, args.out, forecast),
+                lambda: test_chart(c, page, base, args.out, forecast),
                 lambda: test_laptop(c, browser, base, args.out, forecast, errors),
                 lambda: test_phone(c, browser, base, args.out, forecast, errors),
                 lambda: test_reduced_motion(c, browser, base, forecast, errors),

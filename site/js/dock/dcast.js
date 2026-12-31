@@ -143,7 +143,7 @@ function stateChart(place, own, layout, forecast) {
 
   return {
     title: own.title,
-    note: 'One dot per gage, same spot each week',
+    note: place.statewide ? 'One dot per gage, same spot each week' : 'One dot per gage',   // a county's title is longer
     key: [...DRY, 'none'].map((cls) => ({ color: classes[cls].color, text: classes[cls].short, mark: 'dot' }))
       .concat(unread ? [{ color: forecast.missing_color, text: 'No reading', mark: 'dot' }] : []),
     summary: `One dot for each of ${order.length} streamgages, in ${weeks.length} forecast weeks. In streamflow drought: ${dry[0]} of `
@@ -154,8 +154,9 @@ function stateChart(place, own, layout, forecast) {
         ...columns.map((list) => (list[i] ? classes[list[i]].short : 'No value'))]),
     },
     ...(place.phone ? {} : { placeOf: ({ datasetIndex, index }) => (datasetIndex === 1 ? { point: dots[index].id } : null) }),
-    elementsOf: ({ point, fips }) => dots.flatMap((dot, index) => (
-      dot.id === point || (fips && sites[dot.id].fips === fips) ? [{ datasetIndex: 1, index }] : [])),
+    // The chart follows the pointer on the map, but rings its dots itself (ringDots): the shared ring (render.js) is made
+    // for larger dots and would cover the neighbors of these.
+    elementsOf: () => [],
     config: chartConfig({
       type: 'scatter',
       datasets: [weekPoints(forecast), {
@@ -183,7 +184,7 @@ function stateChart(place, own, layout, forecast) {
         },
       },
       plugins: [placeDots, laneMarks(() => field.lanes, own.region, place), forecastStarts, weekCounts(dry, most, place),
-        ...(place.phone ? [] : [followDot(order.length)]), scrubHandle],
+        ringDots(dots, sites, place), scrubHandle],
     }),
   };
 }
@@ -241,25 +242,28 @@ function weekCounts(dry, most, place) {
   };
 }
 
-// Rings the dot pointed at in every other week too, so a river can be followed through the winter.
-function followDot(perWeek) {
+// Rings the streamgage pointed at, here or on the map (or a county's streamgages), in every week, so its winter can be
+// followed. On a phone a tap here is about the whole week, so only the map's place is ringed.
+function ringDots(dots, sites, place) {
   return {
-    id: 'followDot',
+    id: 'ringDots',
     afterDatasetsDraw(c) {
-      const [active] = c.getActiveElements();
-      if (!active || active.datasetIndex !== 1) {
+      const [active] = place.phone ? [] : c.getActiveElements();
+      const { point, fips } = active ? { point: dots[active.index].id } : c.$mapPlace || {};
+      if (!point && !fips) {
         return;
       }
       const { ctx } = c;
-      const all = c.getDatasetMeta(1).data;
       ctx.save();
       ctx.strokeStyle = NAVY;
       ctx.lineWidth = 2;
-      for (let i = active.index % perWeek; i < all.length; i += perWeek) {
-        ctx.beginPath();
-        ctx.arc(all[i].x, all[i].y, all[i].options.radius + 1.5, 0, 2 * Math.PI);
-        ctx.stroke();
-      }
+      c.getDatasetMeta(1).data.forEach((dot, i) => {
+        if (dots[i].id === point || sites[dots[i].id].fips === fips) {
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, dot.options.radius + 1.5, 0, 2 * Math.PI);
+          ctx.stroke();
+        }
+      });
       ctx.restore();
     },
   };

@@ -87,7 +87,7 @@ class Words(unittest.TestCase):
     def test_statewide_paragraph(self):
         self.state([5, 8, 10, 12, 15, 18, 20, 22, 19, 15, 12, 10, 8])
         self.assertEqual(self.p["dcast_take"](None),
-                         "Low flow is forecast to spread most around Feb 24: 10 of 10 gages in the south, 10 of 10 in central Missouri "
+                         "Low flow is forecast to be most widespread around Feb 24: 10 of 10 gages in the south, 10 of 10 in central Missouri "
                          "and 2 of 10 in the north. It eases to 8 gages statewide by Mar 31. It is not certain: at all 22 gages in "
                          "drought that week, the USGS's 90% range also includes no drought.")
 

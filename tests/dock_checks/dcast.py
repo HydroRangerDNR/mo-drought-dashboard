@@ -56,14 +56,13 @@ def check_state(c, lab, percentiles, observed, weeks):
     else:
         numbers = [int(n) for n in re.findall(r'\b\d+\b', re.sub(r'[A-Z][a-z]{2} \d+', '', facts['title']))]
         c.check('dcast: the numbers in the title are the data\'s', set(numbers) <= set(counts + known), facts['title'])
-    c.check('dcast: a dot points at its streamgage on the map, and back', lab.page.evaluate('''async (site) => {
+    rings = lab.page.evaluate('''async (site) => {
       await window.lab.draw("dcast", "29000");
-      const { build } = await import("./js/dock/dcast.js"); const { loadJSON } = await import("./js/data.js");
-      const place = { view: "dcast", fips: "29000", statewide: true, name: "Missouri", width: 1390, height: 135 };
-      const spec = build(place, [await loadJSON("dock/dcast.json"), await loadJSON("dcast/sites.json")]);
-      const found = spec.elementsOf({ point: site });
-      return found.length === 14 && found.every((e) => spec.placeOf(e).point === site);
-    }''', next(iter(percentiles))))
+      const chart = window.chartNow; const { ctx } = chart; const stroke = ctx.stroke; let rings = 0;
+      ctx.stroke = function (...args) { rings += ctx.lineWidth === 2 ? 1 : 0; return stroke.apply(ctx, args); };
+      chart.$mapPlace = { point: site }; chart.draw(); delete ctx.stroke; return rings;
+    }''', next(iter(percentiles)))
+    c.check('dcast: a streamgage pointed at on the map is ringed in the observed week and all 13 forecast weeks', rings == 14, rings)
 
 
 def check_counties(c, lab, percentiles, observed, sites, fips_of):

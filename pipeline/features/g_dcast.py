@@ -173,7 +173,7 @@ def dcast_state_take():
     where = ["{} of {} gages in the south", "{} of {} in central Missouri", "{} of {} in the north"]
     parts = [text.format(*dcast_dry_of(DCAST_BY_REGION[key], peak))
              for text, key in zip(where, ("south", "central", "north"))]
-    text = f"Low flow is forecast to spread most around {day_text(DCAST_DATES[peak])}: {parts[0]}, {parts[1]} and {parts[2]}."
+    text = f"Low flow is forecast to be most widespread around {day_text(DCAST_DATES[peak])}: {parts[0]}, {parts[1]} and {parts[2]}."
     last = DCAST_WEEKS[-1]
     after = dcast_dry_of(DCAST_SITES, last)[0]
     if after < dry:

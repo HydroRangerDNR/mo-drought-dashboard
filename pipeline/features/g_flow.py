@@ -10,6 +10,7 @@ FLOW_STATS = load_cache("flow_stats.json") or {}
 FLOW_LOW, FLOW_HIGH = 25, 75          # percentiles where the map's "Below normal" ends and "Above normal" begins
 FLOW_REPORTING = 50                   # ranked streamgages a past day needs before its share is told (as section 5's rule)
 FLOW_NEAREST = 3                      # streamgages named for a county that has none
+FLOW_AROUND = (40, 60, 80)            # miles around such a county its paragraph looks: the first with 3 ranked or more
 FLOW_NAMED = 5                        # rivers listed by name in the statewide numbers
 FLOW_REGION_MIN = 5                   # ranked streamgages a part of the state needs before the paragraph names it
 FLOW_TIME = max((g["time"] for g in GAGES), default=None)
@@ -30,11 +31,14 @@ def miles_between(lon1, lat1, lon2, lat2):
     return 2 * 3958.8 * math.asin(math.sqrt(a))
 
 
-def nearest_gages(place):
-    """[(miles, gage)] of the streamgages nearest to a county's center, the nearest first."""
+def gages_around(place):
+    """[(miles, gage)] of every streamgage by distance from a county's center, the nearest first."""
     placed = [g for g in GAGES if is_num(g.get("lon")) and is_num(g.get("lat"))]
-    return sorted(((miles_between(place["cx"], place["cy"], g["lon"], g["lat"]), g) for g in placed),
-                  key=lambda m: m[0])[:FLOW_NEAREST]
+    return sorted(((miles_between(place["cx"], place["cy"], g["lon"], g["lat"]), g) for g in placed), key=lambda m: m[0])
+
+
+def nearest_gages(place):
+    return gages_around(place)[:FLOW_NEAREST]
 
 
 def gage_year(g):
@@ -82,21 +86,17 @@ def rank_words(pctl):
     return f"lower than in {100 - pctl} of 100 past years" if pctl < 50 else f"higher than in {pctl} of 100 past years"
 
 
-def class_words(g):
-    """A streamgage's class on the map and its rank: 'Below normal: lower than in 85 of 100 past years'. A creek with no
-    flow gets no rank in words: it is as low as in every other dry year, often most of them."""
-    name = percentile_class(g["pctl"])
-    if g["flow"] <= 0:
-        return f"{name}: no flow now" if flow_usual(g) else f"{name} on the map, but often dry on {day_text(g['time'])}"
-    return f"{name}: {rank_words(g['pctl'])}"
+def rank_line(g):
+    """A streamgage's rank in words. A dry creek gets none: no flow is as low as in every other dry year, often many."""
+    return rank_words(g["pctl"]) if g["flow"] > 0 else "no flow now"
 
 
-def usual_words(g):
-    """'268 is usual for Dec 31', or None for a streamgage too new to rank."""
+def usual_words(g, date="the date"):
+    """'268 is usual for the date' (date None: '268 is usual'), or None for a streamgage too new to rank."""
     usual = flow_usual(g)
     if usual is None:
         return None
-    return f"{flow_text(usual) if usual > 0 else 'no flow'} is usual for {day_text(g['time'])}"
+    return f"{flow_text(usual) if usual > 0 else 'no flow'} is usual" + (f" for {date}" if date else "")
 
 
 def low_days(g):
@@ -157,10 +157,10 @@ def state_flow_take():
     if regions:
         dry, (n, low, _) = max(regions.items(), key=lambda r: (r[1][1] / r[1][0], r[1][0]))
         wet, (m, _, high) = max(regions.items(), key=lambda r: (r[1][2] / r[1][0], r[1][0]))
-        lowest = f"lowest in {dry}, where {low} of {n} ranked streamgages are below normal" if low else ""
-        highest = f"highest in {wet}, where {high} of {m} are above normal" if high else ""
+        lowest = f"lowest in {dry} ({low} of {n} ranked streamgages below normal)" if low else ""
+        highest = f"highest in {wet} ({high} of {m} above normal)" if high else ""
         if lowest or highest:
-            parts.append(f"Rivers are {', and '.join(filter(None, (lowest, highest)))}.")
+            parts.append(f"Rivers are {' and '.join(filter(None, (lowest, highest)))}.")
     now = 100 * sum(map(is_low, FLOW_RANKED)) / len(FLOW_RANKED)
     then = FLOW_SHARES[-29] if len(FLOW_SHARES) >= 29 else None      # the last entry is today
     if then is not None:
@@ -169,12 +169,22 @@ def state_flow_take():
     most = max((s for s in FLOW_SHARES if s is not None), default=None)
     if most is not None and most >= now + 3:
         when = TODAY - dt.timedelta(days=len(FLOW_SHARES) - 1 - FLOW_SHARES.index(most))
-        parts.append(f"In the past year it was highest in {part_of_month(when)}, at {round(most)}%.")
+        parts.append(f"It peaked at {round(most)}% in {part_of_month(when)}.")
     return " ".join(parts)
 
 
-def near_words(miles, g):
-    return f"{g['name']} ({round(miles)} miles, {percentile_class(g['pctl']).lower()})"
+def around_take(place):
+    """The paragraph of a county without a streamgage: how the rivers around it stand."""
+    around = gages_around(place)
+    ranked = [(m, g) for m, g in around if is_num(g["pctl"])]
+    reach = next((r for r in FLOW_AROUND if sum(1 for m, _ in ranked if m <= r) >= 3), FLOW_AROUND[-1])
+    within = [g for m, g in ranked if m <= reach]
+    miles, nearest = around[0]
+    low = sum(map(is_low, within))
+    count = f"all {low}" if low == len(within) else f"{low or 'none'} of the {len(within)}"
+    return (f"Within {reach} miles of the center of the county, {count} ranked streamgages "
+            f"{'is' if low == 1 else 'are'} below normal. The nearest, {nearest['name']} ({round(miles)} miles), is "
+            f"{percentile_class(nearest['pctl']).lower()}.")
 
 
 def flow_take(place):
@@ -184,17 +194,17 @@ def flow_take(place):
         return "Streamflow is not available today. See Sources."
     gages = GAGES_BY_FIPS.get(place["fips"], [])
     if not gages:
-        near = [near_words(m, g) for m, g in nearest_gages(place)]
-        return f"The nearest streamgages are {', '.join(near[:-1])} and {near[-1]}. Miles are from the center of the county."
+        return around_take(place)
     g = featured_site(gages, FLOW_WEEKLY, "pctl") or gages[0]
-    usual = usual_words(g)
-    now = f"{flow_text(g['flow'])} cubic feet per second" if g["flow"] > 0 else "no flow now"
-    now += f", when {usual}." if usual else "."
+    flow = f"{flow_text(g['flow'])} cubic feet per second" if g["flow"] > 0 else "no flow now"
     if len(gages) > 1 and is_num(g["pctl"]):
-        ties = sum(1 for x in gages if x["pctl"] == g["pctl"])
-        text = f"{g['name']} is {'among' if ties > 1 else ''} the lowest of the {len(gages)}: {now}".replace("  ", " ")
+        tie = "among the " if sum(1 for x in gages if x["pctl"] == g["pctl"]) > 1 else ""
+        usual = usual_words(g, None)
+        text = (f"Of {len(gages)} streamgages, {g['name']} is {tie}lowest for the date: {flow}"
+                f"{f', when {usual}' if usual else ''}.")
     else:
-        text = f"{g['name']} {'is flowing at' if g['flow'] > 0 else 'has'} {now}"
+        usual = usual_words(g, day_text(g["time"]))
+        text = f"{g['name']} {'is flowing at' if g['flow'] > 0 else 'has'} {flow}{f', when {usual}' if usual else ''}."
     if not is_num(g["pctl"]):
         return text + " Its record is too short to compare with normal."
     return f"{text} {low_history(g)}".strip()
@@ -203,10 +213,13 @@ def flow_take(place):
 # ---------------------------------------------------------------- numbers
 def gage_block(g, extra=None):
     """One streamgage in the data card: its name, then its flow, rank and direction in plain words."""
-    t = dt.datetime.fromisoformat(g["time"])
-    usual = usual_words(g)
-    lines = [extra, f"{flow_text(g['flow'])} cubic feet per second at {time_text(t)}{f'; {usual}' if usual else ''}",
-             class_words(g) if is_num(g["pctl"]) else "Not ranked: too short a record to compare with normal", gage_lines(g)[2]]
+    flow, unranked, way = gage_lines(g)
+    if is_num(g["pctl"]):
+        usual, rank = usual_words(g), rank_line(g)
+        middle = [percentile_class(g["pctl"]) + (f" ({usual})" if usual else ""), rank[0].upper() + rank[1:]]
+    else:
+        middle = [unranked]
+    lines = [extra, flow, *middle, way]
     return (f'<div style="padding:6px 0;border-bottom:1px solid {LINE};line-height:1.45">'
             f'<div style="font-size:13px;font-weight:600">{esc(g["name"])}</div>'
             + "".join(f"<div>{esc(x)}</div>" for x in lines if x) + "</div>")
@@ -260,7 +273,7 @@ def flow_hover(place):
         return [f"{gages[0]['name']}: too short a record to rank"]
     lowest = min(ranked, key=lambda g: g["pctl"])
     if len(gages) == 1:
-        return [lowest["name"], class_words(lowest)]
+        return [lowest["name"], f"{percentile_class(lowest['pctl'])}: {rank_line(lowest)}"]
     low = sum(map(is_low, ranked))
     return [f"{low} of {len(gages)} streamgages below normal",
             f"Lowest: {lowest['name']}, {percentile_class(lowest['pctl']).lower()}"]

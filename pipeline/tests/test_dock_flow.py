@@ -7,6 +7,7 @@ the pipeline has not written them yet.
 import datetime as dt
 import html
 import json
+import math
 import os
 import re
 import unittest
@@ -24,6 +25,11 @@ def load(name):
 
 def words(markup):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", markup))).strip()
+
+
+def miles(a, b):
+    (lon1, lat1), (lon2, lat2) = [[math.radians(v) for v in point] for point in (a, b)]
+    return 3958.8 * math.acos(min(1, math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(lon1 - lon2)))
 
 
 def region(county):
@@ -68,11 +74,11 @@ class StreamflowView(unittest.TestCase):
     def test_the_statewide_paragraph(self):
         take = words(self.panels[STATE]["take_html"])
         ranked = [g for g in self.gages if g["pctl"] is not None]
-        found = re.search(r"lowest in ([\w-]+) Missouri, where (\d+) of (\d+) ranked streamgages are below normal", take)
+        found = re.search(r"lowest in ([\w-]+) Missouri \((\d+) of (\d+) ranked streamgages below normal\)", take)
         if found:
             there = [g for g in ranked if region(self.counties[g["fips"]]) == found[1]]
             self.assertEqual((int(found[2]), int(found[3])), (sum(g["pctl"] < 25 for g in there), len(there)), take)
-        found = re.search(r"highest in ([\w-]+) Missouri, where (\d+) of (\d+) are above normal", take)
+        found = re.search(r"highest in ([\w-]+) Missouri \((\d+) of (\d+) above normal\)", take)
         if found:
             there = [g for g in ranked if region(self.counties[g["fips"]]) == found[1]]
             self.assertEqual((int(found[2]), int(found[3])), (sum(g["pctl"] > 75 for g in there), len(there)), take)
@@ -80,11 +86,11 @@ class StreamflowView(unittest.TestCase):
         found = re.search(r"(\d+)% four weeks ago", take)
         if found:
             self.assertEqual(int(found[1]), round(shares[-29]), take)
-        found = re.search(r"highest in (early |mid-|late )(\w+), at (\d+)%", take)
+        found = re.search(r"peaked at (\d+)% in (early |mid-|late )(\w+)", take)
         if found:
             most = max(s for s in shares if s is not None)
             last = dt.date.fromisoformat(self.start) + dt.timedelta(days=shares.index(most))
-            self.assertEqual((int(found[3]), found[2]), (round(most), last.strftime("%B")), take)
+            self.assertEqual((int(found[1]), found[3]), (round(most), last.strftime("%B")), take)
 
     def daily_shares(self):
         years = [load(f"hydro/{g['site_no']}.json")["daily"] for g in self.gages if g["pctl"] is not None]
@@ -116,6 +122,20 @@ class StreamflowView(unittest.TestCase):
             if last:
                 self.assertEqual(last[1], day(max(i for i, v in enumerate(low) if v)), take)
                 self.assertGreaterEqual(featured["pctl"], 25, take)
+
+    def test_a_county_without_a_streamgage_counts_those_around_it(self):
+        places = {f["properties"]["site_no"]: f["geometry"]["coordinates"] for f in load("gages.geojson")["features"]}
+        for fips, county in self.counties.items():
+            if any(g["fips"] == fips for g in self.gages):
+                continue
+            take = words(self.panels[fips]["take_html"])
+            found = re.match(r"Within (\d+) miles of the center of the county, (all|none of the|\d+ of the) (\d+) ranked", take)
+            self.assertTrue(found, take)
+            near = [g for g in self.gages if g["pctl"] is not None
+                    and miles((county["cx"], county["cy"]), places[g["site_no"]]) <= int(found[1])]
+            low = sum(g["pctl"] < 25 for g in near)
+            said = {"all": len(near), "none": 0}.get(found[2].split()[0]) if not found[2][0].isdigit() else int(found[2].split()[0])
+            self.assertEqual((said, int(found[3])), (low, len(near)), take)
 
     def test_numbers_and_hover_lines(self):
         for fips, county in self.counties.items():

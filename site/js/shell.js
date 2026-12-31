@@ -15,6 +15,13 @@ function setOpen(open) {
   button.setAttribute('aria-expanded', String(open));
 }
 
+// Opens or closes the phone's numbers sheet from elsewhere (the tour shows it on its county step).
+export function setNumbersOpen(open) {
+  if (card && button) {
+    setOpen(open);
+  }
+}
+
 function measureOpenArea() {
   const open = document.getElementById('map-open');
   if (!open) {

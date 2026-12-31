@@ -11,6 +11,7 @@
 // part is not on screen shows its caption without a ring.
 
 import { icon } from '../icons.js';
+import { setNumbersOpen } from '../shell.js';
 
 const HOWELL = '29091';
 const PHONE = window.matchMedia('(max-width: 600px)');
@@ -50,9 +51,12 @@ const STEPS = [
   {
     place: { topic: 'Drought', view: 'plan', county: HOWELL },
     parts: ['#data-card', '#nums'],
+    // On a phone the data card waits behind the "Numbers" button; the step opens it so there is a card to ring.
+    opensNumbers: true,
     title: 'Howell County',
     text: () => [
       'The card lists each primary index, its latest value and the phase it points to.',
+      PHONE.matches ? 'Outside the tour, the Numbers button opens it.' : '',
       planLines[HOWELL] ? `Now: ${sentence(planLines[HOWELL])}` : '',
     ],
   },
@@ -213,6 +217,9 @@ function go(n) {
   if (document.activeElement === parts.back && parts.back.disabled) {
     parts.next.focus({ preventScroll: true });
   }
+  if (PHONE.matches) {
+    setNumbersOpen(Boolean(step.opensNumbers));
+  }
   revealPart();
   place();
 }
@@ -250,6 +257,9 @@ function close(keep = false) {
   document.body.classList.remove('touring');
   parts.caption.hidden = true;
   parts.ring.hidden = true;
+  if (PHONE.matches) {
+    setNumbersOpen(false);
+  }
   parts.start.setAttribute('aria-expanded', 'false');
   ctx.exclusive.release();
   if (!keep && saved) {

@@ -103,7 +103,7 @@ def palmer_chart_file():
 
 
 # ---------------------------------------------------------------- the Palmer index view: words and numbers
-PALMER_WHAT_IT_IS = "The index weighs rain, heat and soil water over many months, so it shows drought that builds slowly."
+PALMER_WHAT_IT_IS = "This index tracks slow-building drought."
 
 
 def count_months(n):
@@ -127,17 +127,14 @@ def county_rank(fips):
 
 
 def spell_sentence(who, now):
-    """How long the spell or the near-normal stretch has lasted, and how far it went."""
+    """How long the spell or the near-normal stretch has lasted; its depth is in the numbers (spell_rows)."""
     if now["side"] == "near":
         return (f"{who} has been near normal for {count_months(now['months'])} in a row." if now["months"] > 1
                 else f"{who} came back to near normal in {month_name(now['since'])}.")
     where = "below" if now["side"] == "dry" else "above"
     if now["months"] == 1:
         return f"{who} moved {where} normal in {month_name(now['since'])}."
-    lowest = "lowest" if now["side"] == "dry" else "highest"
-    peak = (f"is now at its {lowest}" if now["peak_month"] == PALMER_MONTH
-            else f"was {lowest} in {month_name(now['peak_month'])} ({now['peak']:+.2f})")
-    return f"{who} has been {where} normal every month since {month_name(now['since'])} and {peak}."
+    return f"{who} has been {where} normal every month since {month_name(now['since'])}."
 
 
 def palmer_take(place):
@@ -145,17 +142,13 @@ def palmer_take(place):
         if STATE_FIPS not in PALMER_NOW or not PALMER:
             return "No Palmer index values from NOAA yet. See Sources."
         dry = [f for f, v in PALMER.items() if v <= -3]
-        wet = [f for f, v in PALMER.items() if v >= 1]
         where = (f"{len(dry)} {'county is' if len(dry) == 1 else 'counties are'} very dry or worse, centered on "
                  f"{region_name(dry)}" if dry else "No county is very dry (-3 or lower)")
-        if wet:
-            where += f", and {len(wet)} {'is' if len(wet) == 1 else 'are'} on the wet side, centered on {region_name(wet)}"
         return f"{where}. {spell_sentence('The county average', PALMER_NOW[STATE_FIPS])} {PALMER_WHAT_IT_IS}"
     fips = place["fips"]
     if fips not in PALMER or fips not in PALMER_NOW:
         return f"NOAA has no Palmer index for {place['county_name']} this month. The map shows its area."
-    return (f"{place['county_name']} was the {county_rank(fips)} counties in {PALMER_MONTH_NAME}. "
-            f"{spell_sentence('It', PALMER_NOW[fips])} {PALMER_WHAT_IT_IS}")
+    return f"{spell_sentence(place['county_name'], PALMER_NOW[fips])} {PALMER_WHAT_IT_IS}"
 
 
 def palmer_value(v):
@@ -168,9 +161,9 @@ def spell_rows(fips):
     if not now:
         return []
     label = {"dry": "Drier than normal", "wet": "Wetter than normal", "near": "Near normal"}[now["side"]]
-    rows = [(label, f"{count_months(now['months'])} in a row", False)]
+    rows = [(label, count_months(now["months"]) + (" in a row" if now["months"] > 1 else ""), False)]
     if now["side"] != "near":
-        rows.append((f"{'Lowest' if now['side'] == 'dry' else 'Highest'} month of this spell",
+        rows.append((f"{'Lowest' if now['side'] == 'dry' else 'Highest'} this spell",
                      f"{now['peak']:+.2f}, {short_month(now['peak_month'])}", False))
     return rows
 
@@ -178,7 +171,7 @@ def spell_rows(fips):
 def year_ago_row(fips):
     s = PALMER_SERIES.get(fips)
     before = value_in(s, month_after(PALMER_MONTH, -12)) if s else None
-    return [(f"A year earlier, {short_month(month_after(PALMER_MONTH, -12))}", palmer_value(before), False)] \
+    return [(f"A year earlier ({short_month(month_after(PALMER_MONTH, -12))})", palmer_value(before), False)] \
         if before is not None else []
 
 
@@ -199,8 +192,8 @@ def palmer_numbers(place):
         if not PALMER:
             return panel_html(head, shares_html("pdsi"), rows_html(rows))
         rows += [*spell_rows(STATE_FIPS), *year_ago_row(STATE_FIPS),
-                 ("Counties at -3 or lower (very dry)", f"{sum(1 for v in PALMER.values() if v <= -3)} of {len(PALMER)}", False),
-                 ("Counties at +1 or higher (wet side)", f"{sum(1 for v in PALMER.values() if v >= 1)} of {len(PALMER)}", False)]
+                 ("Counties at -3 or lower", f"{sum(1 for v in PALMER.values() if v <= -3)} of {len(PALMER)}", False),
+                 ("Counties at +1 or higher", f"{sum(1 for v in PALMER.values() if v >= 1)} of {len(PALMER)}", False)]
         driest = sorted(PALMER, key=lambda f: (PALMER[f], f))
         statewide = value_in(series_of(STATE_FIPS, "pdsi"), PALMER_MONTH)
         note = "The state average counts every county the same."
@@ -210,21 +203,20 @@ def palmer_numbers(place):
                           named_counties(f"Wettest counties, {month}", driest[::-1]), small_html(note))
     fips = place["fips"]
     v = PALMER.get(fips)
-    rows = [(f"Palmer index, {month} (monthly)", f"{palmer_value(v)} for {month}" if is_num(v) else NA, False)]
+    rows = [(f"Palmer index, {month} (monthly)", palmer_value(v), False)]
     if is_num(v):
-        rows += [("Among Missouri's counties", county_rank(fips), False), *spell_rows(fips),
-                 *year_ago_row(fips), ("Average of all counties", palmer_value(mean_of(PALMER.values())), False)]
+        rows += [("County rank", county_rank(fips), False), *spell_rows(fips),
+                 *year_ago_row(fips), ("County average", palmer_value(mean_of(PALMER.values())), False)]
     return panel_html(head, shares_html("pdsi", place), rows_html(rows))
 
 
 def palmer_hover(place):
     v, now = PALMER.get(place["fips"]), PALMER_NOW.get(place["fips"])
-    return [f"{PALMER_MONTH_NAME}: {palmer_value(v)}" if is_num(v) else None, in_a_row(now) if now else None]
+    return [f"County in {PALMER_MONTH_NAME}: {palmer_value(v)}" if is_num(v) else None, in_a_row(now) if now else None]
 
 
 def palmer_hover_what():
-    parts = [f"map {day_text(PALMER_MAP_DATE)}" if PALMER_MAP_DATE else "", "county value monthly"]
-    return "Palmer index: " + ", ".join(p for p in parts if p)
+    return "Palmer index" + (f", map of {day_text(PALMER_MAP_DATE)}" if PALMER_MAP_DATE else "")
 
 
 # ---------------------------------------------------------------- How rare is this: today against the whole record
@@ -324,7 +316,7 @@ def rare_take(place):
         lead = (f"{len(rare)} {'county had one of its' if len(rare) == 1 else 'counties had one of their'} driest 5% of {month}s since "
                 f"{RARE_FIRST_YEAR}, centered on {region_name(rare)}." if rare
                 else f"No county had one of its driest 5% of {month}s since {RARE_FIRST_YEAR}.")
-        return lead + earlier_sentence("Missouri", facts) + record_sentence(facts)
+        return lead + earlier_sentence("Missouri", facts)
     name = place["county_name"]
     if facts["side"] == "near":
         return f"{name} was close to its normal in {month}, so this is not a rare month there." + record_sentence(facts)

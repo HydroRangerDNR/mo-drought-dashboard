@@ -85,7 +85,7 @@ class PalmerViews(unittest.TestCase):
         average = sum(self.latest.values()) / len(self.latest)
         self.assertTrue(rows[next(k for k in rows if re.match(r"Palmer index, \w+, state average$", k))]
                         .startswith(f"{average:+.2f}, "), "the row headline.js reads")
-        self.assertEqual(rows["Counties at -3 or lower (very dry)"],
+        self.assertEqual(rows["Counties at -3 or lower"],
                          f"{sum(v <= -3 for v in self.latest.values())} of {len(self.latest)}")
         driest = sorted(self.latest.values())
         named = [float(v) for k, v in rows.items() if k.endswith(("County", "City"))]
@@ -95,7 +95,7 @@ class PalmerViews(unittest.TestCase):
             label = next(k for k in rows if re.match(r"Palmer index, \w+ \(monthly\)$", k))
             self.assertTrue(rows[label].startswith(f"{value:+.2f}, "), f"{fips}: the row headline.js reads")
             rank = 1 + sum((v < value if value < 0 else v > value) for v in self.latest.values())
-            said = rows["Among Missouri's counties"]
+            said = rows["County rank"]
             self.assertEqual(int((re.match(r"\d+", said) or ["1"])[0]), rank, f"{fips}: {said}")
             self.assertIn("driest" if value < 0 else "wettest", said, fips)
 
@@ -123,7 +123,7 @@ class PalmerViews(unittest.TestCase):
         for fips, views in self.panels.items():
             for view in ("pdsi", "rare"):
                 take, numbers = plain(views[view]["take_html"]), plain(views[view]["nums_html"])
-                self.assertTrue(20 < len(take) <= 420, f"{fips} {view}: {take}")
+                self.assertTrue(20 < len(take) <= 260, f"{fips} {view}: {take}")
                 for text in (take, numbers):
                     self.assertIsNone(BAD_TEXT.search(text), f"{fips} {view}: {text}")
                     self.assertIsNone(NOT_ABOUT_DM.search(text), f"{fips} {view}: {text}")

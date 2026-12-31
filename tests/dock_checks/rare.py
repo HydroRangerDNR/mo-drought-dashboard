@@ -108,5 +108,10 @@ def check(c, lab, base):
     marks = {m['label'] for m in record['marks'] if m['label']}
     c.check('rare: the statewide droughts are the chart file\'s own marks',
             marks == set(named_droughts(record['places'][STATEWIDE]['Palmer index'], months)), sorted(marks))
+    # The page may build the chart before it knows its height: the names' row must not depend on it.
+    lab.draw('rare', STATEWIDE, height=40)
+    room = lab.js('const y = window.chartNow.scales.y; const v = window.chartNow.data.datasets[1].data.map((p) => p.y);'
+                  'return y.bottom - y.getPixelForValue(Math.min(...v));')
+    c.check('rare: the row of drought names takes 16 px of the plot, whatever height was passed', abs(room - 16) < 1, room)
     empty = lab.page.evaluate("async () => (await import('./js/dock/rare.js')).build({ fips: '29027', name: 'Callaway County' }, [null, null])")
     c.check('rare: without its files the chart says so in a sentence', bool(empty.get('empty')) and not empty.get('config'), empty)

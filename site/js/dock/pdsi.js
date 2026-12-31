@@ -4,7 +4,7 @@
 // counts its months in a row, so the one going on now can be held against the ones before it. Values, spells and the
 // count behind the title are the pipeline's (dock/pdsi.json, pipeline/features/g_palmer.py); statewide is the average
 // of the counties, the number in the view's headline.
-import { chartConfig, refLine, plural, fixed, INK, INK2, FONT_FAMILY } from './tools.js';
+import { chartConfig, refLine, plural, fixed, INK, INK2, AXIS_FONT, FONT_FAMILY } from './tools.js';
 import { monthName } from '../text.js';
 
 export const files = ['dock/pdsi.json'];
@@ -152,7 +152,8 @@ export function build(place, [data]) {
         afterBuildTicks: (scale) => {
           scale.ticks = [-4, -2, 0, 2, 4].filter((v) => v <= scale.max).map((value) => ({ value }));
         },
-        ticks: { callback: (v) => words[v] },
+        // a low dock (a short laptop window) sets the scale's words 11 px apart: a size smaller there, so they never touch
+        ticks: { callback: (v) => words[v], font: ({ chart }) => ({ ...AXIS_FONT, size: chart.height < 95 ? 10 : 11 }) },
       },
       tooltip: {
         filter: (item, index) => index === 0 && Number.isFinite(values[item.raw.i]),

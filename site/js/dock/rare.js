@@ -4,7 +4,7 @@
 // droughts carry their years. The right card ranks the same month of each year; this is everything between.
 // Values: charts/rare_palmer.json (pipeline/features/f_rare.py). The spells, their count and the droughts' years:
 // dock/rare.json (g_palmer.py). Statewide is NOAA's own index for the state, as in this view's headline.
-import { chartConfig, fixed, INK, INK2, FONT_FAMILY } from './tools.js';
+import { chartConfig, fixed, INK, INK2, AXIS_FONT, FONT_FAMILY } from './tools.js';
 import { monthName } from '../text.js';
 
 export const files = ['charts/rare_palmer.json', 'dock/rare.json'];
@@ -14,7 +14,6 @@ const SERIES = 'Palmer index';
 const [DARK, TAN, GREEN] = [0, 3, 5];
 const DEEP_GREEN = 6;      // "wet" in the Palmer index view's classes
 const NAMES_PX = 16;       // the row of drought names at the foot of the plot
-const AXIS_PX = 32;        // the year labels under it, and the padding over it
 const SCALE_WORDS = { 4: 'Wet +4', 0: 'Normal 0', '-4': 'Extremely dry -4' };
 const SHORT_WORDS = { 4: 'Wet', 0: 'Normal', '-4': 'Dry' };
 
@@ -166,12 +165,15 @@ export function build(place, [record, about]) {
         ticks: { callback: (i) => months[i].slice(0, 4) },
       },
       y: {
-        min: low - ((high - low) * NAMES_PX) / Math.max(20, place.height - AXIS_PX - NAMES_PX),
+        min: low,
         max: high,
         afterBuildTicks: (scale) => {
+          // room for the names under the deepest droughts, from the height the plot has now
+          scale.min = low - ((high - low) * NAMES_PX) / Math.max(20, scale.height - NAMES_PX);
           scale.ticks = [-4, 0, 4].filter((v) => v <= scale.max).map((value) => ({ value }));
         },
-        ticks: { callback: (v) => words[v] },
+        // a low dock (a short laptop window) sets the scale's words 11 px apart: a size smaller there, so they never touch
+        ticks: { callback: (v) => words[v], font: ({ chart }) => ({ ...AXIS_FONT, size: chart.height < 95 ? 10 : 11 }) },
       },
       tooltip: {
         filter: (item) => item.datasetIndex === 1 && Number.isFinite(item.raw.y),

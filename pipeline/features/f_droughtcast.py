@@ -312,7 +312,7 @@ def dcast_chart_note(place):
     if not DCAST_SITES:
         return "See Sources."
     if place is not None and not any(s["fips"] == place["fips"] for s in DCAST_SITES):
-        return "Forecast streamgages in neighboring counties are on the map."
+        return f"The {len(DCAST_SITES)} forecast streamgages are on the map."
     return f"Issued {day_text(DCAST_ISSUED)} by the USGS. Blank weeks = no streamflow drought."
 
 

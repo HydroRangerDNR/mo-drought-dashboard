@@ -6,7 +6,7 @@
 // the one that points lowest, with the map's own row (the middle of each county's indices) ringed where it falls.
 // Values: dock/plan.json (pipeline/features/g_plan.py), which holds every phase and count; no trigger value is applied
 // here.
-import { chartConfig, INK, INK2, NAVY, FONT_FAMILY } from './tools.js';
+import { chartConfig, plural, INK, INK2, NAVY, FONT_FAMILY } from './tools.js';
 
 export const files = ['dock/plan.json'];
 
@@ -34,6 +34,19 @@ const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 function font(size, weight = 400) {
   return `${weight} ${size}px ${FONT_FAMILY}`;
+}
+
+// Centered words on a phase's color. Printed in black and white the two dark phases would hide their black words, so on
+// paper every word gets a white ground.
+function wordsOnColor(ctx, text, x, y, color, print) {
+  if (print) {
+    const width = ctx.measureText(text).width + 6;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x - width / 2, y - 7, width, 14);
+  }
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, x, y);
 }
 
 // ------------------------------------------------------------------ one county
@@ -112,7 +125,6 @@ function lanes(plan, chosenPhase, place) {
       const head = place.phone ? 15 : 20;
       const { ctx } = c;
       ctx.save();
-      ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 1;
       ctx.strokeStyle = EDGE;
@@ -123,9 +135,8 @@ function lanes(plan, chosenPhase, place) {
         ctx.fillStyle = phase.color;
         ctx.fillRect(x, top - head, width, head);
         ctx.strokeRect(Math.round(x) + 0.5, Math.round(top - head) + 0.5, Math.round(width), Math.round(bottom - top + head) - 1);
-        ctx.fillStyle = phase.text;
         ctx.font = font(place.phone ? 11 : 12, 600);
-        ctx.fillText(place.phone ? `Phase ${i}` : `Phase ${i} ${phase.name}`, x + width / 2, top - head / 2 + 0.5);
+        wordsOnColor(ctx, place.phone ? `Phase ${i}` : `Phase ${i} ${phase.name}`, x + width / 2, top - head / 2 + 0.5, phase.text, place.print);
       });
       ctx.restore();
     },
@@ -269,7 +280,7 @@ function statewide(place, plan) {
     note: place.phone ? '' : `Each bar: all ${total} counties`,
     // A phone has room for "Phase 0", then only the numbers.
     key: parts.map(({ color, text }, i) => ({ color, text: place.phone && i ? text.replace('Phase ', '') : text })),
-    summary: all.map((r) => `${r.name}: ${parts.filter((p) => p.of(r)).map((p) => `${p.of(r)} counties ${p.full}`).join(', ')}`).join('. ') + '.',
+    summary: all.map((r) => `${r.name}: ${parts.filter((p) => p.of(r)).map((p) => `${plural(p.of(r), 'county', 'counties')} ${p.full}`).join(', ')}`).join('. ') + '.',
     table: {
       columns: ['index', ...parts.map((p) => `${p.full}, counties`), 'points higher than the map, counties', 'points lower than the map, counties'],
       rows: all.map((r) => [r.name, ...parts.map((p) => p.of(r)), r === map ? '' : r.higher, r === map ? '' : r.lower]),
@@ -284,7 +295,7 @@ function statewide(place, plan) {
         borderWidth: 1,
         borderSkipped: false,
         barPercentage: 1,
-        categoryPercentage: place.height < 100 ? 0.88 : 0.78,
+        categoryPercentage: place.height < 120 ? 0.88 : 0.78,
         stack: 'counties',
       })),
       x: { stacked: true, min: 0, max: total, display: false },
@@ -338,9 +349,7 @@ function rowWords(all, map, parts, size, place) {
           ctx.font = font(size, all[i] === map ? 700 : 500);
           const text = words.slice(all[i] === map || part.color === NO_VALUE ? 0 : 2).find((t) => ctx.measureText(t).width <= width - 6);
           if (n && text) {
-            ctx.fillStyle = part.ink;
-            ctx.textAlign = 'center';
-            ctx.fillText(text, (bar.x + bar.base) / 2, bar.y + 0.5);
+            wordsOnColor(ctx, text, (bar.x + bar.base) / 2, bar.y + 0.5, part.ink, place.print);
           }
         });
       });

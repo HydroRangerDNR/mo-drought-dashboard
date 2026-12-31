@@ -1,9 +1,14 @@
 """The level chart (site/js/dock/wlvl.js) against the map's wells and the wells' own hydrograph files: every ranked well once,
-in order, with the map's feet and class; the title's numbers; each county's year of daily depths; and the counties
-without a well."""
+in order, with the map's feet and class; the title's numbers, which the cards must repeat; each county's year of daily
+depths; and the counties without a well. A title may only call a well below normal when the map's class does."""
+import html
 import json
+import re
 import statistics
 import urllib.request
+
+CLASSES = ("Much below normal", "Below normal", "Normal", "Above normal", "Much above normal")
+FEET = re.compile(r"[\d.]+(?= (?:feet|ft)\b)")
 
 
 def fetch(base, path):
@@ -11,7 +16,25 @@ def fetch(base, path):
         return json.load(answer)
 
 
+def cards(base, view):
+    """fips -> the words of the view's paragraph and numbers."""
+    return {fips: html.unescape(re.sub(r"<[^>]+>", " ", views[view]["take_html"] + " " + views[view]["nums_html"]))
+            for fips, views in fetch(base, "panels.json").items()}
+
+
+def feet_not_in(title, card):
+    """The feet a title gives that the cards beside it do not."""
+    return [n for n in FEET.findall(title) if n not in FEET.findall(card)]
+
+
+def axis_labels(lab, view, fips):
+    """How many labels the drawn chart's depth axis has inside its plot."""
+    lab.draw(view, fips)
+    return lab.js("const y = window.chartNow.scales.y; return y.ticks.filter((t) => t.value >= y.min && t.value <= y.max && t.label).length;")
+
+
 def check(c, lab, base):
+    said = cards(base, "wlvl")
     wells = [f["properties"] for f in fetch(base, "wells.geojson")["features"]]
     names = {f["properties"]["fips"]: f["properties"]["county_name"] for f in fetch(base, "counties.geojson")["features"]}
     ranked = {w["site_no"]: w for w in wells if w["ft"] is not None}
@@ -24,9 +47,12 @@ def check(c, lab, base):
     feet = [r[3] for r in rows]
     c.check("wlvl: the stems run from farthest below to farthest above", feet == sorted(feet))
     middle, far = statistics.median(feet), sum(1 for v in feet if v <= -20)
+    shown = re.search(r"are ([\d.]+) feet or more (below|above) usual", facts["title"])
     c.check("wlvl: the title gives the middle well and the wells 20 feet or more below",
-            f"{abs(middle):.1f} feet or more {'below' if middle < 0 else 'above'} normal" in facts["title"]
-            and (middle > 0 or not far or f"{far} are 20 feet or more" in facts["title"]), (facts["title"], middle, far))
+            abs(middle) < 0.1 or (shown and abs(float(shown[1]) - abs(middle)) < 0.051 and (shown[2] == "below") == (middle < 0)
+                                  and (middle > 0 or not far or re.search(rf"\b{far} (is|are) 20 feet or more", facts["title"]))),
+            (facts["title"], middle, far))
+    c.check("wlvl: the cards give the same feet for the middle well", not shown or shown[1] in FEET.findall(said["29000"]), facts["title"])
 
     with_wells = {}
     for w in wells:
@@ -45,10 +71,9 @@ def check(c, lab, base):
         if w is None or own["wells"] != len(with_wells[fips]):
             problems.append((fips, "the charted well is not the county's"))
             continue
-        lowest = min((x["pctl"], x["ft"]) for x in with_wells[fips] if x["pctl"] is not None) if any(
-            x["pctl"] is not None for x in with_wells[fips]) else None
-        if lowest and (w["pctl"], w["ft"]) != lowest:
-            problems.append((fips, f"{w['site_name']} is not the lowest for the date"))
+        lowest = min(((CLASSES.index(x["level_class"]), x["ft"]) for x in with_wells[fips] if x["level_class"] in CLASSES), default=None)
+        if lowest and (CLASSES.index(w["level_class"]), w["ft"]) != lowest:
+            problems.append((fips, f"{w['site_name']} is not the lowest in the lowest class"))
         daily = fetch(base, f"hydro/{w['site_no']}.json")["daily"]
         table = chart["table"]["rows"]
         year_charts += 1
@@ -56,9 +81,15 @@ def check(c, lab, base):
             problems.append((fips, "the year differs from the well's hydrograph"))
         # The feet in the title are the map's: normal for the newest day less the average of the last 7 days.
         week, normal = [r[1] for r in table[-7:] if r[1] is not None], table[-1][3]
-        said = "at normal" if abs(w["ft"] or 0) < 0.05 else f"{abs(w['ft']):.0f} feet" if abs(w["ft"]) >= 99.5 else f"{abs(w['ft']):.1f} feet"
-        if w["ft"] is not None and said not in chart["title"]:
+        if w["ft"] is not None and abs(w["ft"]) >= 0.05 and not any(abs(float(n) - abs(w["ft"])) < (0.51 if abs(w["ft"]) >= 99.5 else 0.01)
+                                                                    for n in FEET.findall(chart["title"])):
             problems.append((fips, f"title {chart['title']!r}, map {w['ft']} ft"))
+        if feet_not_in(chart["title"], said[fips]):
+            problems.append((fips, f"the cards do not give the feet of {chart['title']!r}"))
+        if ("below normal" in chart["title"]) != (w["level_class"] in CLASSES[:2]) or ("normal range" in chart["title"]) != (w["level_class"] == "Normal"):
+            problems.append((fips, f"title {chart['title']!r}, map class {w['level_class']}"))
+        if axis_labels(lab, "wlvl", fips) < 2:
+            problems.append((fips, "fewer than two labels on the depth axis"))
         if w["ft"] is not None and abs((normal - statistics.mean(week)) - w["ft"]) > 0.07:
             problems.append((fips, f"normal less level is {normal - statistics.mean(week):.2f} ft, the map says {w['ft']}"))
     c.check(f"wlvl: {year_charts} county charts are their well's own year; the other counties say they have no well", not problems, problems[:4])

@@ -1,11 +1,15 @@
 """The trend chart (site/js/dock/wtr.js) against an independent calculation: the last week is today's map, other weeks are
 recounted from the wells' daily levels with a plain median-of-slopes loop, and each county's three steps are recomputed
-from its well's hydrograph file."""
+from its well's hydrograph file: the class from the slope, the feet from the first and last 3 days. Rising may only be said
+with feet up, falling with feet down, and the cards must repeat the feet of a title."""
 import datetime as dt
 import itertools
 import json
+import re
 import statistics
 import urllib.request
+
+from dock_checks.wlvl import axis_labels, cards, feet_not_in
 
 SAMPLE_WEEKS = (0, 13, 26, 39)          # a plain loop over every week would take minutes
 
@@ -30,6 +34,34 @@ def name_of(change, threshold):
     return "Rising" if change >= threshold else "Falling" if change <= -threshold else "Steady"
 
 
+def measured(values, end):
+    """Feet the water ended higher (+) or lower (-) in the 30 days up to `end`, by the average of 3 days at each end."""
+    ends = [[v for v in values[a:a + 3] if v is not None] for a in (end - 29, end - 2)]
+    return statistics.mean(ends[0]) - statistics.mean(ends[1]) if all(ends) else None
+
+
+def step_problems(step, slope, change, threshold):
+    """What is wrong with a step of a county chart, given the slope and the measured change of the daily levels."""
+    if slope is None or (abs(abs(slope) - threshold) > 0.01 and name_of(slope, threshold) != step["trend"]):
+        return "another class"
+    if (change is None) != (step["change"] is None) or (change is not None and abs(change - step["change"]) > 0.056):
+        return f"measured {change}"
+    if change is None:
+        return None
+    agrees = {"Rising": step["change"] > 0, "Falling": step["change"] < 0, "Steady": abs(change) < threshold + 0.01}[step["trend"]]
+    return None if agrees or step["mixed"] else "its feet go against its trend and nothing says so"
+
+
+def title_problem(title, step):
+    """A title may only say up (down) for a rising (falling) step whose water ended higher (lower)."""
+    up, down = "up " in title, "down " in title
+    if up or down:
+        fine = not step["mixed"] and step["trend"] == ("Rising" if up else "Falling") and (step["change"] > 0) == up
+    else:
+        fine = step["trend"].lower() in title.lower() and (not step["mixed"] or "but it ended" in title)
+    return None if fine else f"title {title!r} for {step}"
+
+
 def check(c, lab, base):
     wells = [f["properties"] for f in fetch(base, "wells.geojson")["features"]]
     counties = [f["properties"]["fips"] for f in fetch(base, "counties.geojson")["features"]]
@@ -40,7 +72,10 @@ def check(c, lab, base):
     today = [sum(1 for w in wells if w["trend_class"] == name) for name in ("Rising", "Steady", "Falling")]
     c.check("wtr: the last week is today's map", rows[-1][1:4] == today, (rows[-1], today))
     lead = "rising than falling" if today[0] > today[2] else "falling than rising" if today[2] > today[0] else "As many wells"
-    c.check("wtr: the title says which way more wells are moving", lead in facts["title"], facts["title"])
+    week_ago = [rows[-2][1], rows[-2][3]]
+    leap = max(abs(today[0] - week_ago[0]), abs(today[2] - week_ago[1])) >= 20
+    c.check("wtr: the title says which way more wells are moving, or how much changed in a week",
+            re.findall(r"\d+", facts["title"]) == [str(n) for n in (today[0], today[2], *week_ago)] if leap else lead in facts["title"], facts["title"])
     days = [dt.date.fromisoformat(r[0]) for r in rows]
     c.check("wtr: one row per week, most of the past year", len(rows) >= 44 and all((b - a).days == 7 for a, b in zip(days, days[1:])), len(rows))
     usual = [r[4] for r in rows if r[4] is not None]
@@ -60,7 +95,7 @@ def check(c, lab, base):
             problems.append((rows[n], judged, ups, downs))
     c.check("wtr: the weeks agree with a recount from the daily levels", not problems, problems)
 
-    problems, charts = [], 0
+    problems, charts, said = [], 0, cards(base, "wtr")
     for fips in counties:
         own, chart = fetch(base, f"dock/wells/{fips}.json"), lab.build("wtr", fips)
         if not own["wells"]:
@@ -72,10 +107,16 @@ def check(c, lab, base):
         start = dt.date.fromisoformat(daily["start"])
         charts += 1
         for step in well["steps"]:
-            change = rise(daily["values"], (dt.date.fromisoformat(step["to"]) - start).days)
-            if change is None or abs(change - step["change"]) > 0.011 or (
-                    abs(abs(change) - well["threshold"]) > 0.01 and name_of(change, well["threshold"]) != step["trend"]):
-                problems.append((fips, step, change))
+            end = (dt.date.fromisoformat(step["to"]) - start).days
+            wrong = step_problems(step, rise(daily["values"], end), measured(daily["values"], end), well["threshold"])
+            if wrong:
+                problems.append((fips, step, wrong))
+        wrong = title_problem(chart["title"], well["steps"][-1]) or (
+            f"the cards do not give the feet of {chart['title']!r}" if feet_not_in(chart["title"], said[fips]) else None)
+        if wrong:
+            problems.append((fips, wrong))
+        if axis_labels(lab, "wtr", fips) < 2:
+            problems.append((fips, "fewer than two labels on the depth axis"))
         if well["steps"][-1]["to"] != well["date"] or well["steps"][-1]["trend"] != shown["trend_class"]:
             problems.append((fips, "the last step is not the map's trend", well["steps"][-1], shown["trend_class"]))
         levels = [(r[0], r[1]) for r in chart["table"]["rows"]]

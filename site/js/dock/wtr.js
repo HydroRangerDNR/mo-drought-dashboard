@@ -4,14 +4,18 @@
 // is the share usually rising on that date, because wells rise and fall with the seasons: without it a normal winter
 // refill would look like a recovery. Values: dock/wtr.json, computed with the map's own trend rule
 // (pipeline/features/g_wells.py); the last week is today's map.
-// County: the last 90 days of its featured well in three steps of 30 days, each with its trend line, so a turn shows as a
-// change of direction; the last step is the map's trend (dock/wells/<fips>.json).
-import { chartConfig, timeScale, dayNumber, shortDay, isoOf, fixed, INK, INK2, GRID, FONT_FAMILY } from './tools.js';
+// County: the last 90 days of its featured well in three steps of 30 days, each with an arrow, so a turn shows as a change
+// of direction (dock/wells/<fips>.json). An arrow has the color of the map's trend class, which comes from the slope of all
+// 30 days. Its ends and its feet are measured: from the average of the first 3 days to that of the last 3. Where the water
+// jumped the two can point different ways; such a step is gray and its words say both.
+import { chartConfig, timeScale, dayNumber, shortDay, isoOf, fixed, plural, INK, INK2, GRID, FONT_FAMILY } from './tools.js';
 import { parseDay } from '../text.js';
+import { depthAxis, feet, levelsEnd, longDay, moreWater, whichWell } from './wlvl.js';
 
 const STEADY = '#5E6B78';      // the map's light gray is too faint for a line and its words
 const DOT = '#8FA3B8';
 const STEP_DAYS = 30;
+const LEAP = 20;                 // wells more or fewer rising (or falling) than a week ago that the title speaks of
 const RISING = 2;                // the tide's datasets: 0 and 1 draw the usual share
 const FALLING = 3;
 
@@ -30,7 +34,6 @@ export function build(place, [state, own]) {
 }
 
 const trendColor = (place, name) => (name === 'Steady' ? STEADY : place.meta.trend_classes.find((c) => c.label === name).color);
-const feet = (change) => `${fixed(Math.abs(change), Math.abs(change) >= 99.5 ? 0 : 1)} feet`;
 
 // ------------------------------------------------------------------ statewide: the tide
 // "early December", "mid-December", "late December".
@@ -43,6 +46,11 @@ function partOfMonth(iso) {
 function tideTitle({ weeks, rising, falling }) {
   const last = weeks.length - 1;
   const lead = (i) => Math.sign(rising[i] - falling[i]);
+  const up = `${plural(rising[last], 'well')} ${rising[last] === 1 ? 'is' : 'are'} rising`;
+  // each week looks back 30 days, so a large step from one week to the next is a turn in the last few days
+  if (last > 0 && Math.max(...[rising, falling].map((list) => Math.abs(list[last] - list[last - 1]))) >= LEAP) {
+    return `${up} and ${falling[last]} falling; a week ago it was ${rising[last - 1]} and ${falling[last - 1]}`;
+  }
   if (!lead(last)) {
     return `As many wells are rising as falling: ${rising[last]} each`;
   }
@@ -53,7 +61,7 @@ function tideTitle({ weeks, rising, falling }) {
   const word = lead(last) > 0 ? 'rising than falling' : 'falling than rising';
   const now = lead(last) > 0 ? `${rising[last]} to ${falling[last]}` : `${falling[last]} to ${rising[last]}`;
   return since === last ? `This week more wells are ${word}, ${now}`
-    : `More wells have been ${word} since ${partOfMonth(weeks[since])}, now ${now}`;
+    : `More wells have been ${word} since ${since ? '' : 'at least '}${partOfMonth(weeks[since])}, now ${now}`;
 }
 
 function tideChart(place, state, own) {
@@ -68,11 +76,11 @@ function tideChart(place, state, own) {
   const usually = at((i) => usual[i]);
   return {
     title: place.statewide || !own ? tideTitle(state)
-      : `${place.name} has no ${own.wells ? 'well with daily levels today' : 'monitoring well'}; statewide, ${rising[last]} wells are rising and ${falling[last]} falling`,
-    note: 'Share of wells, by their change over the 30 days before. Usual: the past 10 years',
+      : `${place.name} has no ${own.wells ? 'well with daily levels today' : 'monitoring well'}; statewide, ${plural(rising[last], 'well')} ${rising[last] === 1 ? 'is' : 'are'} rising and ${falling[last]} falling`,
+    note: 'Share of wells, by 30-day trend',
     key: [{ color: blue, text: 'Rising' }, { color: brown, text: 'Falling' },
-      ...(usual.some(Number.isFinite) ? [{ color: INK, text: 'Usual share rising', mark: 'dash' }] : [])],
-    summary: `Weekly shares of wells rising and falling, ${shortDay(weeks[0])} to ${shortDay(weeks[last])}. Now ${rising[last]} of `
+      ...(usual.some(Number.isFinite) ? [{ color: INK, text: `Usual share rising${place.phone ? '' : ', past 10 years'}`, mark: 'dash' }] : [])],
+    summary: `Weekly shares of wells rising and falling, ${longDay(weeks[0])} to ${longDay(weeks[last])}. Now ${rising[last]} of `
       + `${judged[last]} are rising, ${falling[last]} falling and ${steady[last]} steady. The most rising: ${Math.max(...rising)}; the most falling: ${Math.max(...falling)}.`,
     table: { columns: ['week_to', 'rising', 'steady', 'falling', 'usually_rising_percent'],
       rows: weeks.map((w, i) => [w, rising[i], steady[i], falling[i], usual[i]]) },
@@ -92,7 +100,7 @@ function tideChart(place, state, own) {
         filter: (item) => item.datasetIndex === RISING,
         callbacks: {
           title: (items) => (items.length ? `30 days to ${shortDay(weeks[items[0].dataIndex])}` : ''),
-          label: ({ dataIndex: i }) => [`${rising[i]} wells rising, ${falling[i]} falling, ${steady[i]} steady`,
+          label: ({ dataIndex: i }) => [`${plural(rising[i], 'well')} rising, ${falling[i]} falling, ${steady[i]} steady`,
             `${Math.round(share(rising, i))}% rising${Number.isFinite(usual[i]) ? `; usual for the date: ${usual[i]}%` : ''}`],
         },
       },
@@ -151,38 +159,55 @@ function tideWords({ rising, steady, falling, last }, [blue, gray, brown], phone
 }
 
 // ------------------------------------------------------------------ county: three steps of 30 days
-function stepsTitle(well) {
-  const steps = well.steps;
+const hasFeet = (step) => step.trend !== 'Steady' && !step.mixed && Number.isFinite(step.change);
+const ended = (step) => (step.change ? `${feet(step.change)} ${step.change > 0 ? 'higher' : 'lower'}` : 'where it began');
+
+// What a step's label and tooltip say: "↑ 10.1 feet", "Steady", "Falling, but ended 0.4 feet higher", or the class alone
+// when the levels at one end are missing.
+function stepWords(step) {
+  if (step.mixed) {
+    return `${step.trend}, but ended ${ended(step)}`;
+  }
+  return hasFeet(step) ? `${step.change > 0 ? '↑' : '↓'} ${feet(step.change)}` : step.trend;
+}
+
+function stepsTitle({ name, steps }) {
   const now = steps[steps.length - 1];
-  const before = steps.length > 1 ? steps[steps.length - 2] : null;
-  const moved = Math.abs(now.change) >= 0.05 ? `${now.change > 0 ? 'up' : 'down'} ${feet(now.change)}` : 'no change';
+  const before = steps.length > 1 && hasFeet(steps[steps.length - 2]) ? steps[steps.length - 2] : null;
+  const after = before ? `after ${before.trend.toLowerCase()} ${feet(before.change)}` : '';
+  if (now.mixed) {
+    return `The ${name}'s trend is ${now.trend.toLowerCase()}, but it ended the 30 days ${ended(now)}`;
+  }
   if (now.trend === 'Steady') {
-    return `The ${well.name} is holding steady: ${moved} in 30 days`;
+    return `The ${name} held steady for 30 days${after ? `, ${after} in the 30 before` : ''}`;
   }
-  const up = now.trend === 'Rising';
-  if (before && before.trend === (up ? 'Falling' : 'Rising')) {
-    return `The ${well.name} has turned: ${moved} in 30 days, after ${up ? 'falling' : 'rising'} ${feet(before.change)}`;
+  const word = now.trend.toLowerCase();
+  if (!hasFeet(now)) {
+    return `The ${name} is ${word}, by its last 30 days`;
   }
-  return `The ${well.name} ${before && before.trend === now.trend ? 'is still' : 'is'} ${up ? 'rising' : 'falling'}: ${moved} in 30 days`;
+  const moved = `${now.change > 0 ? 'up' : 'down'} ${feet(now.change)} in 30 days`;
+  if (before && before.trend !== now.trend) {
+    return `The ${name} has turned: ${moved}, ${after}`;
+  }
+  return `The ${name} is ${before ? 'still ' : ''}${word}: ${moved}`;
 }
 
 function stepsChart(place, own) {
   const { well, start, values } = own;
+  const { steps } = well;
   const last = dayNumber(well.date);
   const first = last - 3 * STEP_DAYS + 1;
   const zero = dayNumber(start);
   const days = Array.from({ length: 3 * STEP_DAYS }, (_, i) => first + i);
   const depth = (day) => (Number.isFinite(values[day - zero]) ? values[day - zero] : null);
-  const seen = days.map(depth).filter(Number.isFinite);
-  const levels = [...seen, ...well.steps.flatMap((s) => s.line)];
-  const pad = Math.max(0.15, (Math.max(...levels) - Math.min(...levels)) * 0.22);     // room for the words on the steps
-  const stepOf = (day) => well.steps.find((s) => day >= dayNumber(s.from) && day <= dayNumber(s.to));
+  const levels = days.map(depth).filter(Number.isFinite);
+  const stepOf = (day) => steps.find((s) => day >= dayNumber(s.from) && day <= dayNumber(s.to));
   return {
     title: stepsTitle(well),
-    note: `${own.wells === 1 ? "The county's only well" : `${Number.isFinite(well.ft) ? 'The lowest for the date' : 'One'} of the county's ${own.wells} wells`}. Steady: under ${fixed(well.threshold)} feet`,
-    key: [{ color: DOT, text: 'Water each day, feet below the ground', mark: 'dot' }, { color: INK2, text: '30-day trend', mark: 'line' }],
-    summary: `Daily depth to water in the ${well.name}, ${shortDay(isoOf(first))} to ${shortDay(well.date)}, with a trend line for each 30 days: `
-      + `${well.steps.map((s) => `${s.trend.toLowerCase()} (${s.change > 0 ? 'up' : 'down'} ${feet(s.change)}) to ${shortDay(s.to)}`).join(', ')}.`,
+    note: levelsEnd(well) || whichWell(own),
+    key: [{ color: DOT, text: 'Water each day, feet below the ground', mark: 'dot' }, { color: INK2, text: '30-day change', mark: 'line' }],
+    summary: `Daily depth to water in the ${well.name}, ${longDay(isoOf(first))} to ${longDay(well.date)}, with an arrow for each 30 days: `
+      + `${steps.map((s) => `${hasFeet(s) ? `${s.trend.toLowerCase()}, ${s.change > 0 ? 'up' : 'down'} ${feet(s.change)}` : stepWords(s).toLowerCase()} to ${shortDay(s.to)}`).join('; ')}.`,
     table: { columns: ['date', 'depth_ft', 'trend_30_days', 'change_30_days_ft'],
       rows: days.map((d) => [isoOf(d), depth(d), (stepOf(d) || {}).trend ?? '', (stepOf(d) || {}).change ?? '']) },
     placeOf: () => ({ well: well.site_no }),
@@ -191,38 +216,41 @@ function stepsChart(place, own) {
       datasets: [{ data: days.map((x) => ({ x, y: depth(x) })), showLine: false, pointRadius: place.phone ? 1.6 : 2.4, pointHoverRadius: 5,
         pointBackgroundColor: DOT, pointBorderWidth: 0, pointHoverBackgroundColor: INK, pointHoverBorderWidth: 0 }],
       x: timeScale(first - 0.5, last + 0.5),
-      y: {
-        reverse: true,         // depth: less water is lower on the chart
-        min: Math.min(...levels) - pad,
-        max: Math.max(...levels) + pad,
-        ticks: { autoSkip: true, maxTicksLimit: 5, includeBounds: false, callback: (v) => `${fixed(v, Number.isInteger(v) ? 0 : 1)} ft` },
-      },
+      y: depthAxis(levels, 0.28, 0.28),
       tooltip: {
         filter: (item) => Number.isFinite(item.raw.y),
         callbacks: {
           title: (items) => (items.length ? shortDay(isoOf(items[0].raw.x)) : ''),
           label: ({ raw }) => {
             const step = stepOf(raw.x);
-            return [`Water ${fixed(raw.y)} feet below the ground`,
-              step ? `${step.trend} over the 30 days to ${shortDay(step.to)}: ${step.change > 0 ? 'up' : 'down'} ${feet(step.change)}` : ''];
+            return [`Water ${fixed(raw.y)} feet below the ground`, ...(step ? stepLinesOfTip(step, well.threshold) : [])];
           },
         },
       },
-      plugins: [stepLines(place, well)],
+      plugins: [stepArrows(place, steps), moreWater()],
     }),
   };
 }
 
-// The three trend lines with their arrows and feet, and a thin divider between the steps.
-function stepLines(place, well) {
+function stepLinesOfTip(step, threshold) {
+  const span = `over the 30 days to ${shortDay(step.to)}`;
+  if (hasFeet(step)) {
+    return [`${step.change > 0 ? 'Up' : 'Down'} ${feet(step.change)} ${span}`, 'Average of the last 3 days against the first 3'];
+  }
+  return [step.mixed ? `${step.trend} trend ${span}, but it ended ${ended(step)}` : `${step.trend} ${span}`,
+    step.trend === 'Steady' && threshold ? `Counts as steady: a trend under ${feet(threshold)} in 30 days` : ''];
+}
+
+// Each step's arrow with its words, and a thin divider between the steps.
+function stepArrows(place, steps) {
   const captions = ['60 to 90 days ago', '30 to 60 days ago', 'Last 30 days'];
   return {
-    id: 'stepLines',
+    id: 'stepArrows',
     beforeDatasetsDraw(c) {
       const { ctx, chartArea: { top, bottom }, scales: { x } } = c;
       ctx.save();
       ctx.strokeStyle = GRID;
-      well.steps.slice(1).forEach((s) => {
+      steps.slice(1).forEach((s) => {
         const at = Math.round(x.getPixelForValue(dayNumber(s.from) - 0.5)) + 0.5;
         ctx.beginPath();
         ctx.moveTo(at, top);
@@ -233,51 +261,62 @@ function stepLines(place, well) {
     },
     afterDatasetsDraw(c) {
       const { ctx, chartArea: { top, bottom }, scales: { x, y } } = c;
+      const dots = c.getDatasetMeta(0).data.filter((dot) => Number.isFinite(dot.y));
+      const captioned = !place.phone && bottom - top > 70;        // on a phone or a low screen the months say it
       ctx.save();
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'center';
-      well.steps.forEach((s, i) => {
-        const isLast = i === well.steps.length - 1;
-        const from = [x.getPixelForValue(dayNumber(s.from)), y.getPixelForValue(s.line[0])];
-        const to = [x.getPixelForValue(dayNumber(s.to)), y.getPixelForValue(s.line[1])];
-        const color = trendColor(place, s.trend);
-        ctx.strokeStyle = color;
-        ctx.fillStyle = color;
-        ctx.lineWidth = isLast ? 4 : 2.5;
-        ctx.beginPath();
-        ctx.moveTo(...from);
-        ctx.lineTo(...to);
-        ctx.stroke();
-        const turn = Math.atan2(to[1] - from[1], to[0] - from[0]);
-        const size = isLast ? 11 : 8;
-        ctx.beginPath();
-        [[size * 0.6, 0], [-size * 0.6, -size * 0.6], [-size * 0.6, size * 0.6]].forEach(([dx, dy], n) => {
-          const px = to[0] + dx * Math.cos(turn) - dy * Math.sin(turn);
-          const py = to[1] + dx * Math.sin(turn) + dy * Math.cos(turn);
-          if (n) {
-            ctx.lineTo(px, py);
-          } else {
-            ctx.moveTo(px, py);
-          }
-        });
-        ctx.fill();
-        const middle = (from[0] + to[0]) / 2;
-        ctx.font = `${isLast ? 600 : 400} 11px ${FONT_FAMILY}`;
-        ctx.fillStyle = INK2;
-        if (!place.phone && bottom - top > 70) {        // on a phone or a low screen the months say it
-          ctx.fillText(captions[captions.length - well.steps.length + i], middle, top + 6);
+      steps.forEach((s, i) => {
+        const isLast = i === steps.length - 1;
+        const color = s.mixed ? STEADY : trendColor(place, s.trend);
+        const middle = x.getPixelForValue((dayNumber(s.from) + dayNumber(s.to)) / 2);
+        let level = (top + bottom) / 2;
+        let slope = 0;
+        if (Number.isFinite(s.change)) {
+          // from the middle day of the first 3 to the middle day of the last 3
+          const from = [x.getPixelForValue(dayNumber(s.from) + 1), y.getPixelForValue(s.start)];
+          const to = [x.getPixelForValue(dayNumber(s.to) - 1), y.getPixelForValue(s.stop)];
+          drawArrow(ctx, from, to, color, isLast ? 4 : 2.5);
+          level = (from[1] + to[1]) / 2;
+          slope = Math.abs((to[1] - from[1]) / (to[0] - from[0]));
         }
-        // the feet on the side of the line away from the caption, inside the plot
-        const words = s.trend === 'Steady' ? 'Steady' : `${s.change > 0 ? '↑' : '↓'} ${feet(s.change)}`;
-        const below = (from[1] + to[1]) / 2 + 24 < bottom;
+        if (captioned) {
+          ctx.font = `${isLast ? 600 : 400} 11px ${FONT_FAMILY}`;
+          ctx.fillStyle = INK2;
+          ctx.fillText(captions[captions.length - steps.length + i], middle, top + 6);
+        }
+        // the words above or below the arrow, where they hide fewer of the days, clear of the caption (on a phone, of the
+        // "More water" of the first step), on white so that the dots do not show through
         ctx.font = `600 ${isLast ? 13 : 12}px ${FONT_FAMILY}`;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';     // a white edge keeps the words clear of the dots
-        ctx.lineWidth = 4;
-        ctx.strokeText(words, middle, (from[1] + to[1]) / 2 + (below ? 15 : -15));
+        const words = s.mixed && place.phone ? 'Mixed' : stepWords(s);
+        const half = ctx.measureText(words).width / 2 + 4;
+        const away = (isLast ? 14 : 12) + slope * half * 0.8;       // a steep arrow needs more room beside the words
+        const hidden = (at) => dots.filter((dot) => Math.abs(dot.x - middle) <= half + 2 && Math.abs(dot.y - at) <= 9).length;
+        const spots = [level + away, level - away].filter((at) => at - 7 >= top + (captioned || (place.phone && !i) ? 13 : 0) && at + 7 <= bottom);
+        const at = spots.sort((a, b) => hidden(a) - hidden(b))[0] ?? level;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(middle - half, at - 7, 2 * half, 14);
         ctx.fillStyle = color;
-        ctx.fillText(words, middle, (from[1] + to[1]) / 2 + (below ? 15 : -15));
+        ctx.fillText(words, middle, at);
       });
       ctx.restore();
     },
   };
+}
+
+function drawArrow(ctx, from, to, color, width) {
+  const turn = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  const size = width * 1.7 + 4;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(...from);
+  ctx.lineTo(...to);
+  ctx.stroke();
+  ctx.beginPath();
+  [[size * 0.6, 0], [-size * 0.6, -size * 0.6], [-size * 0.6, size * 0.6]].forEach(([dx, dy]) => {
+    ctx.lineTo(to[0] + dx * Math.cos(turn) - dy * Math.sin(turn), to[1] + dx * Math.sin(turn) + dy * Math.cos(turn));
+  });
+  ctx.fill();
 }

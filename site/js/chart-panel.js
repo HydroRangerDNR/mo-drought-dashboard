@@ -1,7 +1,8 @@
 // The chart in the bottom dock (Chart.js). Every map view has a chart made for its data, a module in js/dock/ (index.js
 // there lists them): this file asks for the current view's chart, draws it with its title, color key and note, and
 // links it to the map (map-link.js). The Drought Monitor's chart, the weekly share in each category, is drawn here,
-// because it is also the look-back's slider (chart-scrub.js); it is the fallback for a view whose own chart is missing.
+// because it is also the look-back's slider (chart-scrub.js); a view with no module in js/dock/ gets its topic's chart
+// the same way. (A module that fails says so in a sentence: another dataset's chart never takes its place.)
 // That chart: stacked bars, one color per series, a few value ticks, month labels on the date axis, a tooltip with the
 // series, week and value, and a vertical cursor line. A chart may also ask for lines ("type": "line"), months or years
 // in place of weeks ("x"), and shaded periods with a small label ("marks"). A place with no values at all shows the "no
@@ -618,11 +619,6 @@ export function setDockMode(name) {
     mode = name;
     draw();
   }
-}
-
-// Draws the current view's chart again, for a setting that is not part of the page state (the forecast week).
-export function redrawChart() {
-  draw();
 }
 
 function followSize() {

@@ -282,7 +282,7 @@ EXPLAIN_ALL = '''
     pick.value = option.value;
     pick.dispatchEvent(new Event("change"));
     const answer = document.querySelector(".plan-explain .answer");
-    const rows = [...document.querySelectorAll(".plan-explain tbody tr")].map((tr) => {
+    const rows = [...document.querySelectorAll(".plan-explain section:not(.judgment) tbody tr")].map((tr) => {
       const match = tr.querySelector("td.match");
       const value = tr.querySelector("td.value");
       return [tr.querySelector("th").firstChild.textContent, value.firstChild.textContent,

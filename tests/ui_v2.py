@@ -930,6 +930,10 @@ def test_no_cover_laptop(c, u, browser, base, out, errors):
         covered, narrowest, squeezed = [], 1000, []
         for topic, view, layer in cases:
             u.open_site(page, base, f'#topic={topic}&view={view}')
+            # The view layers come from the feature modules, which start after the page is ready (and after the
+            # first map), so wait until this one has drawn its symbols before picking one.
+            u.wait_until(page, f'''const m = window.droughtMap; return !!m.getLayer("{layer}")
+              && m.queryRenderedFeatures({{ layers: ["{layer}"] }}).length > 0;''', 20, f'the {view} symbols')
             lng_lat = u.js(page, f'''const f = window.droughtMap.queryRenderedFeatures({{ layers: ["{layer}"] }})[0];
               return f.geometry.coordinates;''')
             # Layout 1A (Dec 30): the map runs under the floating cards, so the clicks go across the open area between

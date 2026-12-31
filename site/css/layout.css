@@ -105,9 +105,10 @@ html:not([data-panels]) .data-card {
 
 /* The data card also waits for the feature modules (main.js sets data-features): they add to it after the first paint
    (the "Most severe now" list, the reworded "better or worse" row), which would push its rows and "About this map"
-   down under the reader's eyes. */
+   down under the reader's eyes. (Clear, not hidden, as the dock bar above: its words are in the page for screen
+   readers and tests from the start.) */
 html:not([data-features]) .data-card {
-  visibility: hidden;
+  opacity: 0;
 }
 
 /* Words for screen readers only ("Topic: Drought", "Map view: Drought Monitor"). */

@@ -608,11 +608,73 @@ def test_phone(c, browser, base, out, errors):
     c.check('phone: map is tall enough to use', js(page, 'return document.getElementById("map").clientHeight >= 300;'))
     page.screenshot(path=f'{out}/08-phone-top.png')
     page.screenshot(path=f'{out}/09-phone-full.png', full_page=True)
+    # Audit of Dec 31: Zoom in and Zoom out stay on a phone, the one-finger way to zoom besides pinching (WCAG 2.5.1).
+    c.check('phone: Zoom in and Zoom out buttons are shown', all(page.locator(f'.map-card [aria-label="{name}"]').is_visible()
+                                                               for name in ('Zoom in', 'Zoom out')))
+    c.check('phone: the legend shows its pipeline note', js(page, '''
+      const note = document.querySelector("#legend > div:first-child > span + span");
+      return !note || (note.getClientRects().length > 0 && note.innerText.trim() === note.textContent.trim());'''))
+    labels = js(page, '''return [...document.querySelectorAll("#legend .legend-label")]
+                           .map((l) => [l.textContent, l.title]);''')
+    c.check('phone: each legend label keeps the pipeline\'s whole words (read out, and as its tooltip)',
+            labels and all(text == title for text, title in labels) and any(t.endswith(' drought') for t, _ in labels),
+            labels)
+    test_numbers_dialog(c, page)
     page.click('#topic-pills .pill[data-key="Outlook"]')
     c.check('phone: picking a topic works', text_of(page, '#topic-current') == 'Outlook')
     bad = bad_text(page)
     c.check('phone: no NaN, null, undefined or None on screen', not bad, bad)
     page.context.close()
+
+
+def test_numbers_dialog(c, page):
+    """Audit of Dec 31: the phone's Numbers sheet is a modal dialog (focus moves in and stays in, the page behind is
+    inert, Esc closes it and the focus goes back to the Numbers button) and shows the story's takeaway."""
+    page.click('#numbers-btn')
+    sheet = js(page, '''const card = document.getElementById("data-card");
+      return { role: card.getAttribute("role"), modal: card.getAttribute("aria-modal"),
+               name: card.getAttribute("aria-label") || "", focus: card.contains(document.activeElement),
+               behind: document.getElementById("dock").inert && document.getElementById("topic-pills").closest("[inert]") !== null };''')
+    c.check('phone: the Numbers sheet is a labeled modal dialog that takes the focus and makes the page behind inert',
+            sheet['role'] == 'dialog' and sheet['modal'] == 'true' and sheet['name'] and sheet['focus'] and sheet['behind'],
+            sheet)
+    c.check('phone: the Numbers sheet shows the takeaway, with the pipeline text', js(page, '''
+      const take = document.querySelector("#data-card #take");
+      return !!take && take.getClientRects().length > 0 && take.innerText.trim().length > 20;'''))
+    for _ in range(30):
+        page.keyboard.press('Tab')
+    c.check('phone: Tab stays inside the Numbers sheet', js(page, 'return document.getElementById("data-card").contains(document.activeElement);'))
+    page.keyboard.press('Escape')
+    closed = js(page, '''return [document.getElementById("data-card").classList.contains("is-open"), document.activeElement.id,
+                                 document.getElementById("dock").inert];''')
+    c.check('phone: Esc closes the Numbers sheet and gives the focus back to the Numbers button',
+            closed == [False, 'numbers-btn', False], closed)
+
+
+# Phone held sideways, a desktop window zoomed to 200% and the WCAG reflow size (1280 wide at 400%).
+SHORT_SCREENS = [{'width': 844, 'height': 390}, {'width': 320, 'height': 256}]
+
+
+def test_phone_short(c, browser, base, out, errors):
+    """Audit of Dec 31 (WCAG 1.4.10 Reflow): on a short screen the page scrolls, so the map keeps a usable height and
+    the map view buttons and topic tabs below it can be reached."""
+    for size in SHORT_SCREENS:
+        page = new_page(browser, size, errors, has_touch=True, is_mobile=True)
+        open_site(page, base)
+        name = f'{size["width"]}x{size["height"]}'
+        c.check(f'phone {name}: the map keeps a usable height', js(page, 'return document.getElementById("map-open").clientHeight >= 200;'))
+        js(page, 'document.getElementById("topic-pills").scrollIntoView({ block: "end" });')
+        seen = js(page, '''const r = document.getElementById("topic-pills").getBoundingClientRect();
+                           return r.top >= 0 && r.bottom <= innerHeight + 1;''')
+        c.check(f'phone {name}: scrolling reaches the topic tabs', seen)
+        page.screenshot(path=f'{out}/09b-phone-{name}-bottom.png')
+        page.click('#topic-pills .pill[data-key="Outlook"]')
+        c.check(f'phone {name}: a topic tab can be picked', text_of(page, '#topic-current') == 'Outlook')
+        page.click('#numbers-btn')
+        fits = js(page, '''const r = document.getElementById("data-card").getBoundingClientRect();
+                           return r.top >= 0 && r.bottom <= innerHeight + 1;''')
+        c.check(f'phone {name}: the Numbers sheet fits in the window', fits)
+        page.context.close()
 
 
 # ---------------------------------------------------------------------------------------------- regression checks
@@ -1430,6 +1492,7 @@ def main():
             lambda: test_all_panel_text(c, page),
             lambda: test_locate(c, browser, base, errors),
             lambda: test_phone(c, browser, base, args.out, errors),
+            lambda: test_phone_short(c, browser, base, args.out, errors),
             lambda: test_labels(c, page, base),
             lambda: test_type_widths(c, page, base),
             lambda: test_opening_extent(c, page, base),

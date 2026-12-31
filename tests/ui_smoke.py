@@ -620,6 +620,7 @@ def test_phone(c, browser, base, out, errors):
             labels and all(text == title for text, title in labels) and any(t.endswith(' drought') for t, _ in labels),
             labels)
     test_numbers_dialog(c, page)
+    test_numbers_slider_esc(c, page)
     page.click('#topic-pills .pill[data-key="Outlook"]')
     c.check('phone: picking a topic works', text_of(page, '#topic-current') == 'Outlook')
     bad = bad_text(page)
@@ -649,6 +650,25 @@ def test_numbers_dialog(c, page):
                                  document.getElementById("dock").inert];''')
     c.check('phone: Esc closes the Numbers sheet and gives the focus back to the Numbers button',
             closed == [False, 'numbers-btn', False], closed)
+
+
+def test_numbers_slider_esc(c, page):
+    """Esc on the rare-plot slider inside the Numbers sheet first only drops the picked year (rare.js); the sheet stays
+    open. A second Esc, with no year picked, closes the sheet."""
+    js(page, 'location.hash = "#topic=Drought&view=rare";')
+    wait_until(page, 'return !!document.querySelector("#data-card .rare-plot");', 20, 'the rare plot')
+    page.click('#numbers-btn')
+    page.locator('#data-card .rare-plot').focus()
+    page.keyboard.press('ArrowLeft')
+    page.keyboard.press('Escape')
+    state = '''return [document.getElementById("data-card").classList.contains("is-open"),
+                       document.activeElement.classList.contains("rare-plot") ? "rare-plot" : document.activeElement.id];'''
+    first = js(page, state)
+    c.check('phone: Esc on the picked year of the rare plot keeps the Numbers sheet open', first == [True, 'rare-plot'], first)
+    page.keyboard.press('Escape')
+    second = js(page, state)
+    c.check('phone: a second Esc on the rare plot closes the Numbers sheet and gives the focus back to the Numbers button',
+            second == [False, 'numbers-btn'], second)
 
 
 # Phone held sideways, a desktop window zoomed to 200% and the WCAG reflow size (1280 wide at 400%).

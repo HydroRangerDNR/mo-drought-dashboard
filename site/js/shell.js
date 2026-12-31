@@ -107,14 +107,23 @@ export function setupShell() {
     }
   });
   document.getElementById('data-close').addEventListener('click', () => setOpen(false));
-  // Esc closes the dialog before the page's own Esc (keyboard.js skips a handled key), also when the focus has
-  // dropped to the page after a click on the sheet's text. A window opened from the sheet keeps its own Esc.
+  const closeByKey = (event) => {
+    event.preventDefault();
+    event.stopPropagation(); // the page's own Esc (keyboard.js) must not also act
+    setOpen(false);
+    button.focus();
+  };
+  // Esc on the sheet closes it. Listening on the card, not the page, lets a control inside it (the rare-plot
+  // slider) use Esc first and stop it from closing the sheet.
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && card.classList.contains('is-open') && !event.defaultPrevented) {
+      closeByKey(event);
+    }
+  });
+  // A click on the sheet's plain text drops the focus to the page; Esc must still close the dialog then.
   document.addEventListener('keydown', (event) => {
-    const inSheet = card.contains(event.target) || (modal && event.target === document.body);
-    if (event.key === 'Escape' && card.classList.contains('is-open') && inSheet && !event.defaultPrevented) {
-      event.preventDefault();
-      setOpen(false);
-      button.focus();
+    if (event.key === 'Escape' && modal && event.target === document.body && !event.defaultPrevented) {
+      closeByKey(event);
     }
   }, true);
   onStateChange((s, changed) => {

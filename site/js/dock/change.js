@@ -34,10 +34,11 @@ const BETTER = { name: '▲ Better', fill: '#80CDC1', edge: '#01665E', text: '#0
 const WORSE = { name: '▼ Worse', fill: '#DFC27D', edge: '#A6611A', text: '#8A4F12' };
 const SINCE = '#EAEEF4';       // the shading of the time the map compares
 const NAMES = { state: 76, county: 134, countyPhone: 44 };   // px left of the plot
+const SHORT = 110;             // px: in a lower chart the names of the categories are smaller
 const UNDER = 34;              // px of the chart's height that is not plot (the dates and the space around)
-const TIP = 15;                // px for the number at a spike's tip
+const TIP = 5;                 // px over the tallest spike, for half the number beside its tip
 const PEAK_LEAST = 15;         // counties: smaller spikes get no number
-const PEAKS = { page: 4, phone: 2 };   // numbers on each side
+const PEAKS = { page: 3, phone: 2 };   // numbers on each side
 const LAST_WEEKS = 8;          // the weeks the title counts when there was no clear turn
 const CLEAR_TURN = 10;         // counties that must have changed since a turn for the title to name it
 // A mouse picks a start week with a click; a finger's tap shows a week's numbers, and the card has the week list.
@@ -156,30 +157,29 @@ function spikeWords(spikes, phone) {
     afterDatasetsDraw(c) {
       const { ctx, chartArea: { left, right }, scales: { x, y } } = c;
       ctx.save();
-      ctx.textAlign = 'center';
       sidesOf.forEach(({ side, look, sign, peaks }) => {
         ctx.fillStyle = look.text;
         ctx.font = `600 11px ${FONT_FAMILY}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = sign > 0 ? 'bottom' : 'top';
+        ctx.textBaseline = 'middle';
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.lineWidth = 3;
         const placed = [];                                               // the tallest first, and none on another
         peaks.forEach((s, i) => {
           const words = i ? String(s[side]) : countiesOf(s[side]);      // the tallest says what the numbers are
-          const half = ctx.measureText(words).width / 2;
-          const at = Math.min(Math.max(x.getPixelForValue((s.from + s.to) / 2), left + half), right - half);
-          if (placed.some((p) => Math.abs(p.at - at) < p.half + half + 4)) {
+          const width = ctx.measureText(words).width;
+          const tip = x.getPixelForValue((s.from + s.to) / 2);
+          const at = tip + 5 + width <= right ? tip + 5 : tip - 5 - width;   // beside the tip, so spikes get the height
+          if (placed.some((p) => at < p.at + p.width + 4 && at + width + 4 > p.at)) {
             return;
           }
-          placed.push({ at, half });
-          const tip = y.getPixelForValue(sign * s[side]) - 2 * sign;
-          ctx.strokeText(words, at, tip);
-          ctx.fillText(words, at, tip);
+          placed.push({ at, width });
+          const level = y.getPixelForValue(sign * s[side]) + 4 * sign;
+          ctx.textAlign = 'left';
+          ctx.strokeText(words, at, level);
+          ctx.fillText(words, at, level);
         });
         ctx.font = `600 ${phone ? 11 : 12}px ${FONT_FAMILY}`;
         ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
         ctx.fillText(look.name, left - 8, (y.getPixelForValue(0) + y.getPixelForValue(sign > 0 ? y.max : y.min)) / 2);
       });
       ctx.restore();
@@ -201,7 +201,7 @@ function stateChart(place, weekly, start) {
   const room = ((high + low) * TIP) / Math.max(40, place.height - UNDER - 2 * TIP);   // for the numbers at the tips
   return {
     title: stateTitle(weekly, spikes),
-    note: CAN_POINT ? 'Counties that changed category each week. Click a week to start the map there.' : 'Counties that changed category each week',
+    note: `Counties that changed category, by week.${CAN_POINT ? ' Click a week to start there.' : ''}`,
     key: comparedKey(weeks, start),
     summary: `Counties that moved to a better or a worse Drought Monitor category each week, ${shortDay(weeks[0])} to `
       + `${shortDay(weeks[latest])}. Most better: ${best.better}, in the week to ${shortDay(best.week)}. Most worse: ${worst.worse}, in the week to `
@@ -295,7 +295,7 @@ function drawStairs(spells, colors, startDay) {
         }
         const words = none ? 'No drought' : `D${s.category}`;
         const [from, to] = line <= a || line >= b ? [a, b] : line - a > b - line ? [a, line] : [line, b];
-        if (ctx.measureText(words).width + 8 <= to - from) {
+        if (ctx.measureText(words).width + 8 <= to - from && (none || bottom - top > 13)) {
           ctx.fillStyle = none ? INK : textOn(colors[s.category]);
           ctx.fillText(words, (from + to) / 2, none ? bottom - 9 : (top + bottom) / 2);
         }
@@ -318,8 +318,7 @@ function countyChart(place, weekly, start) {
   const highest = Math.max(...values);
   return {
     title: countyTitle(place.name, weekly, values),
-    note: CAN_POINT ? 'Worst category covering 10% or more of the county. Click a week to start the map there.'
-      : 'Worst category covering 10% or more of the county',
+    note: CAN_POINT ? 'Click a week to start the map there.' : '',
     key: comparedKey(weeks, start),
     summary: `The worst Drought Monitor category covering 10% or more of ${place.name}, week by week, ${shortDay(weeks[0])} to `
       + `${shortDay(weeks[latest])}. Highest: ${named(highest)}. On ${shortDay(weeks[start])}: ${named(values[start])}. Latest: ${named(values[latest])}.`,
@@ -341,7 +340,7 @@ function countyChart(place, weekly, start) {
         max: 5.15,
         afterFit: (scale) => { scale.width = place.phone ? NAMES.countyPhone : NAMES.county; },
         afterBuildTicks: (scale) => { scale.ticks = [0, 1, 2, 3, 4, 5].map((value) => ({ value })); },
-        ticks: { callback: (value) => (place.phone ? (value ? `D${value - 1}` : 'None') : named(value - 1)) },
+        ticks: { font: { family: FONT_FAMILY, size: place.height < SHORT ? 10 : 11 }, callback: (value) => (place.phone ? (value ? `D${value - 1}` : 'None') : named(value - 1)) },
         grid: { color: GRID },
       },
       tooltip: {

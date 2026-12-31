@@ -6,9 +6,9 @@ The expected numbers are worked out here in Python from data/dm_weekly.json (eac
 start (4 weeks before the latest map) in the page link, every county's color against its class, the Drought Monitor
 shapes hidden under the change map, the headline and the legend counts, the quick picks (12 weeks, 12 months) and the
 week picker, the "changed most" lists, a county click (selects, keeps the mode, never moves the map, the county lines
-then and now), the hover tooltip (desktop sizes), a shared link with change= and county=, and the ways out (another
-view, Play, Esc; Back to the link brings it back), keyboard focus kept on the quick pick, week picker or ranked
-county used. Also no NaN, null, undefined or None on screen, the card within the
+then and now), the hover tooltip (desktop sizes), a shared link with change= and county=, the numbers in the data card,
+the dock (the mode's own chart, no look-back buttons, a click on a week makes it the start week), and the ways out
+(another view, Esc), keyboard focus kept on the quick pick, week picker or ranked county used. Also no NaN, null, undefined or None on screen, the card within the
 page width, and no console errors. Screenshots go to --out.
 
 Usage (from the repository root, with the site served locally):
@@ -20,6 +20,7 @@ Exit code 0 when every check passes, 1 otherwise.
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -159,6 +160,36 @@ def check_lists(c, page, size, want, weekly):
     c.check(f'{size}: "Improved most" lists {[n for _, n in better]}', shown == [n for _, n in better], shown)
 
 
+def check_numbers(c, page, size, weekly, start):
+    """The mode's own numbers take the place of the Drought Monitor's, and the dock's look-back buttons are away."""
+    now, then = ([category(v, i) for v in weekly['county_worst'].values()] for i in (len(weekly['weeks']) - 1, start))
+    text = ' '.join(page.locator('.change-numbers').text_content().split())
+    want = [f'{sum(k >= least for k in then)} then, {sum(k >= least for k in now)} now' for least in (1, 3)]
+    c.check(f'{size}: the numbers count the counties in drought then and now', all(w in text for w in want), [text, want])
+    c.check(f'{size}: the Drought Monitor numbers and the look-back buttons are away while the mode is on',
+            not page.locator('#nums').is_visible() and not page.locator('#dock-modes').is_visible())
+
+
+WEEK_AT = '''const c = window.Chart.getChart(document.getElementById("chart")); const b = c.canvas.getBoundingClientRect();
+  const bar = c.getDatasetMeta(0).data[%d]; return [b.left + bar.x, b.top + (c.chartArea.top + c.chartArea.bottom) / 2];'''
+
+
+def check_dock(c, page, size, weekly):
+    """The dock shows the weekly changes; with a mouse, a click on a week makes it the start week."""
+    title = text_of(page, '#chart-title')
+    c.check(f'{size}: the chart in the dock is about the counties that changed', re.search('improved|worse|changed', title)
+            is not None and 'Share of' not in title, title)
+    if size == 'phone':
+        return
+    index = len(weekly['weeks']) - 12                 # the week between the maps 12 and 11 weeks back
+    page.mouse.click(*js(page, WEEK_AT % index))
+    time.sleep(0.5)
+    c.check(f'{size}: a click on a week in the chart starts the map there', param(page, 'change') == weekly['weeks'][index],
+            param(page, 'change'))
+    page.mouse.move(2, 2)
+    smoke.wait_map_idle(page, 90)
+
+
 def check_hover(c, page, size, weekly, start):
     last = len(weekly['weeks']) - 1
     values = weekly['county_worst'][HOWELL]
@@ -215,13 +246,7 @@ def check_ways_out(c, page, size, weekly):
     smoke.wait_map_idle(page, 90)
     drawn = drawn_colors(page)
     c.check(f'{size}: the Drought Monitor map shows again afterwards', drawn and drawn['dm'] == 'visible', drawn and drawn['dm'])
-    # Play
-    press(page.locator('.change-toggle'))
-    smoke.wait_map_idle(page, 90)
-    press(page.locator('.playback button').first)
-    time.sleep(0.5)
-    c.check(f'{size}: Play ends Better or worse', not mode_on(page) and param(page, 'change') is None)
-    press(page.locator('.playback button').first)   # pause
+    c.check(f'{size}: the look-back buttons are back with the Drought Monitor', page.locator('.playback button').first.is_visible())
     # Esc
     press(page.locator('.change-toggle'))
     time.sleep(0.3)
@@ -291,6 +316,7 @@ def run_size(c, page, size, out, weekly):
     c.check(f'{size}: the card fits the page width', fits[0] >= 0 and fits[1] <= fits[2] and fits[3], fits)
     if size != 'phone':
         check_lists(c, page, size, want, weekly)
+    check_numbers(c, page, size, weekly, last - 4)
     shot(page, f'{out}/change-{size}-4weeks.png')
     if size != 'phone':
         check_hover(c, page, size, weekly, last - 4)
@@ -306,6 +332,7 @@ def run_size(c, page, size, out, weekly):
     smoke.wait_map_idle(page, 90)
     check_state(c, page, size, 'picked week (20 weeks back)', weekly, last - 20)
     check_focus(c, page, size)
+    check_dock(c, page, size, weekly)
 
     open_fresh(page, f'{DM}&change={weekly["weeks"][last - 12]}&county={HOWELL}')
     c.check(f'{size}: a shared link opens Better or worse on Howell County', mode_on(page)

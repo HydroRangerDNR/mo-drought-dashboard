@@ -14,10 +14,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const NAVY = '#1E3A62';
 const INK = '#1F2F45';
 const INK2 = '#4C5868';
-// The chart's four bands, driest at the bottom, each the same height so the three drought bands are easy to tell
-// apart. A percentile is placed inside its band in proportion; values above 60 sit at the top, because USGS trained
-// its model on low flows only and a higher forecast means just "no streamflow drought".
-const BANDS = [[0, 5, 'extreme'], [5, 10, 'severe'], [10, 20, 'moderate'], [20, 60, 'none']];
+// The forecast charts' four bands, driest at the bottom, each the same height so the three drought bands are easy to
+// tell apart. (Also used by the bottom chart of a county, js/dock/dcast.js.)
+export const BANDS = [[0, 5, 'extreme'], [5, 10, 'severe'], [10, 20, 'moderate'], [20, 60, 'none']];
 const TICK_WEEKS = [1, 4, 8, 13];
 
 let forecast = null; // data/dcast/sites.json
@@ -43,6 +42,16 @@ function classColor(key) {
 function weekFromLink(ctx) {
   const n = Number(ctx.state.param(PARAM));
   return Number.isInteger(n) && n >= 1 && n <= weekCount() ? n : null;
+}
+
+// Where a percentile sits on the bands, from 0 (bottom) to 4 (top): its band, then its place inside that band. Values
+// above 60 sit at the top, because USGS trained its model on low flows only and a higher forecast means just "no
+// streamflow drought".
+export function bandPlace(percentile) {
+  const value = Math.min(Math.max(percentile, 0), 60);
+  const index = BANDS.findIndex(([, high]) => value < high || high === 60);
+  const [low, high] = BANDS[index];
+  return index + (value - low) / (high - low);
 }
 
 // ------------------------------------------------------------------ the week shown on the map
@@ -203,13 +212,7 @@ function cardBody(site, followSlider) {
   const column = (width - left - right) / n;
   const xOf = (i) => left + column * (i + 0.5);
 
-  // The height of a percentile: its band, then its place inside that band.
-  function yOf(percentile) {
-    const value = Math.min(Math.max(percentile, 0), 60);
-    const index = BANDS.findIndex(([, high]) => value < high || high === 60);
-    const [low, high] = BANDS[index];
-    return height - bottom - bandHeight * index - bandHeight * ((value - low) / (high - low));
-  }
+  const yOf = (percentile) => height - bottom - bandHeight * bandPlace(percentile);
 
   const box = document.createElement('div');
   box.className = 'dcast-card';

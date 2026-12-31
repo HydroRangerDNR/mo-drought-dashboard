@@ -13,11 +13,14 @@ import { state } from './state.js';
 const scrubbers = new Map();   // view key -> { count(), selected(), select(index), chartDrawn() (optional) }
 let chart = null;              // the Chart.js chart shown now (chart-panel.js)
 let dragging = false;
+let pressedAt = 0;             // where the press began, client px
+let moved = false;             // whether it has moved far enough to be a drag, not a click
 
 const INK = '#1F2F45';
 const BOX_LINE = 2.5;          // the handle's outline, px
 const KNOB_W = 20;
 const KNOB_H = 8;
+const DRAG_PX = 4;
 const THIN_ABOVE = 100;        // with more periods than this the handle is a thin bar, not a box around one period
 
 export function setChartScrubber(view, scrubber) {
@@ -86,17 +89,31 @@ function onPointerDown(event) {
   }
   event.preventDefault();
   dragging = true;
+  pressedAt = event.clientX;
+  moved = false;
   event.currentTarget.setPointerCapture(event.pointerId);
   moveTo(event);
 }
 
 function onPointerMove(event) {
   if (dragging) {
+    moved = moved || Math.abs(event.clientX - pressedAt) >= DRAG_PX;
     moveTo(event);
   }
 }
 
+// The browser sends a click where a drag ends. A chart whose dots open a place on the map (js/dock/render.js) would open
+// whatever dot lies there, so that one click goes no further.
+function dropNextClick() {
+  const stop = (event) => event.stopPropagation();
+  window.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener('click', stop, true), 50);
+}
+
 function onPointerUp(event) {
+  if (dragging && moved) {
+    dropNextClick();
+  }
   dragging = false;
   if (event.currentTarget.hasPointerCapture(event.pointerId)) {
     event.currentTarget.releasePointerCapture(event.pointerId);

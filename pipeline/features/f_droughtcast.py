@@ -6,7 +6,8 @@
 #   - the Streams map view "Drought forecast": the forecast streamgages, colored for week 1; the page module
 #     "droughtcast" (site/js/features/droughtcast.js) has a week slider (1 to 13) that recolors them;
 #   - dcast/sites.json, the 13 weeks of each forecast streamgage, for the card in every streamgage pop-up;
-#   - the rail numbers, a chart of forecast streamgages in drought by week, the legend and a Sources row.
+#   - a chart of forecast streamgages in drought by week, the legend and a Sources row.
+# What the view says in words and numbers, and the data of its bottom chart, are in g_dcast.py.
 #
 # The files are the ones the USGS River DroughtCast page itself reads (USGS cloud storage, open to anyone):
 #   date_info.csv                 the issue date and the date of each week (week 0 = observed, the day before issue)
@@ -26,22 +27,21 @@ DCAST_HOST = "dfi09q69oy2jm.cloudfront.net"   # USGS's cloud storage for its vis
 DCAST_BASE = f"https://{DCAST_HOST}/visualizations/streamflow-drought-forecasts/"
 DCAST_APP = "https://water.usgs.gov/vizlab/streamflow-drought-forecasts/?extent=Missouri"
 DCAST_WEEKS = list(range(1, 14))          # forecast weeks; week 0 is the observed value
-DCAST_RAIL_WEEKS = [1, 4, 8, 13]          # weeks counted in the statewide numbers
-DCAST_COUNTY_WEEKS = [1, 4, 13]           # weeks listed for each streamgage in a county
 DCAST_UNAVAILABLE = 999                   # USGS's value for "current streamflow unavailable" (week 0 only)
 DCAST_MIN_SITES = 40                      # Missouri has 58; fewer than this means USGS sent an incomplete list
 
 # USGS's three streamflow drought categories, in the design K dry colors (the same breaks and colors as the soil
-# moisture view's driest classes). "below": the percentile a value must be under to be in the category.
+# moisture view's driest classes). "below": the percentile a value must be under to be in the category; readers get it as
+# "lowest 5%", because few know what a percentile is.
 DCAST_CLASSES = {
-    "extreme": {"below": 5, "color": "#6B3D08", "label": "Extreme: below 5th percentile", "short": "Extreme",
-                "words": "extreme streamflow drought (below 5th percentile)", "range": "extreme drought"},
-    "severe": {"below": 10, "color": "#A0652A", "label": "Severe: 5th-10th", "short": "Severe",
-               "words": "severe streamflow drought (5th-10th percentile)", "range": "severe drought"},
-    "moderate": {"below": 20, "color": "#CFA15F", "label": "Moderate: 10th-20th", "short": "Moderate",
-                 "words": "moderate streamflow drought (10th-20th percentile)", "range": "moderate drought"},
+    "extreme": {"below": 5, "color": "#6B3D08", "label": "Extreme: lowest 5%", "short": "Extreme",
+                "words": "extreme streamflow drought (lowest 5% for the date)", "range": "extreme drought"},
+    "severe": {"below": 10, "color": "#A0652A", "label": "Severe: lowest 10%", "short": "Severe",
+               "words": "severe streamflow drought (lowest 10% for the date)", "range": "severe drought"},
+    "moderate": {"below": 20, "color": "#CFA15F", "label": "Moderate: lowest 20%", "short": "Moderate",
+                 "words": "moderate streamflow drought (lowest 20% for the date)", "range": "moderate drought"},
     "none": {"below": None, "color": "#D9D9D9", "label": "No streamflow drought", "short": "No drought",
-             "words": "no streamflow drought (20th percentile or higher)", "range": "no drought"}}
+             "words": "no streamflow drought", "range": "no drought"}}
 DCAST_DRIEST_FIRST = ["extreme", "severe", "moderate"]
 DCAST_MISSING_COLOR = "#FFFFFF"           # a week with no value (white, as "Not ranked" streamgages)
 
@@ -187,12 +187,12 @@ def dcast_week_text(week):
 
 
 def dcast_forecast_line(site, week):
-    """'Forecast for Jan 5 (week 2): severe streamflow drought (5th-10th percentile)'."""
+    """'Forecast for Jan 5 (week 2): severe streamflow drought (lowest 10% for the date)'."""
     return f"Forecast for {dcast_week_text(week)}: {dcast_words(dcast_class(site['pd'][week - 1]))}"
 
 
 def dcast_observed_line(site):
-    """'Observed Dec 21: moderate streamflow drought (10th-20th percentile)'."""
+    """'Observed Dec 21: moderate streamflow drought (lowest 20% for the date)'."""
     return f"Observed {day_text(DCAST_DATES[0])}: {dcast_words(dcast_class(site['observed']))}"
 
 
@@ -257,7 +257,7 @@ def dcast_point(site):
 
 def dcast_site_entry(site):
     """One streamgage in dcast/sites.json."""
-    return {"name": site["name"], "observed": site["observed"], "observed_cls": dcast_class(site["observed"]),
+    return {"name": site["name"], "fips": site["fips"], "observed": site["observed"], "observed_cls": dcast_class(site["observed"]),
             "observed_line": dcast_observed_line(site), "pd": site["pd"], "lo": site["lo"], "hi": site["hi"],
             "cls": [dcast_class(p) for p in site["pd"]],
             "week_lines": [dcast_card_lines(site, week) for week in DCAST_WEEKS]}
@@ -270,7 +270,7 @@ def dcast_sites_json():
             "weeks": [{"week": w, "date": DCAST_DATES[w], "day": day_text(DCAST_DATES[w]), "label": dcast_week_text(w),
                        "slider_label": f"Week {w} · {day_text(DCAST_DATES[w])}",
                        "slider_text": f"Forecast for {day_text(DCAST_DATES[w])}, week {w} of 13"} for w in DCAST_WEEKS],
-            "classes": {key: {"color": c["color"], "label": c["label"], "words": c["words"]}
+            "classes": {key: {"color": c["color"], "label": c["label"], "short": c["short"], "words": c["words"]}
                         for key, c in DCAST_CLASSES.items()},
             # the key of the pop-up card: the category bands, then the line of the 90% range
             "card_key": [{"mark": "band", "color": c["color"], "text": c["short"]} for c in DCAST_CLASSES.values()]
@@ -279,7 +279,9 @@ def dcast_sites_json():
             "sites": {s["site_no"]: dcast_site_entry(s) for s in DCAST_SITES}}
 
 
-# ---------------------------------------------------------------- the right rail and the chart
+# ---------------------------------------------------------------- counts by week
+# The chart of these counts (chart.json) gives the headline its week dates (js/features/headline.js), and the page
+# draws it, with the title and note below, only when the view's own chart (js/dock/dcast.js) cannot be loaded.
 def dcast_counts(sites, week):
     """{category key: number of streamgages} for one week (week 0 = observed). Missing values are not counted."""
     counts = {key: 0 for key in DCAST_CLASSES}
@@ -288,65 +290,6 @@ def dcast_counts(sites, week):
         if key:
             counts[key] += 1
     return counts
-
-
-def dcast_count_table_html(rows):
-    """[(label, {key: count})] -> a table with a column per category, styled like rows_html."""
-    order = ["moderate", "severe", "extreme", "none"]
-    heads = [DCAST_CLASSES[key]["short"] for key in order]
-    # Labels and headings may wrap and the number columns are a little narrower, so the table fits the rail at
-    # 1280 px (on one line each, "Observed, Dec 21" and "No drought" pushed it 32 px past the rail, Dec 23).
-    cell = f"padding:1px 0 1px 6px;border-bottom:1px solid {LINE};text-align:right;white-space:nowrap"
-    head_cell = f"padding:1px 0 1px 6px;border-bottom:1px solid {LINE};text-align:right;vertical-align:bottom"
-    first = f"padding:1px 0;border-bottom:1px solid {LINE};vertical-align:top"
-    head = (f'<tr><td style="{first}"></td>'
-            + "".join(f'<td style="{head_cell};color:{INK2};font-weight:600">{esc(h)}</td>' for h in heads) + "</tr>")
-    body = ""
-    for label, counts in rows:
-        body += f'<tr><td style="{first}">{esc(label)}</td>' + "".join(f'<td style="{cell}">{counts[k]}</td>' for k in order) + "</tr>"
-    return f'<table style="border-collapse:collapse;width:100%;font-size:12px;color:{INK}">{head}{body}</table>'
-
-
-def dcast_state_numbers():
-    rows = [(f"Observed, {day_text(DCAST_DATES[0])}", dcast_counts(DCAST_SITES, 0))]
-    rows += [(f"Week {w}, {day_text(DCAST_DATES[w])}", dcast_counts(DCAST_SITES, w)) for w in DCAST_RAIL_WEEKS]
-    note = (f"{len(DCAST_SITES)} Missouri streamgages with 40-year records, forecast by the USGS on "
-            f"{day_text(DCAST_ISSUED)}. Streamflow drought: flow among the lowest 20% for the time of year (1981-2020).")
-    unavailable = sum(1 for s in DCAST_SITES if not is_num(s["observed"]))
-    if unavailable:
-        note += f" {unavailable} had no flow data for {day_text(DCAST_DATES[0])}."
-    return panel_html(head_html("Streamflow drought forecast across Missouri"), dcast_count_table_html(rows), small_html(note))
-
-
-def dcast_county_numbers(place):
-    sites = [s for s in DCAST_SITES if s["fips"] == place["fips"]]
-    name = place["county_name"]
-    if not sites:
-        return panel_html(head_html(f"Streamflow drought forecast, {name}"),
-                          empty_html(f"No streamgage in {name} has a USGS streamflow drought forecast."),
-                          small_html(f"The USGS forecasts {len(DCAST_SITES)} Missouri streamgages with 40-year records; "
-                                     "all are on the map."))
-    blocks, any_red = "", False
-    for s in sites:
-        rows = []
-        for week in DCAST_COUNTY_WEEKS:
-            key = dcast_class(s["pd"][week - 1])
-            red = key in ("severe", "extreme")      # below the 10th percentile: the driest 10% of the red rule
-            any_red = any_red or red
-            rows.append((f"Week {week}, {day_text(DCAST_DATES[week])}", dcast_short(key), red))
-        blocks += (f'<div style="padding:6px 0 2px;line-height:1.45"><div style="font-size:13px;font-weight:600">'
-                   f'{esc(s["name"])}</div>{rows_html(rows)}</div>')
-    note = small_html(f"Forecast by the USGS on {day_text(DCAST_ISSUED)}. Streamflow drought: flow among the lowest "
-                      "20% for the time of year (1981-2020).")
-    return panel_html(head_html(f"Streamflow drought forecast, {name} ({len(sites)})"), blocks, note,
-                      small_html(RED_RULE) if any_red else "")
-
-
-def dcast_numbers(place):
-    if not DCAST_SITES:
-        return panel_html(head_html("Streamflow drought forecast"),
-                          empty_html("The streamflow drought forecast is not available. See Sources."))
-    return dcast_state_numbers() if place is None else dcast_county_numbers(place)
 
 
 def dcast_chart_title(place):
@@ -399,7 +342,6 @@ add_view("Streams", "dcast", "Drought forecast", "points", module="droughtcast",
 add_file("views/dcast.geojson", feature_collection(dcast_point(s) for s in DCAST_SITES))
 add_file("dcast/sites.json", dcast_sites_json() if DCAST_SITES else {"weeks": [], "sites": {}})
 add_chart("dcast", dcast_chart() if DCAST_SITES else {"weeks": [], "series": [], "places": {}}, views=["dcast"])
-add_view_panels("dcast", dcast_numbers, chart_title=dcast_chart_title, chart_note=dcast_chart_note)
 add_legend("dcast", legend_items_html(
     "Streamflow drought forecast",
     f"USGS, issued {day_text(DCAST_ISSUED)}" if DCAST_ISSUED else "USGS River DroughtCast",

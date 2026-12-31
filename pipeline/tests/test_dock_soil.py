@@ -41,8 +41,9 @@ def rules():
         with open(os.path.join(FEATURES, file), encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in tree.body:
-            targets = [node.name] if isinstance(node, ast.FunctionDef) else \
-                [n.id for t in node.targets for n in ast.walk(t) if isinstance(n, ast.Name)] if isinstance(node, ast.Assign) else []
+            targets = [node.name] if isinstance(node, ast.FunctionDef) else []
+            if isinstance(node, ast.Assign):
+                targets = [n.id for t in node.targets for n in ast.walk(t) if isinstance(n, ast.Name)]
             if set(targets) & set(wanted):
                 exec(compile(ast.Module([node], []), file, "exec"), names)
     return names
@@ -105,7 +106,8 @@ class Files(unittest.TestCase):
                     self.assertIsNone(ELSEWHERE.search(html), (fips, view, part))
 
     def test_headline_rows_are_kept(self):
-        self.assertRegex(self.panels["29000"]["soil"]["nums_html"], r">Soil moisture driest 10%, [^<]+</td><td[^>]*>\d+ counties<")
+        self.assertRegex(self.panels["29000"]["soil"]["nums_html"],
+                         r">Soil moisture driest 10%, [^<]+</td><td[^>]*>\d+ counties<")
         for fips, views in self.panels.items():
             if fips != "29000":
                 self.assertRegex(views["soil"]["nums_html"], r">Soil moisture, 0-100 cm, [^<]+</td>")

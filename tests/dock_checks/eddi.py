@@ -35,7 +35,8 @@ def check(c, lab, base):
     charts = {fips: lab.build('eddi', fips) for fips in counties}
     drawn = {fips: chart for fips, chart in charts.items() if chart['drawn']}
     c.check('eddi: a ladder for 100 counties or more', len(drawn) >= 100, len(drawn))
-    c.check('eddi: eight lengths of time, the longest first', all([r[0] for r in d['table']['rows']] == NAMES for d in drawn.values()))
+    c.check('eddi: eight lengths of time, the longest first',
+            all([r[0] for r in d['table']['rows']] == NAMES for d in drawn.values()))
     pct = {fips: [r[1] for r in d['table']['rows']] for fips, d in drawn.items()}
 
     wrong = []
@@ -72,6 +73,7 @@ def check(c, lab, base):
         expect = 'up' if change > STEP else 'down' if change < -STEP else 'steady'
         if said != expect and abs(abs(change) - STEP) > 0.03:      # percentiles are cut to 0.1, so an exact tie may differ
             turned.append((fips, chart['title'], round(change, 2)))
-        if f'topped {int(values[7])} of 100' not in chart['title']:
+        past_week = f'topped {int(values[7])} of 100' if values[7] >= 20 else f'lower than {int(100 - values[7])} of 100'
+        if past_week not in chart['title']:
             turned.append((fips, chart['title'], values[7]))
     c.check('eddi: every title says the direction and the past week of its own numbers', not turned, turned[:3])

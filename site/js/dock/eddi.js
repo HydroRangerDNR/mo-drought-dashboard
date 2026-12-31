@@ -36,7 +36,7 @@ function titleOf(who, { pct, turn }) {
     down: high ? 'is easing but still thirsty' : 'is less thirsty lately',
     steady: high ? 'has stayed thirsty' : 'is about as thirsty as usual',
   }[turn];
-  return `Air over ${who} ${said}: past week topped ${years(week)}`;
+  return `Air over ${who} ${said}: past week ${week < LIMITS[1] ? `lower than ${years(100 - week)}` : `topped ${years(week)}`}`;
 }
 
 // A soft bar behind each bead from the lowest county to the highest.
@@ -89,7 +89,10 @@ function beadNumbers(pct, size, phone) {
 export function build(place, [eddi]) {
   const own = eddi && eddi.places[place.fips];
   if (!own) {
-    return { title: `${place.name}: evaporative demand, past year to past week`, empty: 'Evaporative demand is not available for this place today.' };
+    return {
+      title: `${place.name}: evaporative demand, past year to past week`,
+      empty: 'Evaporative demand is not available for this place today.',
+    };
   }
   const { windows, places } = eddi;
   const { pct } = own;
@@ -153,9 +156,10 @@ export function build(place, [eddi]) {
       tooltip: {
         filter: (item) => item.datasetIndex === 0,
         callbacks: {
-          title: (items) => (items.length ? names[items[0].dataIndex] : ''),
+          title: ([item]) => (item ? names[item.dataIndex] : ''),
           label: ({ dataIndex: i }) => [`The air was thirstier than in ${years(pct[i])}`,
-            place.statewide ? `Counties: from ${Math.floor(ranges[i][0])} to ${Math.floor(ranges[i][1])}` : `Missouri average: ${Math.floor(state[i])}`],
+            place.statewide ? `Counties: from ${Math.floor(ranges[i][0])} to ${Math.floor(ranges[i][1])}`
+              : `Missouri average: ${Math.floor(state[i])}`],
         },
       },
       plugins: [bands(colors.map((color, k) => ({ from: k, to: k + 1, color: `${color}40` }))),

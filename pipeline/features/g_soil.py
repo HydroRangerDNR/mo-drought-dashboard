@@ -110,10 +110,10 @@ def soil_rank_text(row, unit=""):
 def soil_end(rows):
     """The first counties of a list sorted from one end: 'Douglas, Wright, Ralls'; all that share the first rank when
     they are three or four, and only their number when they are more."""
-    first = [r for r in rows if r["rank"] == rows[0]["rank"]]
-    if len(first) > 4:
-        return f"{len(first)} counties tied"
-    return ", ".join(BY_FIPS[r["fips"]]["county"] for r in (first if len(first) >= 3 else rows[:3]))
+    names = [BY_FIPS[r["fips"]]["county"] for r in rows if r["rank"] == rows[0]["rank"]]
+    if len(names) > 4:
+        return f"{len(names)} counties tied"
+    return ", ".join(sorted(names) if len(names) >= 3 else [BY_FIPS[r["fips"]]["county"] for r in rows[:3]])
 
 
 def soil_take(place):
@@ -158,9 +158,10 @@ def soil_numbers(place):
         # headline.js reads the first row by its label
         rows = [(f"Soil moisture driest 10%{day}", f"{sum(1 for v in SOIL.values() if v <= 2)} counties", False),
                 ("Counties with all their soil in the driest 10%", str(whole), False),
-                ("Counties with none in the driest 10%", str(none), False),
-                ("Driest", soil_end(SOIL_RANKING), False), ("Wettest", soil_end(SOIL_RANKING[::-1]), False)]
-        return panel_html(head, shares_html("soil"), rows_html(rows),
+                ("Counties with none in the driest 10%", str(none), False)]
+        ends = [("Driest", soil_end(SOIL_RANKING), False), ("Wettest", soil_end(SOIL_RANKING[::-1]), False)]
+        # two tables: the long names in the second would squeeze the labels of the first
+        return panel_html(head, shares_html("soil"), rows_html(rows), rows_html(ends),
                           small_html("The first row counts counties whose middle (median) value is in the driest 10%."))
     row, k = SOIL_RANK.get(place["fips"]), SOIL.get(place["fips"])
     if not row:
@@ -211,7 +212,7 @@ LADDER = {f: v for f, v in (result("eddi_ladder", "county") or {}).items() if No
 LADDER_DATE = result("eddi_ladder", "date")
 if LADDER:
     LADDER[STATE_FIPS] = [sum(v[i] for v in LADDER.values()) / len(LADDER) for i in range(len(EDDI_LADDER))]
-WEEK, TWO_WEEKS, FOUR_WEEKS = -1, -2, -3      # places in EDDI_LADDER
+WEEK, FOUR_WEEKS = -1, -3      # places in EDDI_LADDER
 
 
 def eddi_cut(z):
@@ -259,28 +260,28 @@ def eddi_take(place):
 def eddi_numbers(place):
     name = "Missouri" if place is None else place["county_name"]
     head = head_html(f"Evaporative demand in {name}")
-    day = f" to {day_text(EDDI_DATE)}" if EDDI_DATE else ""
+    ends = []
     if place is None:
         order = sorted(EDDI, key=lambda f: (-EDDI[f], BY_FIPS[f]["county"]))
         by_fips = lambda fips: ", ".join(BY_FIPS[f]["county"] for f in fips) or NA
         signals = [flash_signal(c["fips"]) for c in COUNTIES]
         counties = [LADDER[f] for f in LADDER if f != STATE_FIPS]
-        rows = [(f"Counties with high demand, 2 weeks{day}",
+        rows = [("Counties with high demand",
                  f"{sum(1 for z in EDDI.values() if z >= EDDI_HIGH_Z)} of {len(EDDI)}" if EDDI else NA, False),
                 ("Counties where it rose in the past week",
                  f"{sum(1 for zs in counties if eddi_turn(zs) == 'up')} of {len(counties)}" if counties else NA, False),
-                ("Strongest", by_fips(order[:3]), False), ("Weakest", by_fips(order[:-4:-1]), False),
                 ("Counties with a flash drought signal", str(signals.count("Signal present")) if EDDI or SOIL else NA, False)]
+        ends = [("Strongest", by_fips(order[:3]), False), ("Weakest", by_fips(order[:-4:-1]), False)]
     else:
         z, zs = EDDI.get(place["fips"]), LADDER.get(place["fips"])
-        rows = [(f"County average, 2 weeks{day}", f"above {eddi_years(z)}" if is_num(z) else NA, False),
+        rows = [("County average, 2 weeks", f"above {eddi_years(z)}" if is_num(z) else NA, False),
                 ("Past week", f"above {eddi_years(zs[WEEK])}" if zs else NA, False),
-                ("Rank among counties, 2 weeks",
+                ("Rank among counties",
                  rank_text(*rank_words(z, list(EDDI.values()), "strongest", "weakest", from_top=z >= EDDI_HIGH_Z), len(EDDI))
                  if is_num(z) else NA, False),
                 ("Flash drought signal", flash_signal(place["fips"]), False)]
     note = small_html("Flash drought signal: high demand over dry soil, or a sudden jump in drought level.")
-    return panel_html(head, shares_html("eddi", place), rows_html(rows), note)
+    return panel_html(head, shares_html("eddi", place), rows_html(rows), rows_html(ends) if ends else "", note)
 
 
 def eddi_hover(place):
@@ -290,7 +291,7 @@ def eddi_hover(place):
 
 
 tailor_view("eddi", take=eddi_take, numbers=eddi_numbers, hover=eddi_hover,
-            hover_what="Evaporative demand percentile" + (f", 2 weeks to {day_text(EDDI_DATE)}" if EDDI_DATE else ""))
+            hover_what="Evaporative demand" + (f", 2 weeks to {day_text(EDDI_DATE)}" if EDDI_DATE else ""))
 add_file("dock/eddi.json", {"date": LADDER_DATE, "windows": result("eddi_ladder", "windows", []),
                             "places": {f: {"pct": [eddi_cut(z) for z in zs], "turn": eddi_turn(zs)} for f, zs in LADDER.items()}})
 add_source(("eddi_ladder",), "Evaporative demand, past 12 months to past week", "National Oceanic and Atmospheric "

@@ -9,7 +9,8 @@ export const files = ['dock/soil.json'];
 
 // The map's classes in the words written inside the skyline, driest first, longest words first (a phone has room for
 // the short ones only). The map's legend beside the map has the same colors with their percentiles.
-const CLASS_WORDS = [['Driest 5%'], ['5th-10th'], ['10th-20th'], ['20th-30th'], ['Near normal', 'Normal'], ['Wetter than normal', 'Wetter']];
+const CLASS_WORDS = [['Driest 5%'], ['5th-10th'], ['10th-20th'], ['20th-30th'], ['Near normal', 'Normal'],
+  ['Wetter than normal', 'Wetter']];
 const NAME_GAP = 14;                    // px between two county names under the axis
 const LABEL = { height: 15, pad: 5 };   // px a class name needs inside its part of the skyline
 
@@ -178,11 +179,16 @@ export function build(place, [soil]) {
   const own = rows.findIndex((r) => r.fips === place.fips);
   const all = rows.filter((r) => r.driest10 === 100).length;
   const none = rows.filter((r) => r.driest10 === 0).length;
+  const last = rows.length - 1;
+  const ends = none === rows.length ? [] : [
+    { from: 0, to: all - 1, words: [`All of the county in the driest 10%: ${all}`, `All: ${all}`] },
+    { from: rows.length - none, to: last, words: [`None in the driest 10%: ${none}`, `None: ${none}`] },
+  ].filter(({ from, to }) => to >= from);
   return {
     title: own >= 0 ? countyTitle(place, rows, rows[own]) : stateTitle(rows, all, none),
-    note: 'One column per county, sorted by its share in the driest 10%',
-    summary: `${rows.length} counties from driest (${names[0]}) to wettest (${names[names.length - 1]}), by the share of each in the driest 10% for the date.`
-      + ` ${own >= 0 ? `${place.name}: ${rows[own].words}, ${whole(rows[own].driest10)} in the driest 10%.` : ''}`,
+    note: `One column per county, ${none === rows.length ? 'driest to wettest' : 'sorted by its share in the driest 10%'}`,
+    summary: `${rows.length} counties from driest (${names[0]}) to wettest (${names[last]}), by the share of each `
+      + `in the driest 10% for the date.${own >= 0 ? ` ${place.name}: ${rows[own].words}, ${whole(rows[own].driest10)} in the driest 10%.` : ''}`,
     table: {
       columns: ['rank, driest first', 'county', 'fips', ...classes.map(([, label]) => `${label}, % of area`)],
       rows: rows.map((r, i) => [r.rank, names[i], r.fips, ...r.shares]),
@@ -208,15 +214,12 @@ export function build(place, [soil]) {
       tooltip: {
         filter: (item) => item.raw >= 0.05,
         callbacks: {
-          title: (items) => (items.length ? `${names[items[0].dataIndex]}: ${rows[items[0].dataIndex].words} of ${rows.length}` : ''),
+          title: ([item]) => (item ? `${names[item.dataIndex]}: ${rows[item.dataIndex].words} of ${rows.length}` : ''),
           label: (item) => `${item.dataset.label}: ${whole(item.raw)}`,
         },
       },
-      plugins: [classNames(rows, classes), countyNames(names, own),
-        frames(own), own >= 0 ? pins([{ value: own, label: `${names[own]}: ${rows[own].words}` }]) : brackets([
-          ...(all ? [{ from: 0, to: all - 1, words: [`All of the county in the driest 10%: ${all}`, `All: ${all}`] }] : []),
-          ...(none ? [{ from: rows.length - none, to: rows.length - 1, words: [`None in the driest 10%: ${none}`, `None: ${none}`] }] : []),
-        ])],
+      plugins: [classNames(rows, classes), countyNames(names, own), frames(own),
+        own >= 0 ? pins([{ value: own, label: `${names[own]}: ${rows[own].words}` }]) : brackets(ends)],
     }),
   };
 }

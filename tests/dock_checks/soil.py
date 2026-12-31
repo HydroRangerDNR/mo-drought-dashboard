@@ -56,7 +56,8 @@ def check(c, lab, base):
     c.check('soil: one column for each county the map has values in', sorted(r[2] for r in rows) == sorted(f for f in want if want[f]),
             len(rows))
     c.check('soil: every column adds up to 100%', all(abs(sum(r[3:]) - 100) <= 0.3 for r in rows))
-    off = [(r[1], r[3:], want[r[2]]) for r in rows if any(abs(a - b) > TOLERANCE for a, b in zip(r[3:], want[r[2]]))]
+    off = [(r[1], r[3:], want[r[2]]) for r in rows
+           if any(abs(a - b) > TOLERANCE for a, b in zip(r[3:], want[r[2]]))]
     c.check("soil: the columns are the map's own shares of each county", not off, off[:2])
     dry = [round(r[3] + r[4], 1) for r in rows]
     c.check('soil: sorted from the driest county to the wettest', dry == sorted(dry, reverse=True), dry[:5])

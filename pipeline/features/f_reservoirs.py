@@ -1,9 +1,10 @@
 # ---------------------------------------------------------------- Reservoirs (feature added on GitHub, Dec 2026)
 # A "Reservoirs" map view on the Streams tab: the major lakes that matter for Missouri water supply in a drought, each
 # colored by its pool level compared with its normal pool. A lake's pop-up draws its pool hydrographs from
-# reservoirs/<id>.json; the right rail lists every lake. The statewide rail also shows how much water the six Missouri
-# River dams upstream (Montana to South Dakota) hold, because navigation and water supply on the Missouri River in
-# Missouri depend on their releases.
+# reservoirs/<id>.json; the right rail says how long each lake has been low (statewide), or everything about the lakes in
+# a county. Statewide and in the counties on the Missouri River the rail also shows how much water the six Missouri River
+# dams upstream (Montana to South Dakota) hold, because navigation and water supply on the river depend on their releases.
+# The bottom chart, the paragraph and the hover words of the view are in g_res.py.
 #
 # Source: the U.S. Army Corps of Engineers' Corps Water Management System (CWMS) Data API (open, no key). Every
 # time-series and level name below was checked against the API on Dec 22, 2026 (scout/f4-reservoirs/NOTES.md). Things
@@ -108,6 +109,30 @@ MAINSTEM_DAMS = [("FTPK", "Fort Peck"), ("GARR", "Garrison"), ("OAHE", "Oahe"), 
                  ("FTRA", "Fort Randall"), ("GAPT", "Gavins Point")]
 MAINSTEM_ZONES = {"permanent_top": "Top of Sediment", "flood_base": "Top of Conservation",
                   "exclusive_base": "Top of Multipurpose", "flood_top": "Top of Exclusive Flood Control"}
+
+# The Missouri counties each lake lies in, with the acres of the lake there: the lake polygons of the USGS National
+# Hydrography Dataset (hydro.nationalmap.gov, nhd/MapServer, layer 12) cut at the county lines, Dec 31, 2026. A lake's
+# point on the map is its dam, which can be in the next county or state (Table Rock Lake is mostly in Stone County, its
+# dam is in Taney County), so the point alone would tell Stone County that it has no lake.
+LAKE_COUNTIES = {
+    "truman": {"29015": 23444, "29083": 14729, "29185": 10708, "29085": 473},
+    "stockton": {"29039": 13733, "29057": 9375, "29167": 1897},
+    "pomme_de_terre": {"29085": 6799, "29167": 865},
+    "smithville": {"29047": 5007, "29049": 2795},
+    "long_branch": {"29121": 2750},
+    "rathbun": {},
+    "lake_of_the_ozarks": {"29029": 32836, "29141": 10303, "29015": 5672, "29131": 2338},
+    "table_rock": {"29209": 29147, "29009": 7336, "29213": 3347},
+    "bull_shoals": {"29213": 6667, "29153": 4801},
+    "norfork": {"29153": 837},
+    "clearwater": {"29179": 1568, "29223": 66},
+    "wappapello": {"29223": 7329, "29023": 278},
+    "mark_twain": {"29137": 13483, "29173": 4863},
+}
+# The 25 counties the Missouri River touches (the same dataset's river lines, layer 6, against the county lines).
+MISSOURI_RIVER_COUNTIES = {
+    "29003", "29005", "29019", "29021", "29027", "29033", "29041", "29047", "29051", "29053", "29071", "29073", "29087",
+    "29089", "29095", "29107", "29135", "29139", "29151", "29165", "29177", "29183", "29189", "29195", "29219"}
 
 RES_CLASSES = [("#6B3D08", "More than 5 ft below normal"), ("#CFA15F", "2-5 ft below normal"),
                ("#D9D9D9", "Within 2 ft of normal"), ("#2F73B3", "More than 2 ft above normal (flood storage in use)"),
@@ -374,6 +399,46 @@ def week_change(record, pool):
     return tenths(pool - record["pool_week_ago"])
 
 
+def reading_day(record):
+    """The Central date of a lake's newest reading."""
+    return dt.datetime.fromisoformat(record["latest_time"]).astimezone(CENTRAL).date()
+
+
+def pool_and_normal(record, days_ago):
+    """(pool, normal pool) that many days before the newest reading; the day before that when the Corps has no reading
+    for the day. A number that is missing is None."""
+    for back in (days_ago, days_ago + 1):
+        day = (reading_day(record) - dt.timedelta(days=back)).isoformat()
+        if day in record["pool_days"]:
+            return record["pool_days"][day], (record.get("normal_days") or {}).get(day)
+    return None, None
+
+
+def month_change(record, pool):
+    """Feet the pool rose (+) or fell (-) in 30 days."""
+    before = pool_and_normal(record, 30)[0] if is_num(pool) else None
+    return tenths(pool - before) if is_num(before) else None
+
+
+def below_since(record):
+    """The first day of the unbroken run of days below normal pool that lasts to the newest reading, or None when the
+    lake is not below normal now. Days without a reading do not break a run."""
+    since = None
+    for day in sorted(record["pool_days"], reverse=True):
+        feet = feet_from_normal(record["pool_days"][day], (record.get("normal_days") or {}).get(day))
+        if feet is None:
+            continue
+        if feet >= 0:
+            break
+        since = day
+    return since
+
+
+def since_text(since):
+    """'Jul 14', or 'before Nov 30, 2025' when the lake was already low on the first day of the 13 months."""
+    return f"before {day_text(since)}, {since[:4]}" if since <= RES_FIRST_DAY else day_text(since)
+
+
 def week_change_text(change):
     """'Down 0.2 ft in 7 days', 'Up 1.4 ft in 7 days' or 'No change in 7 days'."""
     if change is None:
@@ -421,25 +486,12 @@ def daily_shares(record, first_day):
 
 
 def storage_text(conservation, flood):
-    """Pop-up wording: 'Conservation pool 79% full' or 'Conservation pool full; 4% of flood storage in use'."""
-    if conservation is None:
-        return f"Storage {NA}"
-    if conservation >= 100 and flood is not None and round(flood) > 0:
-        return f"Conservation pool full; {round(flood)}% of flood storage in use"
-    if conservation >= 100:
-        return "Conservation pool full"
-    return f"Conservation pool {round(conservation)}% full"
-
-
-def storage_cell(conservation, flood):
-    """Table wording: '79%', 'Full' or 'Full, 4% flood'."""
+    """'79% full', 'Full' or 'Full; 4% of flood storage in use'."""
     if conservation is None:
         return NA
     if conservation >= 100 and flood is not None and round(flood) > 0:
-        return f"Full, {round(flood)}% flood"
-    if conservation >= 100:
-        return "Full"
-    return f"{round(conservation)}%"
+        return f"Full; {round(flood)}% of flood storage in use"
+    return "Full" if conservation >= 100 else f"{round(conservation)}% full"
 
 
 def lake_numbers(lake):
@@ -452,10 +504,40 @@ def lake_numbers(lake):
     compared = lake["compared"]
     class_index = lake_class(feet) if compared or pool is None else CLASS_NOT_COMPARED
     return {"lake": lake, "record": record, "pool": pool, "time": time_utc, "feet": feet, "class": class_index,
-            "compared": compared, "change": change, "conservation": conservation, "flood": flood}
+            "compared": compared, "change": change, "conservation": conservation, "flood": flood,
+            "month_change": month_change(record, pool), "since": below_since(record) if feet is not None else None,
+            "feet_year_ago": feet_from_normal(*pool_and_normal(record, 365)) if pool is not None else None}
+
+
+def lowest_first(n):
+    """Sort key of the lakes in the table and the chart: furthest below normal pool first, then the lake that is not
+    compared and any without a reading."""
+    return (n["feet"] is None, n["pool"] is None, n["feet"] or 0, n["lake"]["short"])
 
 
 RES_NUMBERS = [lake_numbers(lake) for lake in RESERVOIRS]
+
+
+def county_lakes(place):
+    """The numbers of the lakes in a county, the one with the most water surface there first."""
+    fips = place["fips"]
+    mine = [n for n in RES_NUMBERS if fips in LAKE_COUNTIES[n["lake"]["id"]]]
+    return sorted(mine, key=lambda n: -LAKE_COUNTIES[n["lake"]["id"]][fips])
+
+
+def miles_between(lon1, lat1, lon2, lat2):
+    """Great-circle distance."""
+    x1, y1, x2, y2 = (math.radians(v) for v in (lon1, lat1, lon2, lat2))
+    h = math.sin((y2 - y1) / 2) ** 2 + math.cos(y1) * math.cos(y2) * math.sin((x2 - x1) / 2) ** 2
+    return 2 * 3958.8 * math.asin(math.sqrt(h))
+
+
+def lakes_by_distance(place):
+    """[(miles from the county's middle to the dam, lake numbers)], nearest first."""
+    return sorted(((miles_between(place["cx"], place["cy"], n["lake"]["lon"], n["lake"]["lat"]), n) for n in RES_NUMBERS),
+                  key=lambda pair: pair[0])
+
+
 RES_TIMES = [n["time"] for n in RES_NUMBERS if n["pool"] is not None]
 RES_NEWEST = max(RES_TIMES) if RES_TIMES else None
 
@@ -487,7 +569,8 @@ def hover_line(n):
 def popup_lines(n):
     if not n["compared"]:
         return [pool_line(n), week_change_text(n["change"]), NOT_COMPARED_LINE]
-    return [pool_line(n), normal_line(n), week_change_text(n["change"]), storage_text(n["conservation"], n["flood"])]
+    return [pool_line(n), normal_line(n), week_change_text(n["change"]),
+            f"Storage: {storage_text(n['conservation'], n['flood'])}"]
 
 
 def lake_feature(n):
@@ -500,7 +583,9 @@ def lake_feature(n):
         "lines": popup_lines(n),
         "link": lake["link"],
         "link_text": "Ameren lake level reports" if lake["operator"] == "Ameren Missouri" else "Corps of Engineers lake data",
-        "fips": fips_at(lake["lon"], lake["lat"])})
+        "fips": fips_at(lake["lon"], lake["lat"]),
+        # every county the lake is in, the one with the most of it first (the page's headline of a county)
+        "counties": sorted(LAKE_COUNTIES[lake["id"]], key=lambda f: -LAKE_COUNTIES[lake["id"]][f])})
 
 
 def series_for_days(days_by_date, first_day, rounder):
@@ -567,40 +652,32 @@ SYSTEM_DATE = max(SYSTEM_DAYS) if SYSTEM_DAYS else None
 SYSTEM_ZONES = (RES_MAINSTEM or {}).get("zones") or {}
 
 
-def system_zone_text(storage):
-    """The Corps' name of the zone the system is in, with a plain explanation (from the Corps' Master Manual)."""
-    zones = SYSTEM_ZONES
-    if storage <= zones["permanent_top"]:
-        return "Permanent pool (not released)"
-    if storage <= zones["flood_base"]:
-        return "Carryover multiple use zone (water held for drought years)"
-    if storage <= zones["exclusive_base"]:
-        return "Annual flood control and multiple use zone (holds spring and summer runoff, released by March 1)"
-    return "Exclusive flood control zone"
+def system_shares():
+    """shares() for the system: its storage for dry years (the Corps' "carryover multiple use zone", from the top of the
+    permanent pool to the base of the flood zones) and its flood storage. (None, None) when a number is missing."""
+    if not SYSTEM_DATE:
+        return None, None
+    return shares(SYSTEM_DAYS[SYSTEM_DATE], SYSTEM_ZONES.get("flood_base"), SYSTEM_ZONES.get("permanent_top"),
+                  SYSTEM_ZONES.get("flood_top"))
 
 
 def system_rows():
-    if not SYSTEM_DATE or not all(is_num(v) for v in SYSTEM_ZONES.values()):
-        return [("Storage", NA, False)]
-    storage = SYSTEM_DAYS[SYSTEM_DATE]
-    base = SYSTEM_ZONES["flood_base"]
-    gap = round(million_af(storage) - million_af(base), 1)
-    week = (dt.date.fromisoformat(SYSTEM_DATE) - dt.timedelta(days=7)).isoformat()
-    change = million_af(storage - SYSTEM_DAYS[week]) if week in SYSTEM_DAYS else None
-    rows = [(f"Water stored, {day_text(SYSTEM_DATE)}", f"{million_af(storage):.1f} million acre-feet", False),
-            (f"Base of the flood control zone", f"{million_af(base):.1f} million acre-feet", False),
-            ("Compared with that base", f"{abs(gap):.1f} million acre-feet {'below' if gap < 0 else 'above'}" if gap else "At the base", False),
-            ("Zone now", system_zone_text(storage), False)]
-    if change is not None:
-        rows.append(("Change in 7 days", "No change" if change == 0 else f"{'Down' if change < 0 else 'Up'} {abs(change):.1f} million acre-feet", False))
-    return rows
+    full, flood = system_shares()
+    if full is None:
+        return [("Water stored", NA, False)]
+    rows = [(f"Water stored, {day_text(SYSTEM_DATE)}", f"{million_af(SYSTEM_DAYS[SYSTEM_DATE]):.1f} million acre-feet", False)]
+    year_ago = (dt.date.fromisoformat(SYSTEM_DATE) - dt.timedelta(days=365)).isoformat()
+    if year_ago in SYSTEM_DAYS:
+        rows.append(("A year earlier", f"{million_af(SYSTEM_DAYS[year_ago]):.1f} million acre-feet", False))
+    return rows + [("Storage for dry years is full at", f"{million_af(SYSTEM_ZONES['flood_base']):.1f} million acre-feet", False),
+                   ("Storage for dry years now", storage_text(full, flood), False)]
 
 
-def system_rows_html(rows):
-    """The system rows in the design K row style, except that values wrap: the notebook's rows_html keeps values on
-    one line, and "Carryover multiple use zone (water held for drought years)" then ran past the rail's width."""
+def wrapping_rows_html(rows):
+    """rows_html, except that the values wrap: the notebook's keeps them on one line, and "Full; 2% of flood storage in
+    use" beside a long label would run past the card's width."""
     line = f"border-bottom:1px solid {LINE};vertical-align:top;line-height:1.3"
-    cells = "".join(f'<tr><td style="padding:1px 0;width:42%;{line}">{esc(label)}</td>'
+    cells = "".join(f'<tr><td style="padding:1px 0;width:48%;{line}">{esc(label)}</td>'
                     f'<td style="padding:1px 0 1px 8px;text-align:right;{line}">{esc(value)}</td></tr>'
                     for label, value, _red in rows)
     return f'<table style="border-collapse:collapse;width:100%;font-size:12px;color:{INK}">{cells}</table>'
@@ -635,32 +712,64 @@ def change_cell(change):
     return f"{change:+.1f} ft"
 
 
+NORMAL_POOL_NOTE = "Normal pool: the level the lake is normally held at for the date."
+
+
 def lake_table_html(numbers):
-    """Lake | vs normal pool | 7-day change | storage, in the design K table style (rows_html, four columns)."""
+    """Lake | vs normal pool | 30-day change | below normal since, in the design K table style (rows_html, four
+    columns), the lowest lake first. The storage and the 7-day change of each lake are in the bottom chart."""
     cell = f'padding:1px 0 1px 6px;border-bottom:1px solid {LINE};text-align:right;white-space:nowrap;vertical-align:top'
     head_cell = f'padding:1px 0 2px 6px;border-bottom:1px solid {LINE};text-align:right;font-weight:600;color:{INK2};vertical-align:bottom'
     head = (f'<tr><td style="padding:1px 0 2px;border-bottom:1px solid {LINE};font-weight:600;color:{INK2};vertical-align:bottom">Lake</td>'
-            f'<td style="{head_cell}">Vs normal pool</td><td style="{head_cell}">7-day change</td>'
-            f'<td style="{head_cell}">Storage</td></tr>')
+            f'<td style="{head_cell}">Vs normal pool</td><td style="{head_cell}">30-day change</td>'
+            f'<td style="{head_cell}">Below since</td></tr>')
     rows = []
-    for n in sorted(numbers, key=lambda n: n["lake"]["short"]):
-        vs_normal = feet_cell(n["feet"]) if n["compared"] else "Not compared"
+    for n in sorted(numbers, key=lowest_first):
+        vs_normal = "Not compared" if n["pool"] is not None and not n["compared"] else feet_cell(n["feet"])
         rows.append(f'<tr><td style="padding:1px 0;border-bottom:1px solid {LINE};vertical-align:top;line-height:1.3">'
                     f'{esc(n["lake"]["short"])}</td><td style="{cell}">{esc(vs_normal)}</td>'
-                    f'<td style="{cell}">{esc(change_cell(n["change"]))}</td>'
-                    f'<td style="{cell}">{esc(storage_cell(n["conservation"], n["flood"]))}</td></tr>')
+                    f'<td style="{cell}">{esc(change_cell(n["month_change"]))}</td>'
+                    f'<td style="{cell}">{esc(since_text(n["since"]) if n["since"] else "")}</td></tr>')
     return f'<table style="border-collapse:collapse;width:100%;font-size:12px;color:{INK}">{head}{"".join(rows)}</table>'
 
 
+def lake_rows(n):
+    """The rows about one lake in the rail of a county."""
+    if n["pool"] is None:
+        return [("Lake level", pool_line(n), False)]
+    rows = [(f"Lake level, {time_text(n['time'])}", f"{n['pool']:.2f} ft above sea level", False)]
+    if n["compared"]:
+        rows += [("Normal pool for the date", f"{normal_today(n['record']):.1f} ft", False),
+                 ("Compared with normal", feet_cell(n["feet"]), False)]
+        if n["since"]:
+            rows.append(("Below normal since", since_text(n["since"]), False))
+    rows += [("Change in 7 days", change_cell(n["change"]), False), ("Change in 30 days", change_cell(n["month_change"]), False)]
+    if n["compared"]:
+        rows += [("A year ago", vs_normal_text(n["feet_year_ago"]), False),
+                 ("Storage", storage_text(n["conservation"], n["flood"]), False)]
+    return rows
+
+
 def reservoir_numbers(place):
+    """Statewide: how long each lake has been low, and the Missouri River dams upstream. A county: everything about its
+    own lakes (or the nearest one, as the bottom chart shows all of them), and the dams where the river touches it."""
     if RES_NEWEST is None:
         return panel_html(head_html("Reservoir levels"), empty_html("Reservoir levels are not available. See Sources."))
-    parts = [head_html(f"Reservoir levels, {day_text(RES_NEWEST.astimezone(CENTRAL))}"), lake_table_html(RES_NUMBERS),
-             small_html("Normal pool: the level the lake is normally held at for the date (the top of its "
-                        "conservation pool). Storage: share of the conservation pool that is full.")]
+    parts = [head_html(f"Reservoir levels, {day_text(RES_NEWEST.astimezone(CENTRAL))}")]
     if place is None:
+        parts += [lake_table_html(RES_NUMBERS), small_html(NORMAL_POOL_NOTE)]
+    else:
+        lakes = county_lakes(place)
+        heads = [n["lake"]["name"] for n in lakes]
+        if not lakes:
+            miles, nearest = lakes_by_distance(place)[0]
+            lakes, heads = [nearest], [f"Nearest lake on the list: {nearest['lake']['name']}, about {round(miles)} miles away"]
+        for head, n in zip(heads, lakes):
+            parts += [group_html(head), wrapping_rows_html(lake_rows(n))]
+        parts.append(small_html(NORMAL_POOL_NOTE if any(n["compared"] for n in lakes) else NOT_COMPARED_LINE))
+    if place is None or place["fips"] in MISSOURI_RIVER_COUNTIES:
         parts += [group_html("Missouri River reservoirs upstream (six dams, Montana to South Dakota)"),
-                  system_rows_html(system_rows())]
+                  wrapping_rows_html(system_rows())]
     return panel_html(*parts)
 
 
@@ -691,7 +800,7 @@ def reservoirs_latest():
 
 # ---------------------------------------------------------------- add the view
 add_view("Streams", "res", "Reservoirs", "points", module="reservoirs", classes=RES_CLASSES,
-         rail="tall")   # the lake table and the Missouri River block need the chart's space too
+         rail="tall")   # the lake table has four columns
 add_file("views/res.geojson", feature_collection(lake_feature(n) for n in RES_NUMBERS))
 if RES_FIRST_DAY:
     for _n in RES_NUMBERS:

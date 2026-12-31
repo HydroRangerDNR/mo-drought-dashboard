@@ -132,7 +132,8 @@ export function build(place, [file]) {
       },
       y: {
         min: 0,
-        max: top * (place.phone ? 1.3 : 1.16),     // room for the amounts
+        // room for the amounts, and more when a tall column would reach the words "Last 7 days"
+        max: top * ((place.phone ? 1.3 : 1.16) + (Math.max(...rain.slice(-WEEK)) > 0.7 * top ? (place.phone ? 0.45 : 0.2) : 0)),
         ticks: { callback: (v) => (v === 0 ? '0 in' : `${v} in`) },
         afterBuildTicks: (scale) => {
           scale.ticks = [0, top >= 3 ? Math.floor(top) : top >= 1 ? 1 : 0.5].map((value) => ({ value }));
@@ -147,7 +148,7 @@ export function build(place, [file]) {
       plugins: [
         bands([{ from: count - WEEK, to: count, color: TINT, label: place.phone ? 'Last 7 days' : 'Last 7 days (the map)' }], 'x'),
         dryMarks(is((v) => v < WET)),
-        ...(last >= 0 && since >= SHORT_SPELL ? [dryGap(last + 1, count, [`${since} days without 0.25 in`, `${since} days`])] : []),
+        ...(last >= 0 && since >= SHORT_SPELL && !rain.slice(last).includes(null) ? [dryGap(last + 1, count, [`${since} days without 0.25 in`, `${since} days`])] : []),
         // no amounts inside the gap: they are small, and its own words go there
         amountLabels(columns.slice(0, last < 0 || since < SHORT_SPELL ? count : last + 1).filter((k) => k.y >= LABEL_FROM).map((k) => ({ ...k, text: fixed(k.y, 2) })), columns),
       ],

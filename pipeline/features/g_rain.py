@@ -309,16 +309,17 @@ def rank_text(key, fips):
     return f"{ordinal(place)} {word}" if place > 1 else word.capitalize()
 
 
-def rank_sentence(key, place):
-    """'Compared with normal, Iron County is the driest of the 115 counties.' The middle third gets no rank."""
-    count, rank = len(ranked(key)), rank_text(key, place["fips"])
-    middle = abs([f for _, f in ranked(key)].index(place["fips"]) + 0.5 - count / 2) <= count / 6
-    return (f"Compared with normal, {place['county_name']} is "
-            + (f"near the middle of the {count} counties." if middle else f"the {rank[0].lower() + rank[1:]} of the {count} counties."))
+def rank_sentence(key, fips):
+    """'Compared with normal, it is the driest of the 115 counties.' The middle third gets no rank."""
+    order = [f for _, f in ranked(key)]
+    rank, middle = rank_text(key, fips), abs(order.index(fips) + 0.5 - len(order) / 2) <= len(order) / 6
+    return ("Compared with normal, the county is "
+            + ("near the middle of the" if middle else f"the {rank[0].lower() + rank[1:]} of the") + f" {len(order)} counties.")
 
 
-def rank_row(key, fips):
-    return (f"Rank among {len(ranked(key))} counties", rank_text(key, fips) or NA, False)
+def rank_rows(key, fips):
+    rank = rank_text(key, fips)
+    return [(f"Rank among {len(ranked(key))} counties", rank, False)] if rank else []
 
 
 def mostly_in(fips_list):
@@ -373,26 +374,21 @@ def four_weeks_ago(fips):
 
 def p30_take(place):
     fips = fips_of(place)
-    now, before, normal = observed(fips, "pn_30d"), four_weeks_ago(fips), normal_past(fips, 30)
+    now, before = observed(fips, "pn_30d"), four_weeks_ago(fips)
     if not is_num(now):
         return NO_RAIN
-    said = []
+    said = [] if place is None else [rank_sentence("pn_30d", fips)]
     if place is None:
         dry = [f for v, f in ranked("pn_30d") if v < 90]
         wet = [f for v, f in ranked("pn_30d") if v >= 110]
-        said.append(f"{counties_text(len(wet))} got more than 110% of normal rain and {len(dry)} got less than 90%.")
+        said.append(f"{counties_text(len(wet))} got at least 110% of normal rain and {len(dry)} got less than 90%.")
         where = mostly_in(dry)
         if where and len(dry) >= 3:
             said.append(f"The drier ones are mostly in {where}.")
-    else:
-        said.append(rank_sentence("pn_30d", place))
-        if normal:
-            said.append(f"Normal for these 30 days is {normal:.2f} in.")
     if is_num(before):
-        change = "about the same as" if abs(now - before) < 10 else "up from" if now > before else "down from"
-        said.append(f"The {'average' if place is None else 'county'} is {change} four weeks ago, {round(before)}%."
-                    if change.startswith("about") else
-                    f"The {'average' if place is None else 'county'} is {change} {round(before)}% four weeks ago.")
+        it = "The average" if place is None else "It"
+        said.append(f"{it} is about the same as four weeks ago, {round(before)}%." if abs(now - before) < 10 else
+                    f"{it} is {'up' if now > before else 'down'} from {round(before)}% four weeks ago.")
     return " ".join(said)
 
 
@@ -405,7 +401,7 @@ def p30_numbers(place):
         rows += [("Counties below 90% of normal", str(sum(1 for v in values if v < 90)) if values else NA, False),
                  ("Counties at half of normal or less", str(sum(1 for v in values if v <= 50)) if values else NA, False)]
     else:
-        rows += [rank_row("pn_30d", fips)] + average_row(fips, "pn_30d", percent)
+        rows += rank_rows("pn_30d", fips) + average_row(fips, "pn_30d", percent)
     rows.append(("Normal rain for these 30 days", inches(normal), False))
     return panel_html(head_html(f"30-day rain: {'Missouri, county average' if place is None else place['county_name']}"),
                       shares_html("p30", place), rows_html(rows),
@@ -494,9 +490,9 @@ def d120_take(place):
         said = []
         if normal:
             share = round(100 * abs(now) / normal)
-            said.append(f"The county got {f"{share}% {'less' if now < 0 else 'more'} than" if share >= 3 else 'about'} the {normal:.1f} in that is "
-                        "normal for these 120 days.")
-        return " ".join(said + [rank_sentence("dep_120d", place)])
+            said.append(f"Normal for these 120 days is {normal:.1f} in, so the county got "
+                        + (f"{share}% {'less' if now < 0 else 'more'}." if share >= 3 else "about that."))
+        return " ".join(said + [rank_sentence("dep_120d", fips)])
     order = ranked("dep_120d")
     low, high = [f for v, f in order if v <= -4], [f for v, f in order if v >= 4]
     said = []
@@ -521,7 +517,7 @@ def d120_numbers(place):
         rows += [("Counties 4 in or more below", str(sum(1 for v in values if v <= -4)) if values else NA, False),
                  ("Counties 4 in or more above", str(sum(1 for v in values if v >= 4)) if values else NA, False)]
     else:
-        rows += [rank_row("dep_120d", fips)] + average_row(fips, "dep_120d", below_text)
+        rows += rank_rows("dep_120d", fips) + average_row(fips, "dep_120d", below_text)
     return panel_html(head_html(f"120-day rain: {'Missouri, county average' if place is None else place['county_name']}"),
                       shares_html("d120", place), rows_html(rows),
                       ends_html("dep_120d", "Furthest below normal", "Furthest above normal", below_text) if place is None else "")
@@ -596,10 +592,8 @@ def qpf_hover(place):
     fips = place["fips"]
     if not is_num(FORECAST.get(fips)):
         return ["No rain forecast today"]
-    normal, best = normal_week_ahead(fips, week_mornings()), wettest_part(fips)
-    return [f"Most of the county: {band_text(FORECAST[fips])[0].lower() + band_text(FORECAST[fips])[1:]}"
-            + (f" (normal week {normal:.2f} in)" if normal else ""),
-            f"Wettest: {part_days(PARTS[best[0]])}" if best else None]
+    best, text = wettest_part(fips), band_text(FORECAST[fips])
+    return [f"Most of the county: {text[0].lower() + text[1:]}", f"Wettest: {part_days(PARTS[best[0]])}" if best else None]
 
 
 # ---------------------------------------------------------------- the four views

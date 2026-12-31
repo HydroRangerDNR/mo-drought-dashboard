@@ -100,7 +100,7 @@ function measure(ctx, px, y0, y1) {
 
 // The words on the chart: the widest gap above the lines, the biggest rain days (a thick step) below them, and the gap
 // now to the right of the plot. Words that would touch a line are left out; the tooltip has every day.
-function labels(totals, widest, big, now, phone) {
+function labels(totals, widest, big, now, lead, phone) {
   return {
     id: 'gapLabels',
     afterDatasetsDraw(c) {
@@ -150,7 +150,7 @@ function labels(totals, widest, big, now, phone) {
       ctx.textBaseline = 'middle';
       const near = Math.abs(now.gap) < 0.05;
       const words = near ? ['At normal'] : phone ? [amount(now.gap), now.gap < 0 ? 'below' : 'above']
-        : [`Now ${amount(now.gap)}`, `${now.gap < 0 ? 'below' : 'above'} normal`];
+        : [`${lead} ${amount(now.gap)}`, `${now.gap < 0 ? 'below' : 'above'} normal`];
       const middle = Math.min(Math.max((rainAt + normalAt) / 2, top + 7 * words.length), bottom - 7 * words.length);
       words.forEach((word, i) => ctx.fillText(word, right + 14, middle + 13.5 * (i - (words.length - 1) / 2)));
       ctx.restore();
@@ -211,7 +211,8 @@ export function build(place, [file]) {
       padding: { right: place.phone ? 52 : 104 },
       plugins: [
         gapFill(totals, first, classes),
-        labels(totals, Math.abs(widest.gap) >= Math.max(NEAR, Math.abs(now.gap) + CLOSED) ? widest : null, big, now, place.phone),
+        labels(totals, Math.abs(widest.gap) >= Math.max(NEAR, Math.abs(now.gap) + CLOSED) ? widest : null, big, now,
+          totals.length === file.days.length ? 'Now' : `${onDay(now)}:`, place.phone),
       ],
     }),
   };

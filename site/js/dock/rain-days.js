@@ -5,6 +5,7 @@ import { DAY_MS, FONT_FAMILY, INK, INK2, dayNumber, isoOf, shortDay } from './to
 
 export const WET = 0.01;           // inches in a day that count as rain: the map's first class with color
 export const GOOD_RAIN = 0.25;     // inches in a day: a rain that helps
+const CIRCLE_TOP = 10;             // px from the ground line to the top of a dry day's circle
 export const EDGE = '#2F73B3';     // outline of the columns, so the palest class still shows on white
 
 const LIMITS = [0.01, 0.25, 0.5, 1, 2];   // where the 7-day map's classes begin (K_BREAKS["r7"] in the pipeline)
@@ -60,7 +61,8 @@ export function dryMarks(xs) {
 }
 
 // Text just above columns: list of { x, y, text, strong } in axis values. The largest y is placed first; a label that
-// would run into one already placed, or into a taller column beside it, is left out (the tooltip has every amount).
+// would run into one already placed, or into a column or a dry day's circle beside it, is left out (the tooltip has every
+// amount). columns: every day as { x, from, to, y }.
 export function amountLabels(list, columns = []) {
   return {
     id: 'amounts',
@@ -79,7 +81,8 @@ export function amountLabels(list, columns = []) {
         const box = [at - w / 2 - 2, at + w / 2 + 2, base - 11, base];
         const hits = (o) => box[0] < o[1] && box[1] > o[0] && box[2] < o[3] && box[3] > o[2];
         const walls = columns.filter((k) => k.x !== label.x)
-          .map((k) => [x.getPixelForValue(k.from), x.getPixelForValue(k.to), y.getPixelForValue(k.y), y.getPixelForValue(0)]);
+          .map((k) => [x.getPixelForValue(k.from), x.getPixelForValue(k.to),
+            Math.min(y.getPixelForValue(k.y), y.getPixelForValue(0) - CIRCLE_TOP), y.getPixelForValue(0)]);
         if (!placed.some(hits) && !walls.some(hits)) {
           placed.push(box);
           ctx.fillText(label.text, at, base);

@@ -127,6 +127,7 @@ function stateChart(place, own, layout, forecast) {
       });
     },
   };
+  const dotRadius = () => field.step / 2 - (field.step > 6 ? 0.8 : 0.3);
   const dry = columns.map((list) => list.filter(isDry).length);
   const known = columns.map((list) => list.filter(Boolean).length);
   const most = Math.max(...dry.slice(1));
@@ -165,11 +166,9 @@ function stateChart(place, own, layout, forecast) {
         borderColor: dots.map((d) => (isDry(d.cls) ? 'rgba(20, 38, 61, 0.35)' : '#9AA6B2')),
         parsing: false,   // the dots are placed after Chart.js has read them (placeDots)
         borderWidth: () => (field.step > 6 ? 0.8 : 0.5),
-        radius: () => field.step / 2 - (field.step > 6 ? 0.8 : 0.3),
-        hoverRadius: () => field.step / 2,
-        hitRadius: () => field.step / 4,
-        hoverBorderColor: NAVY,
-        hoverBorderWidth: 2,
+        radius: dotRadius,
+        hoverRadius: dotRadius,   // ringDots marks the dot pointed at
+        hitRadius: () => field.step / 2,
       }],
       padding: { top: TOP, left: place.phone ? 50 : 56 },
       interaction: place.phone ? { mode: 'nearest', axis: 'x', intersect: false } : { mode: 'nearest', intersect: true },
@@ -282,6 +281,11 @@ function countyChart(place, own, layout, forecast) {
   const dots = [{ x: OBSERVED_AT, y: site.observed_cls ? middle(site.observed_cls) : null, w: 0, cls: site.observed_cls },
     ...weeks.map((w, i) => ({ x: w.week, y: site.pd[i] === null ? null : bandPlace(site.pd[i]), w: w.week, cls: site.cls[i] }))];
   const range = (i) => (has(i) ? [short(classAt(site.lo[i])), short(classAt(site.hi[i]))] : ['No value', 'No value']);
+  const weekWords = (i) => [
+    `Most likely: ${short(site.cls[i]).toLowerCase()}`,
+    has(i) ? `90% range: ${[...new Set(range(i))].join(' to ').toLowerCase()}` : '',
+    site.week_lines[i].find((line) => line.startsWith('Most likely flow')),
+  ];
   return {
     title: own.title,
     note: 'Bar: the USGS is 90% sure flow will land in it',
@@ -322,8 +326,8 @@ function countyChart(place, own, layout, forecast) {
       tooltip: {
         filter: (item, i) => i === 0,
         callbacks: {
-          title: () => site.name,
-          label: ({ raw }) => (raw.w ? site.week_lines[raw.w - 1] : site.observed_line),
+          title: ([item]) => (item ? (item.raw.w ? weeks[item.raw.w - 1].label : `Observed ${layout.observed.day}`) : ''),
+          label: ({ raw }) => (raw.w ? weekWords(raw.w - 1) : short(raw.cls)),
         },
       },
       plugins: [

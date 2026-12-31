@@ -47,7 +47,7 @@
 @media (max-height: 760px) {
   :root {
     --cards-top: 126px;
-    --dock-h: 142px;
+    --dock-h: 150px;
   }
 }
 
@@ -114,6 +114,12 @@ html:not([data-panels]) .data-card {
    down under the reader's eyes. (Clear, not hidden, as the dock bar above: its words are in the page for screen
    readers and tests from the start.) */
 html:not([data-features]) .data-card {
+  opacity: 0;
+}
+
+/* The headline drawn first is the Drought Monitor's (panels.js); the other views' own headlines come with the feature
+   modules (features/headline.js). Until then their place is kept but clear, so no other view opens with it. */
+html:not([data-features]):not([data-view="dm"]) #hero {
   opacity: 0;
 }
 
@@ -735,8 +741,8 @@ html:not([data-features]) .data-card {
   padding-bottom: 20px;
 }
 
-/* "About this map": the pipeline's short help notes (meta.sidebar_note_html, word for word), folded into one line at
-   the foot of the card so the numbers keep the room; a click opens them. */
+/* "About this map": what the view on screen shows and how to read it (view-about.js), folded into one line at the foot
+   of the card so the numbers keep the room; a click opens it. */
 .sb-about {
   margin-top: 14px;
   padding-top: 10px;
@@ -764,9 +770,10 @@ html:not([data-features]) .data-card {
 }
 
 .sb-note p {
-  font-size: 11.5px !important;
-  color: var(--soft) !important;
-  margin-bottom: 4px !important;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--soft);
 }
 
 /* The "Numbers" button is for the phone layout only (mobile.css). */
@@ -916,21 +923,45 @@ html:not([data-features]) .data-card {
 }
 
 /* A view's own chart (js/dock/): no mode buttons, so its line is lower and the chart gets the room. The line is the
-   chart's title (what it says), its color key and a note. */
+   chart's title (what it says), its color key and a note. Better or worse is a mode of the Drought Monitor view, but its
+   chart is its own too: the look-back and Compare buttons are about another map, so they leave with their chart. */
 .dock.tailored {
   gap: 4px;
+}
+
+.dock.tailored .dock-modes {
+  display: none;
+}
+
+/* A finger moves along the chart from bar to bar, as a mouse does. */
+.dock.tailored canvas {
+  touch-action: pan-y;
 }
 
 .dock.tailored .dock-bar {
   min-height: 24px;
 }
 
+/* The title keeps to one line and the key gives way first (it wraps); the note takes what is left, on two lines when it
+   is long, and ends at the right edge. */
 .dock.tailored .rail-ctitle {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-width: 62%;
 }
 
 .dock.tailored .rail-note {
   flex: 1 1 0;
+  max-width: none;
+}
+
+.dock.tailored .chart-note-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12.5px;
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .chart-key {
@@ -1004,6 +1035,13 @@ html:not([data-features]) .data-card {
 
 .dock-tip b {
   font-weight: 650;
+}
+
+/* What a second tap on a touch screen does. */
+.dock-tip-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink2);
 }
 
 /* Links written by the pipeline inside panels keep a clear blue. */

@@ -323,8 +323,10 @@
     min-height: 0;
   }
 
-  .dock .rail-ctitle {
+  .dock .rail-ctitle,
+  .dock.tailored .rail-ctitle {
     flex: 1 1 100%;
+    max-width: none;
     order: 2;
   }
 

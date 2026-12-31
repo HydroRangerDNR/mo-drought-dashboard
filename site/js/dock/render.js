@@ -46,11 +46,13 @@ export function buildDockChart(loaded, place) {
     return spec;
   }
   const { config } = spec;
+  config.plugins = [...(config.plugins || [])];
   if (!place.print) {
+    picked = place.fips;
+    config.plugins.push(noteTouch, mapMark(spec));
     linkToMap(config, spec);
     config.options.plugins.tooltip = { ...config.options.plugins.tooltip, enabled: false, external: showTip };
   }
-  config.plugins = [...(config.plugins || []), mapMark(spec)];
   return spec;
 }
 
@@ -62,24 +64,84 @@ export async function preloadDockCharts(place) {
 }
 
 // ------------------------------------------------------------------ the link to the map
+const TAP_MS = 700;       // mouse events this soon after a touch on the chart are that touch's own
+const TAP_PX = 24;        // a second tap this near the first one means the same place (a finger is wider than a bar)
+let picked = null;        // the FIPS code of the place the chart on screen is for
+let pointed = null;       // the place the chart has lit up on the map, or null
+let touchedAt = -Infinity;
+let touch = null;         // the last touch on a linked chart: { place, x, y, before (the touch before it, or null) }
+
 function placeOf(spec, elements) {
   return spec.placeOf && elements.length ? spec.placeOf(elements[0]) || null : null;
 }
 
+function pointAt(place) {
+  if (!samePlace(place, pointed)) {
+    pointed = place;
+    pointAtMap(place);
+  }
+}
+
+// Pointing lights the place up on the map and a click opens it. A finger cannot point first, and columns can be 3 px
+// wide, so on a touch screen the first tap points (the tooltip says what it is) and a second tap there opens it.
 function linkToMap(config, spec) {
   if (!spec.placeOf) {
     return;
   }
-  let pointed = null;
   config.options.onHover = (event, elements, chart) => {
-    const place = event.type === 'mouseout' ? null : placeOf(spec, elements);
+    const place = placeOf(spec, elements);
+    const kind = event.native ? event.native.type : '';
+    if (kind.startsWith('touch')) {
+      const before = kind === 'touchstart' ? touch : touch && touch.before;
+      touch = { place, x: event.x, y: event.y, before: before && { ...before, before: null } };
+    }
     chart.canvas.style.cursor = place ? 'pointer' : '';
-    if (!samePlace(place, pointed)) {
-      pointed = place;
-      pointAtMap(place);
+    pointAt(place);
+  };
+  // Chart.js calls onHover inside the plot only, so the pointer's leaving is heard here.
+  config.plugins.push({
+    id: 'mapLink',
+    afterEvent(chart, { event }) {
+      if (event.type === 'mouseout') {
+        chart.canvas.style.cursor = '';
+        pointAt(null);
+      }
+    },
+  });
+  config.options.onClick = (event, elements) => {
+    if (!byTouch()) {
+      openOnMap(placeOf(spec, elements));
+      return;
+    }
+    const first = touch && touch.before;
+    if (first && first.place && Math.hypot(event.x - first.x, event.y - first.y) <= TAP_PX) {
+      openOnMap(first.place);
     }
   };
-  config.options.onClick = (event, elements) => openOnMap(placeOf(spec, elements));
+}
+
+// True during a tap and just after it.
+function byTouch() {
+  return performance.now() - touchedAt < TAP_MS;
+}
+
+// Notes touches. After a tap browsers may report a mouse that leaves the chart at once, which would take the tap's
+// tooltip away: that event is dropped.
+const noteTouch = {
+  id: 'noteTouch',
+  beforeEvent(chart, { event }) {
+    if (event.native && event.native.type.startsWith('touch')) {
+      touchedAt = performance.now();
+    }
+    return !(event.type === 'mouseout' && byTouch());
+  },
+};
+
+// The chart is going away, or the reader has turned to something else: its tooltip goes, and what it lit up on the map.
+export function letGo() {
+  hideTip();
+  pointAt(null);
+  touch = null;
 }
 
 // The bar or dot of the place the pointer is on in the map, outlined in the chart. chart.$mapPlace is set by
@@ -90,7 +152,7 @@ function mapMark(spec) {
     afterDatasetsDraw(chart) {
       const place = chart.$mapPlace;
       const found = place && spec.elementsOf ? spec.elementsOf(place) || [] : [];
-      const { ctx, chartArea: { top, bottom } } = chart;
+      const { ctx, chartArea: { left, right, top, bottom } } = chart;
       ctx.save();
       ctx.strokeStyle = NAVY;
       ctx.lineWidth = 2;
@@ -100,7 +162,10 @@ function mapMark(spec) {
           return;
         }
         ctx.beginPath();
-        if (mark.width !== undefined) {   // a bar: its whole column
+        if (mark.horizontal) {            // a bar along the chart: its whole row
+          const half = Math.max(3, mark.height / 2 + 1);
+          ctx.rect(left, mark.y - half, right - left, 2 * half);
+        } else if (mark.width !== undefined) {   // a bar: its whole column
           const half = Math.max(3, mark.width / 2 + 1);
           ctx.rect(mark.x - half, top, 2 * half, bottom - top);
         } else {                          // a dot
@@ -117,6 +182,7 @@ function mapMark(spec) {
 // The dock is low, so the charts' tooltip is an element above the bar or dot that may lie over the map, not a drawing
 // inside the chart. It shows the title and lines the chart's own tooltip callbacks give.
 let tip = null;
+let tipChart = null;      // the chart the tooltip is about
 
 function tipBox() {
   if (!tip) {
@@ -125,14 +191,45 @@ function tipBox() {
     tip.setAttribute('aria-hidden', 'true');   // the chart's description and the cards say it in words
     tip.hidden = true;
     document.body.append(tip);
+    followLeaving();
   }
   return tip;
 }
 
-export function hideTip() {
+function hideTip() {
   if (tip) {
     tip.hidden = true;
   }
+}
+
+// A mouse that leaves the chart takes the tooltip away (Chart.js hears it go). A finger leaves nothing to hear, so a
+// tap anywhere else does the same; so do Esc, and a page that scrolls or changes size under the tooltip.
+function followLeaving() {
+  const leave = () => {
+    if (!tip.hidden) {
+      letGo();
+    }
+  };
+  document.addEventListener('pointerdown', (event) => {
+    if (!tipChart || event.target !== tipChart.canvas) {
+      leave();
+    }
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      leave();
+    }
+  }, true);
+  window.addEventListener('scroll', leave, { passive: true });
+  window.addEventListener('resize', leave);
+}
+
+// What a second tap on a touch screen will do (linkToMap; openPlace in map-select.js).
+function secondTapWords({ fips }) {
+  if (!fips) {
+    return 'Tap again for more about it';
+  }
+  return fips === picked ? 'Tap again for all of Missouri' : 'Tap again to pick this county';
 }
 
 function showTip({ chart, tooltip }) {
@@ -141,6 +238,7 @@ function showTip({ chart, tooltip }) {
     box.hidden = true;
     return;
   }
+  tipChart = chart;
   const title = document.createElement('b');
   title.textContent = tooltip.title.join(' ');
   const lines = tooltip.body.flatMap((b) => b.lines).concat(tooltip.footer || []).filter(Boolean).map((line) => {
@@ -148,6 +246,12 @@ function showTip({ chart, tooltip }) {
     div.textContent = line;
     return div;
   });
+  if (pointed && byTouch()) {
+    const hint = document.createElement('div');
+    hint.className = 'dock-tip-hint';
+    hint.textContent = secondTapWords(pointed);
+    lines.push(hint);
+  }
   box.replaceChildren(...(title.textContent ? [title] : []), ...lines);
   box.hidden = false;
   const canvas = chart.canvas.getBoundingClientRect();

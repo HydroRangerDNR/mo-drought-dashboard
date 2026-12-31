@@ -47,7 +47,7 @@
   outline-offset: 1px;
 }
 
-/* Folded: one line, the six chips and the Drought Monitor words. */
+/* Folded on the Drought Monitor view: one more line, the six chips and the Drought Monitor words. */
 .glance-summary {
   display: flex;
   align-items: center;

@@ -37,8 +37,8 @@ const STEPS = [
     place: { topic: 'Drought', view: 'dm', county: null },
     parts: ['#dock', '#chart-box'],
     title: 'The past 12 months',
-    text: () => ['The chart shows the share of the state in each drought category, week by week. Point at a week '
-      + 'to read its numbers.'],
+    text: () => ['The chart shows the share of the state in each drought category, week by week. Drag along it to put '
+      + 'a past week on the map.', 'Each map has its own chart here, made for its data.'],
   },
   {
     place: { topic: 'Drought', view: 'plan', county: null },

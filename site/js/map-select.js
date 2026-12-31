@@ -46,7 +46,8 @@ let extraCards = { mount: () => () => {}, wide: () => false };
 // The county page of a site's pop-up says what the map view on screen says of the county (view-words.js).
 function countyContent(props) {
   const body = document.createDocumentFragment();
-  body.append(...countyLines(props, null));
+  const lines = countyLines(props, null);
+  body.append(...(lines.length ? lines : ['No county value in this map view.']));
   return body;
 }
 

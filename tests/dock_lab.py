@@ -72,6 +72,8 @@ window.lab = {
     return facts(spec);
   },
 };
+// The chart's words are drawn on a canvas, which does not wait for a font of its own.
+await Promise.all([400, 600, 700].map((weight) => document.fonts.load(`${weight} 12px Figtree`)));
 document.documentElement.dataset.ready = 'true';
 </script></body></html>'''
 

@@ -1,11 +1,13 @@
-// The text panels: the story card (headline, takeaway, legend), the data card (numbers) and the dock (the line above
-// the chart, its color key and the note beside it; chart-panel.js says what they are). Each view has a takeaway and
-// numbers about its own dataset (panels.json); the Drought Monitor's takeaway is the place's (places.json). Their HTML is written by the data pipeline (places.json, panels.json,
-// legend.json, and the optional rail_lines.json under the takeaway) and is inserted as HTML. A missing piece shows the
-// dashboard's own "no data" sentence (meta.no_data), never a blank.
+// The text panels: the story card (headline, takeaway, legend), the data card (numbers, "About this map") and the dock's
+// line above the chart (its title, color key and note; chart-panel.js says what they are). Each view has a takeaway and
+// numbers about its own dataset (panels.json); the Drought Monitor's takeaway is the place's (places.json). Their HTML
+// is written by the data pipeline (places.json, panels.json, legend.json, and the optional rail_lines.json under the
+// takeaway) and is inserted as HTML. A missing piece shows the dashboard's own "no data" sentence (meta.no_data), never
+// a blank. features/headline.js replaces the headline drawn here with the view's own on every other view.
 import { state, onStateChange } from './state.js';
 import { escapeHtml, isMissing } from './text.js';
 import { mergeShares } from './story-legend.js';
+import { drawAbout } from './view-about.js';
 import { hasDockChart } from './dock/render.js';
 
 const TRAILING_DATE = /\s(\S+ \d{1,2}(?:, \d{4})?)$/; // "... Monitor, Dec 22" -> "Dec 22"
@@ -136,7 +138,10 @@ export function drawChartLine() {
 }
 
 function drawView() {
+  // For the styles: which view is on screen (layout.css keeps the Drought Monitor headline off the other views).
+  document.documentElement.dataset.view = state.view;
   setRailHeight();
+  drawAbout(state.view);
   const panel = ((data.panels[state.fips] || {})[state.view]) || {};
   drawTake(panel);
   document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');

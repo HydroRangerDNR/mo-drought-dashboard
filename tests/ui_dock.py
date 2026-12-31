@@ -6,12 +6,17 @@
    canvas, no console errors.
 3. Each view's own checks, tests/dock_checks/<view>.py: check(c, lab, base) compares the chart's numbers with an
    independent calculation from the data files. lab.build(view, fips) returns the chart's words and table.
-4. On the real page: each map view's hover box speaks of that view's data and never of the Drought Monitor (except in
-   the Drought Monitor view), a click keeps it, and the paragraph and numbers of a view are about its own dataset.
+4. The real page in a browser that cannot draw maps (fast): the dock always ends on the chart of the view and place on
+   the page, however fast they change and however slow the files are; a mode's chart; the sentences; the CSV download;
+   the printed chart; "About this map" and County at a glance on every view.
+5. The real page with its map: each map view's hover box speaks of that view's data and never of the Drought Monitor
+   (except in the Drought Monitor view), stays inside the open map and off its buttons, and a click keeps it; the
+   paragraph and numbers of a view are about its own dataset; a bar of the chart and its county on the map light each
+   other up; Better or worse has its own chart; and on a phone, taps on the map and on the chart.
 
 Usage (from the repository root, with the site served locally):
     python3 -m http.server 8765 --directory site &
-    python3 tests/ui_dock.py --base http://127.0.0.1:8765/ --out shots [--only soil,flow] [--part charts|page]
+    python3 tests/ui_dock.py --base http://127.0.0.1:8765/ --out shots [--only soil,flow] [--part charts|dock|page]
 """
 import argparse
 import importlib.util
@@ -125,6 +130,220 @@ def check_own(c, lab, base, views):
             c.check(f"{view}: its own checks run", False, repr(error)[:300])
 
 
+# ---------------------------------------------------------------- the real page, without its map
+NO_MAP = ['--disable-gpu', '--disable-software-rasterizer', '--disable-3d-apis']   # no WebGL: main.js goes on without a map
+CALLAWAY, BOONE = '29027', '29019'
+
+# A chart in place of a view's own: it needs a file of its own, writes down what it is asked to build, and has a point per
+# Drought Monitor week, as Better or worse has (window.builds: the place of every build).
+STAND_IN = """
+import { chartConfig } from './tools.js';
+export const files = ['dock/stand-in.json'];
+export function build(place, [data]) {
+  (window.builds = window.builds || []).push({ view: place.view, fips: place.fips, print: place.print, phone: place.phone,
+    width: Math.round(place.width), height: Math.round(place.height) });
+  if (window.breakBuild) throw new Error('deliberate: a chart that cannot be built');
+  if (!data) return { title: `${place.view} ${place.fips}`, empty: 'No stand-in data.' };
+  return { title: `${place.view} ${place.fips}`, summary: 'Stand-in.', key: [{ color: '#6B3D08', text: 'Stand-in' }],
+    table: { columns: ['n', 'value'], rows: data.map((v, i) => [i, v]) },
+    config: chartConfig({ datasets: [{ data: data.map((v, i) => ({ x: i, y: v })), backgroundColor: '#6B3D08' }],
+      x: { type: 'linear', min: -1, max: data.length }, y: { min: 0, max: 60 } }) };
+}
+"""
+
+DOCK_NOW = '''const box = document.getElementById("chart-box"); const empty = document.getElementById("chart-empty");
+  const c = window.Chart.getChart(document.getElementById("chart"));
+  return { title: document.getElementById("chart-title").textContent.trim(), sentence: empty.hidden ? "" : empty.textContent,
+           chart: !!c, height: c ? c.height : 0, room: box.clientHeight, view: document.documentElement.dataset.view,
+           tailored: document.getElementById("dock").classList.contains("tailored"),
+           modes: document.getElementById("dock-modes").getClientRects().length > 0,
+           scrub: document.getElementById("chart").classList.contains("scrubbable") };'''
+
+
+def open_without_map(browser, base, hash_, errors, viewport=None, stand_in=(), slow='', init=''):
+    """The page in a browser without WebGL. stand_in: views whose chart module is replaced by STAND_IN. slow: a pattern of
+    data files that take long to arrive, the first asked for longest (so later ones overtake it)."""
+    context = browser.new_context(viewport=viewport or {'width': 1440, 'height': 900}, service_workers='block',
+                                  accept_downloads=True)
+    page = context.new_page()
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    for view in stand_in:
+        page.route(f'**/js/dock/{view}.js', lambda r: r.fulfill(content_type='text/javascript', body=STAND_IN))
+    page.route('**/data/dock/stand-in.json', lambda r: r.fulfill(content_type='application/json', body=json.dumps(list(range(52)))))
+    if slow:
+        init += f"""
+          const get = window.fetch.bind(window); let asked = 0;
+          window.fetch = (url, options) => {{
+            if (!new RegExp({json.dumps(slow)}).test(String(url))) return get(url, options);
+            const wait = Math.max(60, 900 - 120 * asked); asked += 1;
+            return new Promise((done) => setTimeout(done, wait)).then(() => get(url, options));
+          }};"""
+    if init:
+        page.add_init_script(init)
+    page.goto(base + hash_)
+    page.wait_for_selector('html[data-features]', timeout=60000)
+    settle(page)
+    return page
+
+
+def settle(page):
+    """Waits until the dock shows the chart (or sentence) of the view and place on the page."""
+    page.evaluate("async () => (await import('./js/chart-panel.js')).chartSettled()")
+
+
+def show(page, **state):
+    page.evaluate("async (patch) => (await import('./js/state.js')).setState(patch)", state)
+
+
+def expected_title(lab, page, view, fips):
+    """The chart's title as its module gives it, or the pipeline's line for a view drawn by chart-panel.js."""
+    facts = lab.build(view, fips) if view in dock_views(lab) else None
+    if facts:
+        return facts['title']
+    return js(page, f'''return fetch("data/panels.json").then((r) => r.json()).then((p) => {{
+      const d = document.createElement("div"); d.innerHTML = p["{fips}"]["{view}"].chart_title_html; return d.textContent.trim(); }});''')
+
+
+def check_dock(c, browser, lab_browser, base, meta, only, out):
+    lab_page = open_lab(lab_browser, base)
+    lab = Lab(lab_page)
+    errors = []
+    buttons = [b for b in meta['view_buttons'] if not only or b['key'] in only]
+    page = open_without_map(browser, base, '#topic=Drought&view=dm', errors)
+    wrong, seen = [], {}
+    for fips in (STATEWIDE, CALLAWAY):
+        for b in buttons:
+            show(page, topic=b['topic'], view=b['key'], fips=fips)
+            settle(page)
+            now = js(page, DOCK_NOW)
+            seen[(b['key'], fips)] = expected_title(lab, page, b['key'], fips)
+            if now['title'] != seen[(b['key'], fips)] or now['view'] != b['key'] or abs(now['height'] - now['room']) > 1 and now['chart']:
+                wrong.append((b['key'], fips, now, seen[(b['key'], fips)]))
+    c.check(f'dock: every view shows its own chart, as tall as its room ({len(seen)} views and places)', not wrong, wrong[:3])
+
+    check_about_and_glance(c, page, buttons)
+    page.context.close()
+
+    # Fast changes of view, with files that arrive late and out of order.
+    page = open_without_map(browser, base, '#topic=Drought&view=dm', errors, slow='data/(dock|charts|views)')
+    for last in [b for b in buttons if b['key'] in ('p30', 'flow', 'dm', 'soil')] or buttons[-1:]:
+        for b in buttons + [last]:
+            show(page, topic=b['topic'], view=b['key'], fips=CALLAWAY)
+            page.wait_for_timeout(15)
+        settle(page)
+        at_once = js(page, DOCK_NOW)
+        page.wait_for_timeout(1100)          # every late file is in by now
+        later = js(page, DOCK_NOW)
+        want = seen[(last['key'], CALLAWAY)]
+        c.check(f"dock: after running through every view, it stays on {last['key']}'s chart",
+                at_once['title'] == want and later['title'] == want, [at_once, later, want])
+    page.context.close()
+
+    # A chart whose file is slow: the old chart goes, and the dock says it is loading.
+    page = open_without_map(browser, base, '#topic=Drought&view=dm', errors, stand_in=['soil', 'change'], slow='stand-in')
+    show(page, topic='Drought', view='soil')
+    page.wait_for_timeout(450)
+    now = js(page, DOCK_NOW)
+    c.check('dock: while a chart loads, the last view\'s chart and title are gone and it says so',
+            not now['chart'] and now['title'] == '' and now['sentence'] == 'Loading the chart.', now)
+    settle(page)
+    now = js(page, DOCK_NOW)
+    built = js(page, 'return window.builds[window.builds.length - 1];')
+    c.check('dock: the chart is built for the room it gets (place.width and place.height)',
+            now['chart'] and now['title'] == 'soil 29000' and abs(built['height'] - now['room']) <= 1, [now, built])
+    # The printed page draws it again at its own size, never for a phone.
+    printed = page.evaluate("""async () => { const m = await import('./js/chart-panel.js');
+      return !!m.chartConfigNow(739, 180) && window.builds[window.builds.length - 1]; }""")
+    c.check('dock: the printed chart is built for the printed page', printed == {
+        'view': 'soil', 'fips': STATEWIDE, 'print': True, 'phone': False, 'width': 739, 'height': 180}, printed)
+    # The window gets lower: the chart is laid out again for its new height.
+    page.set_viewport_size({'width': 1440, 'height': 650})
+    page.wait_for_timeout(400)
+    settle(page)
+    now, built = js(page, DOCK_NOW), js(page, 'return window.builds[window.builds.length - 1];')
+    c.check('dock: a lower window lays the chart out again', abs(built['height'] - now['room']) <= 1, [now, built])
+    # Better or worse is a mode of the Drought Monitor view (features/change.js needs the map; its hook does not).
+    mode = "async (m) => { const p = await import('./js/chart-panel.js'); p.setDockMode(m); await p.chartSettled(); }"
+    show(page, topic='Drought', view='dm', fips=STATEWIDE)
+    page.evaluate(mode, 'change')
+    now = js(page, DOCK_NOW)
+    c.check('dock: Better or worse shows its own chart, without the look-back and its handle',
+            now['title'] == 'change 29000' and not now['scrub'] and not now['modes'], now)
+    show(page, fips=BOONE)
+    settle(page)
+    c.check('dock: and keeps it for another county', js(page, DOCK_NOW)['title'] == f'change {BOONE}')
+    page.evaluate(mode, None)
+    now = js(page, DOCK_NOW)
+    c.check('dock: when it ends, the Drought Monitor chart is back', now['chart'] and not now['tailored']
+            and 'Boone County' in now['title'], now)
+    # A chart that cannot be built says so; it never shows another dataset's chart.
+    js(page, 'window.breakBuild = true; return 1;')
+    show(page, topic='Drought', view='soil')
+    settle(page)
+    now = js(page, DOCK_NOW)
+    c.check('dock: a chart that fails says so, and no other chart takes its place',
+            not now['chart'] and 'could not be drawn' in now['sentence'] and now['title'] == '', now)
+    page.context.close()
+
+    # The CSV download is the chart on screen; a sentence has none (and none is printed).
+    page = open_without_map(browser, base, f'#topic=Rain&view=p30&county={CALLAWAY}', errors)
+    page.click('#menu-btn')
+    page.locator('#header-menu [role="menuitem"]', has_text='Sources and data status').click()
+    with page.expect_download() as info:
+        page.click('#csv-link')
+    path = os.path.join(out, info.value.suggested_filename)
+    info.value.save_as(path)
+    with open(path, encoding='utf-8') as f:
+        rows = f.read().strip().splitlines()
+    table = lab.build('p30', CALLAWAY)['table']
+    c.check('dock: the CSV holds the numbers of the chart on screen', len(rows) == len(table['rows']) + 1
+            and rows[1].startswith(str(table['rows'][0][0])), rows[:3])
+    page.context.close()
+    page = open_without_map(browser, base, '#topic=Drought&view=soil', errors, stand_in=['soil'],
+                            init='const g = window.fetch; window.fetch = (u, o) => /stand-in/.test(u) ? Promise.resolve(new Response("", { status: 404 })) : g(u, o);')
+    now = js(page, DOCK_NOW)
+    left = page.evaluate("""async () => { const m = await import('./js/chart-panel.js');
+      return [m.currentChartTable(), m.chartConfigNow(739, 180)]; }""")
+    c.check('dock: a view with a sentence for a chart downloads and prints no other chart',
+            now['sentence'] == 'No stand-in data.' and left == [None, None], [now, left])
+    page.context.close()
+    lab_page.context.close()
+    c.check('dock: no page errors', not errors, errors[:4])
+
+
+GLANCE = '''const b = document.getElementById("county-glance"); if (!b) return null;
+  return { text: b.innerText, open: b.querySelector(".glance-toggle").getAttribute("aria-expanded") === "true",
+           lines: b.querySelector(".glance-lines").getClientRects().length > 0 };'''
+
+
+def check_about_and_glance(c, page, buttons):
+    """"About this map" is about the map on screen; County at a glance is folded except on the Drought Monitor."""
+    about, folded = {}, []
+    for b in buttons:
+        show(page, topic=b['topic'], view=b['key'], fips=CALLAWAY)
+        page.wait_for_timeout(40)
+        about[b['key']] = js(page, 'return document.getElementById("sidebar-note").textContent;')
+        glance = js(page, GLANCE)
+        if not glance or glance['open'] != (b['key'] == 'dm') or b['key'] != 'dm' and names_dm(glance['text']):
+            folded.append((b['key'], glance))
+    note = 'For awareness only. Data are provisional.'
+    thin = [k for k, text in about.items() if note not in text or len(text) < 150 or 'search button' in text]
+    c.check('every view: "About this map" says what that map shows', not thin, thin)
+    c.check('County at a glance is open on the Drought Monitor and one line, with none of its words, on every other view',
+            not folded, folded[:3])
+    if {'dm', 'p30', 'r7'} <= {b['key'] for b in buttons}:
+        show(page, topic='Rain', view='p30')
+        page.click('#county-glance .glance-toggle')
+        opened = js(page, GLANCE)
+        show(page, topic='Rain', view='r7')
+        kept = js(page, GLANCE)
+        page.click('#county-glance .glance-toggle')
+        show(page, topic='Drought', view='dm')
+        closed = js(page, GLANCE)
+        c.check('the reader\'s choice to open or fold it holds on the next views',
+                opened['lines'] and kept['lines'] and not closed['lines'], [opened, kept, closed])
+
+
 # ---------------------------------------------------------------- on the real page
 COUNTY_AT = '''const m = window.droughtMap; const f = (await (await fetch("data/counties.geojson")).json()).features
     .find((x) => x.properties.fips === "%s").properties;
@@ -178,7 +397,8 @@ def main():
     parser.add_argument('--base', required=True)
     parser.add_argument('--out', default='shots')
     parser.add_argument('--only', help='comma-separated view keys')
-    parser.add_argument('--part', choices=['charts', 'page'], help='only the charts (fast, no map) or only the page')
+    parser.add_argument('--part', choices=['charts', 'dock', 'page'],
+                        help='only the charts, only the dock on the page (both fast, no map) or only the page with its map')
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     only = args.only.split(',') if args.only else None
@@ -186,7 +406,7 @@ def main():
     c = Checks()
     with sync_playwright() as p:
         browser = launch(p)
-        if args.part != 'page':
+        if args.part in (None, 'charts'):
             page = open_lab(browser, args.base)
             lab = Lab(page)
             views = [v for v in dock_views(lab) if not only or v in only]
@@ -194,7 +414,11 @@ def main():
             check_own(c, lab, args.base, views)
             page.context.close()
             check_drawn(c, browser, args.base, views, args.out)
-        if args.part != 'charts':
+        if args.part in (None, 'dock'):
+            no_map = p.chromium.launch(args=NO_MAP)
+            check_dock(c, no_map, browser, args.base, meta, only, args.out)
+            no_map.close()
+        if args.part in (None, 'page'):
             check_page(c, browser, args.base, meta, only, args.out)
         browser.close()
     print(f'\n{c.passed} passed, {len(c.failed)} failed')

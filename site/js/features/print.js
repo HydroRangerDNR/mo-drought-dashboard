@@ -8,7 +8,7 @@
 // with its title and note; and a footer with the link to this view, the provisional-data line and the AI-use note.
 // Every part is read from what the page shows or has loaded, so it works for every topic, view and place, and offline
 // it prints from the stored data (a part that cannot be loaded is left out or says so).
-import { chartConfigNow } from '../chart-panel.js';
+import { chartConfigNow, chartSettled } from '../chart-panel.js';
 import { viewKind, viewFile } from '../map-views.js';
 import { mapPicture, siteFile } from './print-map.js';
 import { thisWeekHeadline } from './headline.js';
@@ -51,22 +51,9 @@ function prepare() {
   return Promise.all(['counties.geojson', 'outline.geojson', pictureFile(ctx.state.view)].map(remember));
 }
 
-// A chart in a file of its own (meta.chart_files) is drawn a moment after its view is shown: wait for the rail
-// chart, up to 3 seconds.
-function chartSettled() {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const check = () => {
-      const drawn = window.Chart && window.Chart.getChart(document.getElementById('chart'));
-      const empty = document.getElementById('chart-empty');
-      if (drawn || (empty && !empty.hidden && empty.textContent) || Date.now() - started > 3000) {
-        resolve();
-      } else {
-        setTimeout(check, 100);
-      }
-    };
-    check();
-  });
+// The chart of a view is drawn a moment after the view opens (its files load first): wait for it, up to 3 seconds.
+function chartReady() {
+  return Promise.race([chartSettled(), new Promise((resolve) => { setTimeout(resolve, 3000); })]);
 }
 
 // ------------------------------------------------------------------ the parts of the page
@@ -151,10 +138,10 @@ function mapBox() {
   return box;
 }
 
-// The rail chart drawn again, larger and at print resolution, as a picture. Without chart data: the chart's "no data"
-// sentence as on screen.
+// The dock's chart drawn again, larger and at print resolution, as a picture. Without a chart: the sentence shown in its
+// place on screen.
 function chartPicture() {
-  const config = chartConfigNow(CHART_WIDTH);
+  const config = chartConfigNow(CHART_WIDTH, CHART_HEIGHT);
   if (!config) {
     const sentence = div('pr-chart-empty');
     const empty = document.getElementById('chart-empty');
@@ -261,7 +248,7 @@ function beforePrint() {
 // fires beforeprint inside window.print(), so the page just built is not built twice.)
 async function printView() {
   await prepare();
-  await chartSettled();
+  await chartReady();
   build();
   skipNextBuild = true;
   window.print();

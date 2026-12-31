@@ -1,9 +1,9 @@
 // What the pointer is over on the map: a streamgage, well or other point (a "points" map view) shows a small tooltip
 // with its name and one line about it, and grows slightly; otherwise the county under the pointer gets a dark outline
 // and a tooltip with its name and what the map view on screen shows there (view-words.js). A click keeps the tooltip,
-// so a tap on a phone shows it too. Both use feature states, so hovering never redraws the map's data. The cursor is a
-// pointer over anything that can be clicked. The chart in the dock can point at a county or site here, and hears what
-// the pointer is over (map-link.js).
+// so a tap on a phone shows it too; it goes with a tap anywhere else, Esc, or a moving map. Both use feature states, so
+// hovering never redraws the map's data. The cursor is a pointer over anything that can be clicked. The chart in the
+// dock can point at a county or site here, and hears what the pointer is over (map-link.js).
 import { isMissing } from './text.js';
 import { state, onStateChange } from './state.js';
 import { countyLines } from './view-words.js';
@@ -18,6 +18,8 @@ let hoveredCounty = null;
 let hoveredSite = null; // { source, id }
 let growFrame = 0;
 let told = null;        // the place the dock's chart was last told of (map-link.js)
+let byTouch = false;    // the last pointer on the map was a finger
+let tipAt = null;       // what the tooltip on screen is beside: { point, bbox (of a tapped county, degrees), fips }
 
 const SLACK = 3; // pixels around a symbol that still count, so small symbols are easy to hit by touch too
 
@@ -156,23 +158,113 @@ function setSiteHover(feature) {
   }
 }
 
-// ------------------------------------------------------------------ tooltip
-function placeTip(point) {
-  const { width } = map.getContainer().getBoundingClientRect();
-  const left = point.x + 14 + tip.offsetWidth > width ? point.x - 14 - tip.offsetWidth : point.x + 14;
-  tip.style.left = `${left}px`;
-  tip.style.top = `${Math.max(4, point.y - tip.offsetHeight - 10)}px`;
+// ------------------------------------------------------------------ tooltip: where it goes
+const TIP_GAP = 12;      // px between the tooltip and the pointer or the tapped county
+const TIP_EDGE = 6;      // px between the tooltip and the edge of the open map
+// Parts that float on the open map: the tool buttons, the phone's "Numbers" button, the forecast week slider.
+const ON_THE_MAP = '.map-card, .numbers-btn, .dcast-week';
+
+// The boxes of elements on screen, in pixels of the map: { left, top, right, bottom }.
+function boxesOf(elements) {
+  const origin = map.getContainer().getBoundingClientRect();
+  return [...elements].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height)
+    .map((r) => ({
+      left: r.left - origin.left, top: r.top - origin.top, right: r.right - origin.left, bottom: r.bottom - origin.top,
+    }));
 }
 
-// lines: elements shown under the title.
-function showTip(title, lines, point) {
+function sharedArea(a, b) {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+
+// The box the tooltip must leave free: a few pixels around the mouse, or the whole county under a finger (which hides
+// what is near it).
+function anchorBox() {
+  const { point, bbox } = tipAt;
+  if (!bbox) {
+    return { left: point.x, right: point.x, top: point.y, bottom: point.y };
+  }
+  const nw = map.project([bbox[0], bbox[3]]);
+  const se = map.project([bbox[2], bbox[1]]);
+  return { left: nw.x, right: se.x, top: nw.y, bottom: se.y };
+}
+
+// The tooltip's places in order of preference, as [left, top]: beside the mouse, up and to the right first; above or
+// below a tapped county, then at its sides, then in the corners of the open map (for a county that fills it).
+function placesFor(anchor, area, w, h) {
+  const above = anchor.top - TIP_GAP - h;
+  const below = anchor.bottom + TIP_GAP;
+  const right = anchor.right + TIP_GAP;
+  const left = anchor.left - TIP_GAP - w;
+  const midX = clamp((anchor.left + anchor.right - w) / 2, area.left, area.right - w);
+  const midY = clamp((anchor.top + anchor.bottom - h) / 2, area.top, area.bottom - h);
+  if (!tipAt.bbox) {
+    return [[right, above], [left, above], [right, below + TIP_GAP], [left, below + TIP_GAP], [midX, above],
+      [midX, below + TIP_GAP]];
+  }
+  return [[midX, above], [midX, below], [right, midY], [left, midY], [area.left, area.top], [area.right - w, area.top],
+    [area.left, area.bottom - h], [area.right - w, area.bottom - h]];
+}
+
+// Puts the tooltip in the first of those places that is inside the open map between the cards and clear of the buttons
+// on it; when none is, in the one that sticks out or covers the least.
+function placeTip() {
+  const size = map.getContainer();
+  const whole = { left: 0, top: 0, right: size.clientWidth, bottom: size.clientHeight };
+  const anchor = anchorBox();
+  const open = boxesOf(document.querySelectorAll('#map-open'))[0];
+  // Outside the open map (the narrow strips beside the cards) the whole window is as good.
+  const room = open && sharedArea(open, { ...anchor, right: anchor.right + 1, bottom: anchor.bottom + 1 }) ? open : whole;
+  const area = {
+    left: room.left + TIP_EDGE, top: room.top + TIP_EDGE, right: room.right - TIP_EDGE, bottom: room.bottom - TIP_EDGE,
+  };
+  const taken = boxesOf(document.querySelectorAll(ON_THE_MAP));
+  const w = tip.offsetWidth;
+  const h = tip.offsetHeight;
+  let best = null;
+  let least = Infinity;
+  placesFor(anchor, area, w, h).forEach(([x, y]) => {
+    const box = { left: x, top: y, right: x + w, bottom: y + h };
+    const cost = (w * h - sharedArea(box, area)) + taken.reduce((sum, t) => sum + sharedArea(box, t), 0)
+      + 2 * sharedArea(box, anchor);
+    if (cost < least - 1) {
+      least = cost;
+      best = [x, y];
+    }
+  });
+  tip.style.left = `${clamp(best[0], 4, Math.max(4, whole.right - w - 4))}px`;
+  tip.style.top = `${clamp(best[1], 4, Math.max(4, whole.bottom - h - 4))}px`;
+}
+
+// at: { point, bbox, fips } (see tipAt). lines: elements shown under the title.
+function showTip(title, lines, at) {
   const name = document.createElement('b');
   name.textContent = title;
   tip.replaceChildren(name, ...lines);
   tip.hidden = false;
-  placeTip(point);
+  tipAt = at;
+  placeTip();
 }
 
+// The cards and the tool buttons can change size under a tooltip that stays (a click on a county adds buttons, and the
+// phone's top card grows with a longer headline): find its place again.
+function followRoom() {
+  if (!('ResizeObserver' in window)) {
+    return;
+  }
+  const watch = new ResizeObserver(() => {
+    if (!tip.hidden) {
+      placeTip();
+    }
+  });
+  document.querySelectorAll(`#map-open, ${ON_THE_MAP}`).forEach((el) => watch.observe(el));
+}
+
+// ------------------------------------------------------------------ tooltip: what it says
 // The current view's shape under a point of the map, or null (site, point and county views draw no such shapes).
 function spotAt(point) {
   const layer = `view-${state.view}`;
@@ -205,21 +297,31 @@ function onMove(event) {
   setSiteHover(site || null);
   setCountyHover(county ? county.properties.fips : null);
   tellPlace(placeUnder(site, county));
-  const custom = site || county ? customText(site ? pickedKind(site) : 'county', (site || county).properties) : null;
+  if (!site && !county) {
+    tip.hidden = true;
+    return;
+  }
+  const { properties } = site || county;
+  const at = { point: event.point, bbox: county && byTouch ? bboxOf(properties) : null, fips: county ? properties.fips : null };
+  const custom = customText(site ? pickedKind(site) : 'county', properties);
   if (custom) {
     const line = document.createElement('div');
     line.textContent = custom.line || '';
     line.hidden = !custom.line;
-    showTip(custom.title || '', [line], event.point);
+    showTip(custom.title || '', [line], at);
   } else if (site) {
     const line = document.createElement('div');
     line.textContent = pointLine(site);
-    showTip(site.properties.site_name || site.properties.name || '', [line], event.point);
-  } else if (county) {
-    showTip(county.properties.county_name || '', countyLines(county.properties, spotAt(event.point)), event.point);
+    showTip(properties.site_name || properties.name || '', [line], at);
   } else {
-    tip.hidden = true;
+    showTip(properties.county_name || '', countyLines(properties, spotAt(event.point)), at);
   }
+}
+
+// A county's bounding box [west, south, east, north]; a feature found on the map has its list turned into text.
+function bboxOf({ bbox }) {
+  const box = typeof bbox === 'string' ? JSON.parse(bbox) : bbox;
+  return Array.isArray(box) && box.length === 4 ? box : null;
 }
 
 // Clears the tooltip, the hover states and the pointer cursor.
@@ -246,11 +348,19 @@ export function setupHover(theMap, tooltip, options) {
   tip = tooltip;
   reducedMotion = options.reducedMotion;
   map.on('mousemove', onMove);
-  map.on('mouseout', clearHover);
+  // After a tap browsers may report a mouse that leaves at once; a tap's tooltip goes with the next tap (below).
+  map.on('mouseout', () => {
+    if (!byTouch) {
+      clearHover();
+    }
+  });
   // The tooltip would lag behind a moving map (a drag or a zoom); it comes back with the next pointer move.
   map.on('movestart', () => {
     tip.hidden = true;
   });
+  ['pointerdown', 'pointermove'].forEach((type) => map.getCanvasContainer().addEventListener(type, (event) => {
+    byTouch = event.pointerType === 'touch';
+  }, true));
   // A click on a county keeps its tooltip (a tap shows it: a finger does not hover). A click on a site opens a pop-up
   // that says the same, so its tooltip goes.
   map.on('click', (event) => {
@@ -259,10 +369,23 @@ export function setupHover(theMap, tooltip, options) {
       tip.hidden = true;
     }
   });
-  // Another view: what the tooltip says is about the old one.
+  // A finger never leaves the map as a mouse does, so a tap anywhere else takes away what its last tap showed.
+  document.addEventListener('pointerdown', (event) => {
+    if (byTouch && !map.getCanvasContainer().contains(event.target)) {
+      clearHover();
+    }
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      tip.hidden = true;
+    }
+  }, true);
+  // Another view: what the tooltip says is about the old one. Another place, after a tap: the tapped county is no
+  // longer the one the page is about (a second tap on it returned to statewide).
   onStateChange((s, changed) => {
-    if (changed.view) {
+    if (changed.view || (byTouch && changed.fips && tipAt && tipAt.fips !== s.fips)) {
       tip.hidden = true;
     }
   });
+  followRoom();
 }

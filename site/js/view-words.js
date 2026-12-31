@@ -2,18 +2,34 @@
 // the words of the map view on screen: the class drawn under the pointer ("110-150% of normal") with its color, the
 // county's own value ("County average: 128% of normal"), and the dataset with its date. The county lines are written by
 // the data pipeline (data/hover.json, tailor_view in pipeline/sections/s09d_extensions.py). Only the Drought Monitor
-// view speaks of the Drought Monitor.
+// view speaks of the Drought Monitor; while its look-back shows a past week, of that week.
 import { loadJSON } from './data.js';
-import { state } from './state.js';
+import { state, onStateChange } from './state.js';
 import { viewKind, viewFile } from './map-views.js';
 import { categoryLine } from './popup.js';
-import { isMissing } from './text.js';
+import { dayText, isMissing } from './text.js';
 
 let words = {};              // hover.json: view key -> { what, fips: {fips: [line, ...]} }
 const classFiles = new Map(); // view key -> the file of a "counties" view (its class colors), once loaded
+let weekly = null;           // dm_weekly.json: each county's Drought Monitor category, week by week
+let pastWeek = null;         // the past week the look-back shows (playback.js 'dd:week'), or null for this week
 
 export function setupViewWords() {
   loadJSON('hover.json').then((file) => { words = file || {}; }).catch(() => null);
+  loadJSON('dm_weekly.json').then((file) => { weekly = file; }).catch(() => null);
+  window.addEventListener('dd:week', (event) => { pastWeek = event.detail.week; });
+  // The class colors of a "counties" view are read as it opens, so the first tap on it already has them.
+  const readClasses = () => {
+    if (viewKind(state.view) === 'counties') {
+      countyClass(state.view, null);
+    }
+  };
+  readClasses();
+  onStateChange((s, changed) => {
+    if (changed.view) {
+      readClasses();
+    }
+  });
 }
 
 function swatchLine(color, text) {
@@ -43,11 +59,22 @@ function countyClass(view, fips) {
   return Number.isInteger(index) ? file.classes[index] : null;
 }
 
+// The county's worst category in the past week on the map, or null when the file has none for it.
+function pastLines(county) {
+  const index = weekly && weekly.weeks ? weekly.weeks.indexOf(pastWeek) : -1;
+  const category = index >= 0 ? ((weekly.county_worst || {})[county.fips] || [])[index] : null;
+  if (!Number.isInteger(category)) {
+    return null;
+  }
+  const line = category < 0 ? swatchLine('#FFFFFF', 'No drought') : swatchLine(weekly.colors[category], weekly.names[category]);
+  return [line, textLine(`U.S. Drought Monitor, ${dayText(pastWeek)}`, 'tip-what')];
+}
+
 // The lines about a county (elements). spot: the map view's shape under the pointer (its properties), when there is one.
 export function countyLines(county, spot) {
   const view = state.view;
   if (view === 'dm') {
-    return [categoryLine(county), ...(isMissing(county.dm_date) ? [] : [textLine(county.dm_date, 'tip-what')])];
+    return (pastWeek && pastLines(county)) || [categoryLine(county), ...(isMissing(county.dm_date) ? [] : [textLine(county.dm_date, 'tip-what')])];
   }
   const said = words[view] || {};
   const lines = [];

@@ -6,22 +6,27 @@
 // Every number is read from the data files the page already loads: the right card's numbers (panels.json, so the
 // headline and the card never disagree), the legend titles for the dates (legend.json), the view files under
 // data/views/, the streamgages and wells (gages.geojson, wells.geojson), the River DroughtCast weeks (chart.json) and
-// the county shapes (counties.geojson). A view with no clean single number, or one whose data is missing, keeps the
-// pipeline's headline. The Drought Monitor view keeps it for this week: that headline is the notebook's own wording.
-// While the look-back (playback.js) shows a past week, the Drought Monitor headline is that week's, as in the v4
-// mockup: "23% of Missouri was in drought" (or the county's category), from dm_weekly.json.
-// The paragraph under the headline (places.json take_html) is never changed.
+// the county shapes (counties.geojson). The rows of panels.json are found by their labels (rowValue below), so a label
+// this file reads must keep its words when the pipeline changes a view's numbers. A place with no value in a view says
+// so; it never falls back to the Drought Monitor's headline, which is about another dataset.
+// The Drought Monitor view keeps the pipeline's headline for this week: it is the notebook's own wording. While the
+// look-back (playback.js) shows a past week, that headline is the week's, as in the v4 mockup: "23% of Missouri was in
+// drought" (or the county's category), from dm_weekly.json.
+// The paragraph under the headline is not written here: it is the view's own (panels.json take_html, drawn by
+// panels.js), and it does not repeat this headline.
 //
 // How it hooks in: panels.js draws the pipeline headline into #hero when the place changes; this module subscribes
 // to the page state after it (modules start last, so their listeners run after the page's own) and redraws #hero for
 // the view. The box has the same three-line structure as the pipeline's, so layout.css and print.js treat it alike.
+
+import { isMissing } from '../text.js';
 
 const NEUTRAL = '#E3EAF2';          // the pipeline's hero color when a place has no class color (panels.js)
 const DARK_TEXT = '#14284A';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
-const SHORT_DATE = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:-\d{1,2})?\b/g;
+const SHORT_DATE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:-\d{1,2})?\b/g;
 const DROUGHT_CLASSES = ['moderate', 'severe', 'extreme'];   // River DroughtCast classes that count as drought
 const SAMPLE_POINTS = 3000;         // grid points over a county's box when a map's share in the county is estimated
 
@@ -83,10 +88,13 @@ function panelOf(files, fips, view) {
   return { rows, texts };
 }
 
-// The value of the first row whose label matches, with the label's match; null when there is none.
+// A value the pipeline marks as missing reads "Not available".
+const hasValue = (text) => !isMissing(text) && !/^not available$/i.test(text.trim());
+
+// The value of the first row whose label matches, with the label's match; null when there is none, or no value today.
 function rowValue(panel, pattern) {
   const row = panel && panel.rows.find((r) => pattern.test(r.label));
-  return row ? { value: row.value, match: row.label.match(pattern) } : null;
+  return row && hasValue(row.value) ? { value: row.value, match: row.label.match(pattern) } : null;
 }
 
 // A legend's title line, split into its name and its gray part ("Evaporative demand", "Percentile, 2 weeks to Dec
@@ -217,7 +225,8 @@ function mapShare(view, pick, county) {
 
 // ---------------------------------------------------------------------------------------------- the views
 // Each takes the place ({ fips, statewide, name, panel, files }) and returns { head, sub } (and optionally color, the
-// bar beside the headline), or null to keep the pipeline's headline. They may be async (a view file to load).
+// bar beside the headline), or null when the place has no value in the view. They may be async (a view file to load).
+const noValue = (p) => ({ head: `No value for ${p.name} today`, sub: 'Sources, in the menu, has the state of each dataset' });
 
 function soil(p) {
   if (p.statewide) {
@@ -276,7 +285,8 @@ function p30(p) {
 
 function r7(p) {
   const row = rowValue(p.panel, /^Last 7 days/);
-  return row ? { head: `${row.value} of rain in the last 7 days`, sub: cap1(rainSub(p, '')) } : null;
+  const amount = row && (row.value === '0.00 in' ? 'No measurable rain' : `${row.value} of rain`);
+  return row ? { head: `${amount} in the last 7 days`, sub: cap1(rainSub(p, '')) } : null;
 }
 
 function d120(p) {
@@ -498,7 +508,7 @@ function outlook(kind) {
   return (p) => {
     const period = (legendHead(p.files, p.view).title.match(SHORT_DATE) || [''])[0];
     const row = p.panel && p.panel.rows.find((r) => r.heading.startsWith(kind) && r.label === period);
-    if (!period || !row) {
+    if (!period || !row || !hasValue(row.value)) {
       return null;
     }
     const [word, chance] = row.value.split(/ \((.*)\)$/);
@@ -564,8 +574,8 @@ async function pastWeekLine(p) {
 
 // ---------------------------------------------------------------------------------------------- drawing
 
-// The pipeline's own headline for the place, drawn as panels.js draws it (used for the Drought Monitor view and for
-// any view without a headline of its own).
+// The pipeline's own headline for the place, drawn as panels.js draws it (the Drought Monitor view, and a view this file
+// does not know).
 function drawPipelineHero(hero, place) {
   if (!place || !place.hero_html) {
     return;   // panels.js has drawn its "no data" sentence; leave it
@@ -578,6 +588,19 @@ function drawPipelineHero(hero, place) {
   box.innerHTML = place.hero_html;
   box.dataset.headline = 'pipeline';
   hero.replaceChildren(box);
+}
+
+// The text with each date ("Dec 31", "Jan 5-9") on one line, so a narrow card never leaves "31" alone on the next one.
+function wholeDates(text) {
+  return text.split(new RegExp(`(${SHORT_DATE.source})`)).map((piece, i) => {
+    if (i % 2 === 0) {
+      return piece;
+    }
+    const date = document.createElement('span');
+    date.className = 'nowrap';
+    date.textContent = piece;
+    return date;
+  });
 }
 
 // The view's headline in the same three lines as the pipeline's (kicker, headline, subline), with the pipeline's
@@ -595,7 +618,7 @@ function drawViewHero(hero, kicker, line, view) {
     .forEach(([text, style]) => {
       const part = document.createElement('div');
       part.style.cssText = style;
-      part.textContent = text;
+      part.append(...wholeDates(text));
       lines.append(part);
     });
   box.append(lines);
@@ -633,8 +656,9 @@ async function draw() {
     try {
       line = await build(place);
     } catch (error) {
-      console.warn(`Headline for the ${view} view could not be made; the Drought Monitor headline stays.`, error);
+      console.warn(`The headline for the ${view} view could not be made.`, error);
     }
+    line = line || (lookingBack ? null : noValue(place));
   }
   if (mine !== drawn) {
     return;   // the reader has moved on; a newer draw is under way

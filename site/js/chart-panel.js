@@ -11,15 +11,16 @@ import { dayText, parseDay, monthName, numberText } from './text.js';
 import { loadJSON, isConnectionError } from './data.js';
 import { dayNumber, periodEnd, markDay, isMultiYear, dateTicks, dateLabel } from './chart-time.js';
 import { NEEDS_CONNECTION } from './connection.js';
-import { scrubHandle, attachScrub, refreshScrub } from './chart-scrub.js';
+import { scrubHandle, attachScrub } from './chart-scrub.js';
 import { drawChartLine, setChartLine } from './panels.js';
 import { onMapHover } from './map-link.js';
-import { hasDockChart, loadDockChart, buildDockChart, preloadDockCharts, hideTip } from './dock/render.js';
+import { hasDockChart, loadDockChart, buildDockChart, preloadDockCharts, letGo } from './dock/render.js';
 
 let meta = null;
 let chartData = null;
 let chart = null;
-let drawnKey = null;
+let drawn = null;         // what the chart on screen shows: { kind: 'view' (its own chart) or 'topic', view, fips }
+let drawnKey = null;      // the topic chart drawn last (chart.json key), or null after a view's own chart
 // Charts in files of their own (meta.chart_files): chart key -> the file's chart, once loaded.
 const fileCharts = new Map();
 const failedFiles = new Map(); // chart key -> true when the file could not be fetched for want of a connection
@@ -392,21 +393,39 @@ function chartConfig(data) {
   };
 }
 
-// The chart as it is drawn now, as a new Chart.js config, for the printed page (features/print.js draws it again at print
-// resolution, `width` px wide); null when the chart shows no data.
-export function chartConfigNow(width) {
-  if (shown) {
-    const spec = buildDockChart(shown.loaded, { ...shown.place, width: width || shown.place.width, print: true });
-    return spec && spec.config ? spec.config : null;
-  }
-  const data = currentChartSeries();
-  return data ? chartConfig(data) : null;
+// What the dock shows for the view and place the page is on: 'view' (the view's own chart), 'topic' (the weekly chart
+// of this file), or null (a sentence, or the chart is still loading and an older one may be on screen).
+function onScreen() {
+  return chart && drawn && drawn.view === dockView() && drawn.fips === state.fips ? drawn.kind : null;
 }
 
-// The numbers behind the chart on screen, for the CSV download: { columns, rows }, or null for the Drought Monitor
-// chart (currentChartSeries) and for a view with no chart.
+// The chart on screen as a new Chart.js config, for the printed page (features/print.js draws it again at print
+// resolution, width x height px); null when the dock shows a sentence or is still loading its chart.
+export function chartConfigNow(width, height) {
+  const at = onScreen();
+  if (at === 'view') {
+    const spec = buildDockChart(shown.loaded, { ...shown.place, width, height, phone: false, print: true });
+    return spec && spec.config ? spec.config : null;
+  }
+  return at === 'topic' ? chartConfig(currentChartSeries()) : null;
+}
+
+// The numbers behind the chart on screen, for the CSV download: { columns, rows }, or null when there is no chart. A
+// view's own chart gives its table; the weekly chart has a row per period: its first day (in a column named "week",
+// "month" or "year"), then a column per series, empty where a period has no value.
 export function currentChartTable() {
-  return (shown && shown.spec.table) || null;
+  const at = onScreen();
+  if (at === 'view') {
+    return shown.spec.table || null;
+  }
+  if (at !== 'topic') {
+    return null;
+  }
+  const data = currentChartSeries();
+  return {
+    columns: [data.x, ...data.series.map((s) => s.name)],
+    rows: data.weeks.map((week, i) => [week, ...data.series.map((s) => s.values[i])]),
+  };
 }
 
 // "Dec 1, 2026", "Dec 2026" or "2026": the first and last period in the chart's description.
@@ -419,8 +438,9 @@ function clearChart() {
     chart.destroy();
     chart = null;
   }
+  drawn = null;
   shown = null;
-  hideTip();
+  letGo();
   attachScrub(null);
 }
 
@@ -443,10 +463,10 @@ function showCanvas(description) {
 function drawTopicChart() {
   const key = chartKey();
   // A chart in a file of its own: blank until the file is in (then this runs again).
-  const loading = Boolean(chartFile(key)) && !fileCharts.has(key) && !failedFiles.has(key);
-  if (loading && drawnKey !== key) {
+  if (chartFile(key) && !fileCharts.has(key) && drawnKey !== key) {
     loadChartFile(key);
   }
+  const loading = Boolean(chartFile(key)) && !fileCharts.has(key) && !failedFiles.has(key);
   const data = loading ? null : currentChartSeries();
   drawnKey = key;
   clearChart();
@@ -463,21 +483,41 @@ function drawTopicChart() {
   const to = spanText(data.weeks[data.weeks.length - 1], data.x);
   const canvas = showCanvas(`${PERIOD_ADJECTIVE[data.x]} chart: ${series}, ${from} to ${to}`);
   chart = new window.Chart(canvas, chartConfig(data));
+  drawn = { kind: 'topic', view: dockView(), fips: state.fips };
   attachScrub(chart);
 }
 
 // ------------------------------------------------------------------ the views' own charts (js/dock/)
 const PHONE = window.matchMedia('(max-width: 900px)');
-const REBUILD_PX = 60;     // a chart is laid out again (labels, bars per column) when its width changes this much
-const BLANK_AFTER_MS = 150; // while a new view's chart loads, the old view's chart goes away after this long
+const REBUILD_WIDTH = 60;   // a chart is laid out again (labels, bars per column) when its width or height changes by
+const REBUILD_HEIGHT = 12;  // this many px
+const BLANK_AFTER_MS = 200; // while a new view's chart loads, the old view's chart goes away after this long
+const LOADING = 'Loading the chart.';
+const FAILED = 'The chart could not be drawn. Please reload the page.';
 
 let mode = null;           // a mode that takes the place of the view's chart ("change", features/change.js), or null
 let counties = new Map();  // fips -> the county's properties (counties.geojson)
-let shown = null;          // the view chart on screen: { loaded, place, spec }
+let shown = null;          // the view chart on screen: { loaded, place, spec, width, height (of its box, px) }
 let draws = 0;             // counts draws, so a slow file never draws over a newer view
+let settled = Promise.resolve();   // done when the last draw asked for is on screen
+let mapPlace = null;       // the place under the pointer on the map (map-link.js), or null
 
 function dockView() {
   return mode || state.view;
+}
+
+// The name of the chart's dataset: the map view's key, or "change" (Better or worse).
+export function currentChartView() {
+  return dockView();
+}
+
+// Resolves when the chart of the view and place on the page is drawn (or its sentence shown).
+export async function chartSettled() {
+  let waiting;
+  do {
+    waiting = settled;
+    await waiting;
+  } while (waiting !== settled);
 }
 
 // The place and room a chart is built for (js/dock/README.md).
@@ -491,52 +531,83 @@ function placeNow() {
   };
 }
 
+// Builds a view's chart for the room it really gets: the line above it (a title of one line or two, a color key) is
+// put up first, because it decides how tall the chart is.
+function buildToFit(loaded, place) {
+  const first = buildDockChart(loaded, place);
+  if (!first) {
+    return { spec: null, place };
+  }
+  document.getElementById('dock').classList.add('tailored');
+  setChartLine(first);
+  const room = placeNow();
+  if (room.width === place.width && room.height === place.height) {
+    return { spec: first, place };
+  }
+  const spec = buildDockChart(loaded, room);
+  setChartLine(spec);
+  return { spec, place: room };
+}
+
 async function drawViewChart() {
-  const place = placeNow();
   const mine = draws;
   const blank = setTimeout(() => {
     if (mine === draws) {
-      clearChart();
-      setChartLine({});
-      showSentence('');
+      showSentenceAlone(LOADING);
     }
   }, BLANK_AFTER_MS);
-  let loaded = null;
-  let spec = null;
+  const asked = placeNow();
   try {
-    loaded = await loadDockChart(place);
-    spec = mine === draws ? buildDockChart(loaded, place) : null;
+    const loaded = await loadDockChart(asked);
+    if (mine === draws) {
+      showViewChart(loaded, asked);
+    }
   } catch (error) {
-    console.warn(`The chart of the ${place.view} view could not be drawn.`, error);
+    console.warn(`The chart of the ${asked.view} view could not be drawn.`, error);
+    if (mine === draws) {
+      // Never the topic's chart in its place: that one is about another dataset.
+      showSentenceAlone(navigator.onLine ? FAILED : NEEDS_CONNECTION);
+    }
+  } finally {
+    clearTimeout(blank);
   }
-  clearTimeout(blank);
-  if (mine !== draws) {
-    return;   // the reader has moved on
-  }
+}
+
+function showSentenceAlone(text) {
+  clearChart();
+  setChartLine({});
+  showSentence(text);
+}
+
+function showViewChart(loaded, asked) {
+  const { spec, place } = buildToFit(loaded, asked);
   if (!spec) {
     drawTopicChart();
     return;
   }
   clearChart();
   drawnKey = null;
-  document.getElementById('dock').classList.add('tailored');
-  setChartLine(spec);
   if (!spec.config) {
     showSentence(loaded.offline ? NEEDS_CONNECTION : spec.empty || (meta.no_data || {}).chart || '');
     return;
   }
   const canvas = showCanvas([spec.title, spec.summary].filter(Boolean).join('. '));
   chart = new window.Chart(canvas, spec.config);
-  shown = { loaded, place, spec };
-  attachScrub(chart);
+  drawn = { kind: 'view', view: place.view, fips: place.fips };
+  const box = document.getElementById('chart-box');
+  shown = { loaded, place, spec, width: box.clientWidth, height: box.clientHeight };
+  markMapPlace();
+  // The Drought Monitor's look-back handle belongs to its own chart, not to a mode's (chart-scrub.js goes by the view).
+  attachScrub(mode ? null : chart);
 }
 
 function draw() {
   draws += 1;
   if (hasDockChart(dockView())) {
-    drawViewChart();
+    settled = drawViewChart();
   } else {
     drawTopicChart();
+    settled = Promise.resolve();
   }
 }
 
@@ -560,16 +631,17 @@ function followSize() {
     return;
   }
   new ResizeObserver(() => {
-    if (shown && Math.abs(box.clientWidth - shown.place.width) > REBUILD_PX) {
+    if (shown && box.clientWidth && (Math.abs(box.clientWidth - shown.width) > REBUILD_WIDTH
+      || Math.abs(box.clientHeight - shown.height) > REBUILD_HEIGHT)) {
       draw();
     }
   }).observe(box);
 }
 
 // The place under the pointer on the map gets an outline in the chart (dock/render.js mapMark).
-function followMapHover(place) {
-  if (chart && shown && shown.spec.elementsOf) {
-    chart.$mapPlace = place;
+function markMapPlace() {
+  if (chart && shown && shown.spec.elementsOf && chart.$mapPlace !== mapPlace) {
+    chart.$mapPlace = mapPlace;
     chart.draw();
   }
 }
@@ -592,13 +664,14 @@ export async function setupChart(metaData) {
   chartData = topics;
   counties = new Map(((shapes && shapes.features) || []).map((f) => [f.properties.fips, f.properties]));
   draw();
+  // A font that arrives late (main.js waits a second for it) is in the page's text at once but not in a drawn canvas.
+  if (document.fonts.status !== 'loaded') {
+    document.fonts.ready.then(draw);
+  }
   followSize();
-  onMapHover(followMapHover);
-  onStateChange((s, changed) => {
-    if (changed.fips || changed.view || hasDockChart(dockView()) || chartKey() !== drawnKey) {
-      draw();
-    } else {
-      refreshScrub();   // the same chart, but the drag handle shows on some views only (chart-scrub.js)
-    }
+  onMapHover((place) => {
+    mapPlace = place;
+    markMapPlace();
   });
+  onStateChange(draw);
 }

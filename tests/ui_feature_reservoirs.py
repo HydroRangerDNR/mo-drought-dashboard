@@ -219,13 +219,18 @@ def check_hover(c, page, features):
 def check_rail(c, page, base):
     u.open_site(page, base, HASH)
     statewide = u.text_of(page, '#nums')
-    c.check('statewide rail: the table of every lake and the Missouri River system storage',
+    c.check('statewide rail: the table of every lake and the storage of the Missouri River dams',
             'Reservoir levels' in statewide and 'Table Rock' in statewide and 'Lake of the Ozarks' in statewide
             and 'Missouri River reservoirs upstream' in statewide and 'million acre-feet' in statewide, statewide[:300])
     u.open_site(page, base, f'{HASH}&county=29213')
     taney = u.text_of(page, '#nums')
-    c.check('county rail (Taney): the lake table without the Missouri River block',
-            'Reservoir levels' in taney and 'Missouri River reservoirs upstream' not in taney, taney[:200])
+    c.check('county rail (Taney): its two lakes, without the Missouri River dams',
+            'Reservoir levels' in taney and 'Bull Shoals Lake' in taney and 'Table Rock Lake' in taney and 'Stockton' not in taney
+            and 'Missouri River reservoirs upstream' not in taney, taney[:200])
+    u.open_site(page, base, f'{HASH}&county=29027')
+    callaway = u.text_of(page, '#nums')
+    c.check('county rail (Callaway, no lake): the nearest lake and the Missouri River dams',
+            'Nearest lake on the list: Mark Twain Lake' in callaway and 'Missouri River reservoirs upstream' in callaway, callaway[:200])
 
 
 def check_keyboard(c, page, base, features):

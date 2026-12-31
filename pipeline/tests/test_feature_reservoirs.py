@@ -19,8 +19,10 @@ CLASSES = {"#6B3D08": "More than 5 ft below normal", "#CFA15F": "2-5 ft below no
            "#EFEDE8": "Not compared (seasonal drawdown)", "#FFFFFF": "Not available"}
 LAKES = {"truman", "stockton", "pomme_de_terre", "smithville", "long_branch", "rathbun", "lake_of_the_ozarks",
          "table_rock", "bull_shoals", "norfork", "clearwater", "wappapello", "mark_twain"}
+RIVER_COUNTIES = 25     # Missouri counties on the Missouri River
 BAD_TEXT = re.compile(r"\bNone\b|\bNaN\b|\bnan\b|\bundefined\b|\bnull\b")
-POINT_KEYS = {"id", "name", "color", "shape", "size", "hover_line", "kind_label", "lines", "link", "link_text", "fips"}
+POINT_KEYS = {"id", "name", "color", "shape", "size", "hover_line", "kind_label", "lines", "link", "link_text", "fips",
+              "counties"}
 
 
 def load(name):
@@ -119,12 +121,15 @@ class ReservoirFiles(unittest.TestCase):
 
     def test_panels_legend_and_source(self):
         panels = load("panels.json")
+        with_dams = {fips for fips, by_view in panels.items() if "Missouri River reservoirs upstream" in by_view[VIEW]["nums_html"]}
+        self.assertEqual(len(with_dams), 1 + RIVER_COUNTIES)
+        self.assertLessEqual({"29000", "29019", "29027"}, with_dams)     # Missouri, Boone, Callaway; not Howell
+        self.assertNotIn("29091", with_dams)
         for fips, by_view in panels.items():
             html = by_view[VIEW]["nums_html"]
             words = text_of(html)
             self.assertIn("Reservoir levels", words, fips)
             self.assertIsNone(BAD_TEXT.search(words), fips)
-            self.assertEqual("Missouri River reservoirs upstream" in words, fips == "29000", fips)
         legend = text_of(load("legend.json")[VIEW])
         for label in CLASSES.values():
             self.assertIn(label, legend.replace("&#x27;", "'"))

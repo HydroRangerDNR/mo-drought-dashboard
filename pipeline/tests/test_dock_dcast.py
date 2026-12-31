@@ -96,9 +96,9 @@ class Words(unittest.TestCase):
     def test_statewide_paragraph(self):
         self.state([5, 8, 10, 12, 15, 18, 20, 22, 19, 15, 12, 10, 8])
         self.assertEqual(self.p["dcast_take"](None),
-                         "Low flow is forecast to be most widespread around Feb 24: 10 of 10 gages in the south, 10 of 10 in central Missouri "
-                         "and 2 of 10 in the north. This is the most likely outcome, not a sure one: at all 22 gages, the range the "
-                         "USGS is 90% sure of also covers flows above drought level.")
+                         "Low flow should be most widespread around Feb 24: 10 of 10 gages in the south, 10 of 10 in central Missouri "
+                         "and 2 of 10 in the north. It is not certain: at all 22 gages, the range the USGS is 90% sure of also covers "
+                         "flows above drought level.")
         self.state([0, 0, 1, *[0] * 10])
         self.assertIn("1 of 10 gages in the south, 0 of 10 in central", self.p["dcast_take"](None))
         self.assertIn("at that one gage, the range", self.p["dcast_take"](None))

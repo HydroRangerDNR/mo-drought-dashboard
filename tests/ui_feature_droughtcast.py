@@ -378,16 +378,15 @@ def test_chart(c, page, base, out, forecast):
     c.check('chart: none of it moved the map', u.camera(page) == start)
     page.keyboard.press('Escape')
     u.popup_closed(page)
-    # The week box is in every chart as soon as it is drawn, also when the pointer rests: a county's, and the state's again.
-    page.mouse.move(5, 5)
-    page.wait_for_timeout(300)
-    c.check('chart: the statewide chart shows the week box', week_box(page), week_box(page))
-    for where, go in (('a county\'s chart', lambda: u.js(page, 'location.hash += "&county=29145";')), ('Back', page.go_back)):
+    # The week box is in every chart as soon as it is drawn, also while the pointer rests: a county's, and after Back.
+    county = '29145' if site['fips'] != '29145' else '29097'
+    pick = f'''const p = new URLSearchParams(location.hash.slice(1)); p.set("county", "{county}"); location.hash = p;'''
+    for where, go in (('a newly picked county', lambda: u.js(page, pick)), ('Back', page.go_back)):
         before = u.text_of(page, '#chart-title')
         go()
         u.wait_until(page, f'return document.getElementById("chart-title").textContent.trim() !== {json.dumps(before.strip())};', 10, where)
         page.wait_for_timeout(500)
-        c.check(f'chart: {where} shows the week box without the pointer moving', week_box(page))
+        c.check(f'chart: the week box is there after {where}, without the pointer moving', week_box(page))
 
 
 def test_laptop(c, browser, base, out, forecast, errors):

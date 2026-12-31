@@ -190,13 +190,12 @@ def dcast_state_take():
     where = ["{} of {} gages in the south", "{} of {} in central Missouri", "{} of {} in the north"]
     parts = [text.format(*dcast_dry_of(DCAST_BY_REGION[key], peak))
              for text, key in zip(where, ("south", "central", "north"))]
-    text = f"Low flow is forecast to be most widespread around {day_text(DCAST_DATES[peak])}: {parts[0]}, {parts[1]} and {parts[2]}."
+    text = f"Low flow should be most widespread around {day_text(DCAST_DATES[peak])}: {parts[0]}, {parts[1]} and {parts[2]}."
     in_drought = [s for s in DCAST_SITES if dcast_is_dry(dcast_class(s["pd"][peak - 1])) and is_num(s["hi"][peak - 1])]
     open_ = sum(1 for s in in_drought if not dcast_is_dry(dcast_class(s["hi"][peak - 1])))
     if open_:
         gages = f"{open_} of those {dry} gages" if open_ < dry else "that one gage" if dry == 1 else f"all {dry} gages"
-        text += (f" This is the most likely outcome, not a sure one: at {gages}, the range the USGS is 90% sure of also "
-                 "covers flows above drought level.")
+        text += f" It is not certain: at {gages}, the range the USGS is 90% sure of also covers flows above drought level."
     return text
 
 

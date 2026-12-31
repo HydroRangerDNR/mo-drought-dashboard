@@ -1,9 +1,14 @@
-"""Checks on what the Outlook tab's feature (pipeline/features/g_outlook.py) wrote to site/data/: the data of the two
-bottom charts (dock/outlook.json and dock/haz.json) and the paragraph, numbers and hover words of the five views.
-Skipped when the pipeline has not run.
+"""Checks on the Outlook tab's feature (pipeline/features/g_outlook.py).
+
+Two parts:
+- how it reads the outlooks' areas from NOAA's shapes, with made-up shapes: every map cell of an area counts, up to its
+  edge; a county in a hairline gap between two areas has the outlook of the nearest; no area means equal chances;
+- what it wrote to site/data/: the data of the two bottom charts (dock/outlook.json and dock/haz.json) and the paragraph,
+  numbers and hover words of the five views. Skipped when the pipeline has not run.
 
     python -m unittest pipeline.tests.test_dock_outlook -v
 """
+import ast
 import json
 import os
 import re
@@ -15,6 +20,69 @@ DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 STATEWIDE = "29000"
 OUTLOOKS = {"c610p": "Precipitation", "c814p": "Precipitation", "c610t": "Temperature", "c814t": "Temperature"}
 BAD_TEXT = re.compile(r"\bNaN\b|\bnan\b|\bundefined\b|\bnull\b|\bNone\b|\u2014")
+
+
+SECTIONS = os.path.join(ROOT, "pipeline", "sections")
+FEATURE = os.path.join(ROOT, "pipeline", "features", "g_outlook.py")
+READS_SHAPES = {"cells_inside", "cpc_at", "cpc_near", "fetch_cpc_areas", "fetch_hazard_areas"}
+DAY = 86400000          # milliseconds, as the services write their dates
+OPEN = "c610p"          # the outlook whose shapes a test makes up; the other three get one area over everything
+
+
+def box(x0, y0, x1, y1, **attributes):
+    return {"attributes": attributes, "geometry": {"rings": [[[x0, y0], [x0, y1], [x1, y1], [x1, y0], [x0, y0]]]}}
+
+
+def shape_reader(areas):
+    """The feature's functions that read NOAA's shapes, on their own, with the notebook's helpers they use. The service
+    answers with `areas`, and Missouri is a rectangle of 4 x 2 degrees."""
+    names = {"__file__": os.path.join(SECTIONS, "s01_setup.py")}
+    for file, wanted in (("s01_setup.py", None), ("s04_rain.py", {"polygons_at"}),
+                         ("s07_outlooks.py", {"cpc_k_class", "ms_date", "CPC_URLS", "CPC_PRODUCTS", "HAZARDS_URL"})):
+        path = os.path.join(SECTIONS, file)
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        if wanted:
+            tree.body = [n for n in tree.body if getattr(n, "name", None) in wanted
+                         or isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in wanted]
+        exec(compile(tree, path, "exec"), names)
+    np = names["np"]
+    lon, lat = np.meshgrid(names["GRID_LONS"], names["GRID_LATS"])
+    names.update(IN_STATE=(lon > -94) & (lon < -90) & (lat > 37) & (lat < 39), CELL_LONS=lon.ravel(), CELL_LATS=lat.ravel(),
+                 http_get=lambda *a, **k: {"features": [box(0, 0, 1, 1, start_date=DAY, end_date=5 * DAY, idp_filedate=DAY)]})
+    everywhere = [box(-97, 35, -88, 41, prob=60.0, cat="Above", start_date=DAY, end_date=DAY, fcst_date=DAY)]
+    period, layer = names["CPC_PRODUCTS"][OPEN]
+    names["exact_areas"] = lambda url, sub: areas if (url, sub) in (
+        (names["CPC_URLS"][period], layer), (names["HAZARDS_URL"], 7)) else everywhere
+    with open(FEATURE, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    tree.body = [n for n in tree.body if getattr(n, "name", None) in READS_SHAPES]
+    exec(compile(tree, FEATURE, "exec"), names)
+    return names
+
+
+def county(fips, lon, lat):
+    return {"fips": fips, "cx": lon, "cy": lat, "samples": [[lon, lat], [lon + 0.1, lat]]}
+
+
+class ShapesOfTheOutlooks(unittest.TestCase):
+    def test_every_cell_of_the_hazards_area_counts(self):
+        names = shape_reader([box(-94, 37, -93, 39, label="Severe Drought"), box(-91, 37, -90, 39, label="Critical Wildfire Risk")])
+        got = names["fetch_hazard_areas"]([county("1", -93.5, 38), county("2", -93.05, 38), county("3", -92.5, 38), county("4", -90.5, 38)])
+        inside = names["np"].asarray(got["grid"])[names["IN_STATE"]] >= 0
+        self.assertAlmostEqual(inside.mean(), 0.25, places=9)       # one of four degrees, to the cell
+        self.assertEqual(got["county"], {"1": True, "2": True, "3": False, "4": False})
+        self.assertEqual((got["start"], got["end"]), ("1970-01-02", "1970-01-06"))
+
+    def test_the_line_between_two_outlook_areas_is_no_class(self):
+        dates = {"start_date": DAY, "end_date": 5 * DAY, "fcst_date": DAY}
+        names = shape_reader([box(-94, 37, -92.004, 39, prob=33.0, cat="Above", **dates), box(-91.996, 37, -91, 39, prob=40.0, cat="Above", **dates)])
+        got = names["fetch_cpc_areas"]([county("1", -93, 38), county("gap", -92, 38), county("3", -91.5, 38), county("none", -90.5, 38)])
+        self.assertEqual({f: c[OPEN] for f, c in got["county"].items()},
+                         {"1": ["Above", 33.0], "gap": ["Above", 40.0], "3": ["Above", 40.0], "none": ["EC", None]})
+        self.assertEqual({c["c814t"][1] for c in got["county"].values()}, {60.0})
+        cells = names["np"].asarray(got["grids"][OPEN])[names["IN_STATE"]].tolist()
+        self.assertEqual({k: cells.count(k) / len(cells) for k in set(cells)}, {3: 0.75, 2: 0.25})     # leans wetter; no area
 
 
 def load(name):
@@ -56,6 +124,8 @@ class OutlookTab(unittest.TestCase):
 
     def test_periods_and_normals(self):
         for view, period in self.outlook["periods"].items():
+            if not period["start"] or not period["end"]:
+                continue            # the service gave no dates: the chart shows a sentence
             days = (date.fromisoformat(period["end"]) - date.fromisoformat(period["start"])).days + 1
             self.assertEqual(days, 5 if "610" in view else 7, view)
         for fips, normal in self.outlook["normal"].items():
@@ -77,6 +147,7 @@ class OutlookTab(unittest.TestCase):
             for view, kind in OUTLOOKS.items():
                 take, numbers = plain(by_view[view]["take_html"]), plain(by_view[view]["nums_html"])
                 self.assertIn(f"{kind} outlook for", numbers)
+                self.assertNotRegex(numbers, r"% chance(?! of)")        # "36% chance" alone reads as the chance of rain
                 other = "Temperature" if kind == "Precipitation" else "Precipitation"
                 self.assertNotIn(other, numbers)
                 self.assertNotIn("Drought Monitor", take + numbers)
@@ -96,7 +167,9 @@ class OutlookTab(unittest.TestCase):
         said = next((t for t in lines(STATEWIDE) if re.match(r"(\d+|No) count(y|ies)\b", t)), "")
         self.assertTrue(said.startswith(f"{len(inside) or 'No'} count"), said)
         for fips in self.counties:
-            start = "Drought risk area" if fips in inside else "Not in a drought risk area"
+            share = self.hazard["counties"][fips]["share"]
+            start = ("Not in a drought risk area" if fips not in inside else "Drought risk area at the edge of the county" if share == 0
+                     else "Drought risk area in part of the county" if share < 99.5 else "Drought risk area for")
             self.assertTrue(any(t.startswith(start) for t in lines(fips)), fips)
 
     def test_hover_words(self):

@@ -467,7 +467,8 @@ def report_numbers(place):
 def report_legend_html():
     """The legend in two columns on every screen (the page's own is one class per line on a desktop), so its nine lines
     leave room for the paragraph under it. The two programs' shapes, at the size of the colors, start a line of their
-    own. No date: the headline above says when the newest report is from."""
+    own. No date (the headline would repeat it, js/features/headline.js legendHead): 60 days of reports have no one
+    date, and the headline says when the place's newest report is from."""
     items = [(color, name, "3px") for name, color in REPORT_CONDITIONS]
     if any(r["condition"] is None for r in REPORTS):
         items.append((REPORT_NO_CONDITION_COLOR, NA, "3px"))

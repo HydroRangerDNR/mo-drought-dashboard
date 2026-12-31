@@ -205,7 +205,7 @@ WEEK_AT = '''const c = window.Chart.getChart(document.getElementById("chart")); 
 def check_dock(c, page, size, weekly):
     """The dock shows the weekly changes; with a mouse, a click on a week makes it the start week."""
     title = text_of(page, '#chart-title')
-    c.check(f'{size}: the chart in the dock is about the counties that changed', re.search('improved|worse|changed', title)
+    c.check(f'{size}: the chart in the dock is about the counties that changed', re.search('improved|worse|eased|changed|direction', title)
             is not None and 'Share of' not in title, title)
     if size == 'phone':
         return

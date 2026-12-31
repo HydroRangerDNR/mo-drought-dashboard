@@ -65,23 +65,24 @@ def palmer_spells(values):
 
 
 def palmer_now(s):
-    """Where a place stands: {"side": "dry", "wet" or "near", "months": how many in a row, "since": first month}, and
-    for a spell its lowest (dry) or highest (wet) month as "peak" and "peak_month". None without a latest value."""
+    """Where a place stands: {"side": "dry", "wet" or "near", "words": the latest value's class ("slightly dry"),
+    "months": how many in a row, "since": first month}, and for a spell its lowest (dry) or highest (wet) month as
+    "peak" and "peak_month". None without a latest value."""
     values = s["values"] if s else []
     if not values or values[-1] is None:
         return None
-    last = len(values) - 1
+    last, words = len(values) - 1, palmer_words(values[-1])
     spells = palmer_spells(values)
     if spells and spells[-1][1] == last:
         first = spells[-1][0]
         peak = max(range(first, last + 1), key=lambda i: (abs(values[i]), i))
-        return {"side": "dry" if values[last] < 0 else "wet", "months": last - first + 1,
+        return {"side": "dry" if values[last] < 0 else "wet", "words": words, "months": last - first + 1,
                 "since": month_after(s["first"], first), "peak": round(values[peak], 2),
                 "peak_month": month_after(s["first"], peak)}
     first = last
     while first > 0 and values[first - 1] is not None and abs(values[first - 1]) < PALMER_SPELL_SIZE:
         first -= 1
-    return {"side": "near", "months": last - first + 1, "since": month_after(s["first"], first)}
+    return {"side": "near", "words": words, "months": last - first + 1, "since": month_after(s["first"], first)}
 
 
 PALMER_NOW = {f: now for f, s in PALMER_SERIES.items() if (now := palmer_now(s))}
@@ -318,7 +319,7 @@ def rare_take(place):
     month = MONTHS[int(facts["month"][5:7]) - 1]
     if place is None:
         rare = [f for f in county_fips() if rare_class(rank_in_history(series_of(f, "pdsi"), RARE_MONTH)) == 0]
-        lead = (f"{len(rare)} {'county' if len(rare) == 1 else 'counties'} had one of the driest 5% of {month}s since "
+        lead = (f"{len(rare)} {'county had one of its' if len(rare) == 1 else 'counties had one of their'} driest 5% of {month}s since "
                 f"{RARE_FIRST_YEAR}, centered on {region_name(rare)}." if rare
                 else f"No county had one of its driest 5% of {month}s since {RARE_FIRST_YEAR}.")
         return lead + earlier_sentence("Missouri", facts) + record_sentence(facts)

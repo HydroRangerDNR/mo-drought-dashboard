@@ -1,9 +1,10 @@
-"""Browser test of the "How rare is this" map view (feature F5: pipeline/features/f_rare.py, site/js/features/rare.js).
+"""Browser test of the "How rare is this" map view (feature F5: pipeline/features/f_rare.py, site/js/features/rare.js,
+and its bottom chart site/js/dock/rare.js).
 
 It checks, at 1400x875, 1280x800 and 390x844: the Drought tab button (mouse and keyboard), the county colors against
-views/rare.json and the legend, the county tooltip line, the rail numbers (no overflow), and the Palmer chart since
-1895 (its file loads only when the view opens, decade labels, shaded spells at least 2 px wide with labels that do
-not overlap, the tooltip "Nov 1953" / "Palmer index: -6.29", and how fast it draws); also the owner's rules (no map
+views/rare.json and the legend, the county tooltip line, the rail numbers (no overflow), and the chart of the record
+since 1895 (its file loads once, round years on the axis, the droughts' names under the profile without overlaps, the
+tooltip "Nov 1953" / "Palmer index -6.29, drier than normal", and how fast it draws); also the owner's rules (no map
 movement on a click, hover names, a pop-up never covers the clicked county), no console errors and no NaN, null,
 undefined or None on screen. It also checks the context block (#rare-extra, in the right card's #data-extra or a
 floating card of its own): every number in it against an independent count in Python from the same chart file
@@ -43,56 +44,48 @@ START_S = 120          # page start and map drawing on a busy test machine (the 
 
 
 # ---------------------------------------------------------------------------------------------- page probes
-# The drawn chart: kind, number of values (before Chart.js thins the line), first value, axis labels with their pixels.
+# The drawn chart (site/js/dock/rare.js): kind, number of months in the record (its last dataset; the first is the dark
+# spells), first value, axis labels with their pixels.
 CHART_STATE = '''
   const canvas = document.getElementById("chart");
   const c = window.Chart.getChart(canvas);
   if (!c || canvas.hidden) return null;
-  const ds = c.data.datasets[0];
-  const values = ds._data || ds.data;
-  return { type: c.config.type, label: ds.label, count: values.length, first: values[0].y,
+  const values = c.data.datasets[c.data.datasets.length - 1].data;
+  return { type: c.config.type, count: values.length, first: values[0].y,
            ticks: c.scales.x.ticks.map((t) => ({ label: t.label, px: c.scales.x.getPixelForValue(t.value) })) };'''
 
-# Redraws the chart once while recording the shaded spells (fillRect in the marks' gray) and their labels (text drawn
-# above the plot), and times that redraw.
-MARKS_DRAWN = '''
+# Redraws the chart once, and times it, while recording the droughts' names: the text drawn at the foot of the plot.
+NAMES_DRAWN = '''
   const c = window.Chart.getChart(document.getElementById("chart"));
-  const ctx = c.ctx; const rects = []; const labels = [];
-  const fillRect = ctx.fillRect; const fillText = ctx.fillText;
-  ctx.fillRect = function (x, y, w, h) {
-    if (String(this.fillStyle).replace(/\\s/g, "") === "rgba(76,88,104,0.13)") rects.push({ x, w });
-    return fillRect.apply(this, arguments);
-  };
+  const ctx = c.ctx; const names = [];
+  const fillText = ctx.fillText;
   ctx.fillText = function (text, x, y) {
-    // the spell labels: 10 px, set on their bottom line (the axis labels are 11 px)
-    if (this.textBaseline === "bottom" && this.font.startsWith("10px")) {
+    if (y > c.chartArea.bottom - 3 && y < c.chartArea.bottom) {
       const w = this.measureText(text).width;
-      labels.push({ text, left: x - w / 2, right: x + w / 2 });
+      names.push({ text, left: x - w / 2, right: x + w / 2 });
     }
     return fillText.apply(this, arguments);
   };
   const t = performance.now();
   c.draw();
   const ms = performance.now() - t;
-  ctx.fillRect = fillRect; ctx.fillText = fillText;
-  return { rects, labels, ms };'''
+  ctx.fillText = fillText;
+  return { names, plot: [c.chartArea.left, c.chartArea.right], ms };'''
 
-# Moves the pointer onto the chart at the middle of a month and returns the tooltip's title and line.
+# Where the pointer goes to read one month of the record (its index in the chart file).
 TOOLTIP_AT = '''
   const canvas = document.getElementById("chart"); const c = window.Chart.getChart(canvas);
-  const day = Date.UTC({year}, {month}, 15) / 86400000;
   const r = canvas.getBoundingClientRect();
-  return {{ x: r.left + c.scales.x.getPixelForValue(day), y: r.top + (c.chartArea.top + c.chartArea.bottom) / 2 }};'''
+  return {{ x: r.left + c.scales.x.getPixelForValue({index}), y: r.top + (c.chartArea.top + c.chartArea.bottom) / 2 }};'''
 TOOLTIP_TEXT = '''
-  const c = window.Chart.getChart(document.getElementById("chart"));
-  const t = c.tooltip;
-  return t && t.opacity > 0 ? { title: (t.title || []).join(" "), line: ((t.body || [])[0] || { lines: [] }).lines.join(" ") } : null;'''
-# The tooltip's own wording for one month of the file (its callbacks), whatever point the thinned line keeps there.
+  const t = document.querySelector(".dock-tip");
+  return t && !t.hidden ? [...t.children].map((e) => e.textContent) : null;'''
+# The tooltip's own wording for one month of the file (its callbacks), whatever month the pointer's pixel falls on.
 def tooltip_words(page, index, value):
     return js(page, 'const c = window.Chart.getChart(document.getElementById("chart"));'
                     'const cb = c.options.plugins.tooltip.callbacks;'
-                    f'return {{ title: cb.title([{{ raw: {{ i: {index} }} }}]),'
-                    f' line: cb.label({{ dataset: {{ label: "Palmer index" }}, raw: {{ y: {json.dumps(value)} }} }}) }};')
+                    f'const raw = {{ x: {index}, y: {json.dumps(value)} }};'
+                    'return [cb.title([{ raw }]), ...cb.label({ raw })].filter(Boolean);')
 
 
 # Before a click: notes the time, then watches every frame for the chart with the whole record.
@@ -105,40 +98,23 @@ WATCH_CHART = '''
   document.addEventListener("click", () => { window.__rare.t0 = performance.now(); }, { capture: true, once: true });
   const tick = () => {
     const canvas = document.getElementById("chart"); const c = window.Chart.getChart(canvas);
-    const ds = c && !canvas.hidden && c.data.datasets[0]; const values = ds && (ds._data || ds.data);
+    const values = c && !canvas.hidden && c.data.datasets[c.data.datasets.length - 1].data;
     if (values && values.length === {count} && values[0].y === {first}) { window.__rare.ready = performance.now(); return; }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);'''
-# After it: click to drawn chart, the file's download, and its arrival to the drawn chart (ms).
+# After it: click to drawn chart (ms), and when the file came only with the click, its download and its arrival to the
+# drawn chart. The page loads the file ahead of time when it is idle, so those two are often missing.
 CHART_TIMES = '''
   const e = performance.getEntriesByType("resource").filter((x) => x.name.endsWith("{file}")).pop();
   const w = window.__rare;
-  return w && w.ready && e ? { total: w.ready - w.t0, download: e.responseEnd - e.startTime,
-                               after_file: w.ready - e.responseEnd, bytes: e.decodedBodySize } : null;'''
+  return w && w.ready ? { total: w.ready - w.t0, ...(e ? { download: e.responseEnd - e.startTime,
+                          after_file: w.ready - e.responseEnd, bytes: e.decodedBodySize } : {}) } : null;'''
 
 # Reading the chart file: milliseconds of JSON.parse on its text.
 PARSE_TIME = '''
   return fetch("data/{file}").then((r) => r.text()).then((text) => {
     const t = performance.now(); JSON.parse(text); return performance.now() - t; });'''
-
-# Where each labeled spell of the file would put its label: {label: [left, right]} in canvas pixels (the middle of the
-# spell, kept inside the canvas, as the chart does).
-LABEL_SPOTS = '''
-  const c = window.Chart.getChart(document.getElementById("chart"));
-  const ctx = c.ctx; ctx.save(); ctx.font = "10px " + getComputedStyle(document.body).fontFamily;
-  const day = (y, m) => Date.UTC(y, m, 1) / 86400000;
-  const out = {};
-  for (const mark of {marks}) {
-    if (!mark.label) continue;
-    const [y1, m1] = mark.from.split("-").map(Number); const [y2, m2] = mark.to.split("-").map(Number);
-    const center = (c.scales.x.getPixelForValue(day(y1, m1 - 1)) + c.scales.x.getPixelForValue(day(y2, m2))) / 2;
-    const w = ctx.measureText(mark.label).width;
-    const kept = Math.min(Math.max(center, w / 2 + 1), c.width - w / 2 - 1);
-    out[mark.label] = [kept - w / 2, kept + w / 2];
-  }
-  ctx.restore();
-  return out;'''
 
 # The fill color the map gives each county in the view: {fips: color}.
 MAP_COLORS = '''
@@ -199,7 +175,6 @@ def test_desktop(c, page, base, out, data):
     c.check('desktop: "How rare is this" is the Drought button after Evaporative demand',
             labels[labels.index('Evaporative demand') + 1] == 'How rare is this', labels)
     time.sleep(0.5)
-    c.check('desktop: the chart file is not loaded before the view opens', not requests, requests)
 
     # Open the view and time it until the whole record is drawn.
     first = chart['places'][STATEWIDE]['Palmer index'][0]
@@ -216,72 +191,49 @@ def test_desktop(c, page, base, out, data):
     c.check('desktop: opening the view draws the Palmer chart since 1895', drawn)
     c.check(f'desktop: chart drawn within {CHART_MS} ms of the click, file included',
             times.get('total', CHART_MS) < CHART_MS, times)
-    c.check(f'desktop: chart drawn within {AFTER_FILE_MS} ms of the file\'s arrival',
-            times.get('after_file', AFTER_FILE_MS) < AFTER_FILE_MS, times)
+    c.check(f'desktop: chart drawn within {AFTER_FILE_MS} ms of the file\'s arrival, when it came with the click',
+            times.get('after_file', 0) < AFTER_FILE_MS, times)
     c.check(f'desktop: the chart file is read in under {PARSE_MS} ms', (times.get('parse') or PARSE_MS) < PARSE_MS, times)
-    c.check('desktop: the chart file is loaded once, when the view opens', loads == 1, requests)
+    c.check('desktop: the chart file is loaded once (ahead of time or when the view opens)', loads == 1, requests)
     wait_map_idle(page, START_S)
     state = js(page, CHART_STATE)
-    c.check('desktop: a line chart of the Palmer index', state['type'] == 'line' and state['label'] == 'Palmer index',
-            state['type'])
+    c.check('desktop: the record is drawn as a filled line', state['type'] == 'line', state['type'])
     years = [int(t['label']) for t in state['ticks'] if re.fullmatch(r'\d{4}', str(t['label']))]
     gaps = [b['px'] - a['px'] for a, b in zip(state['ticks'], state['ticks'][1:])]
-    # The wide dock of the floating-card layout has room for a label every 5 years; a narrower chart every 10 or 20.
     step = years[1] - years[0] if len(years) > 1 else 0
-    c.check('desktop: date axis labeled every 5, 10 or 20 years, on round years',
+    c.check('desktop: date axis labeled every 10 or 20 years, on round years',
             len(years) >= 4 and len(years) == len(state['ticks'])
-            and len({b - a for a, b in zip(years, years[1:])}) == 1 and step in (5, 10, 20)
+            and len({b - a for a, b in zip(years, years[1:])}) == 1 and step in (10, 20)
             and all(y % step == 0 for y in years), [t['label'] for t in state['ticks']])
     c.check('desktop: axis labels at least 40 px apart', gaps and min(gaps) >= 40, gaps)
 
-    # Shaded spells and their labels, as drawn.
-    drawn_marks = js(page, MARKS_DRAWN)
-    c.check('desktop: every shaded spell of the file is drawn', len(drawn_marks['rects']) == len(chart['marks']),
-            f"{len(drawn_marks['rects'])} drawn, {len(chart['marks'])} in the file")
-    c.check('desktop: every shaded spell is at least 2 px wide',
-            drawn_marks['rects'] and min(r['w'] for r in drawn_marks['rects']) >= 1.99,
-            [round(r['w'], 2) for r in drawn_marks['rects']])
-    shown = sorted(drawn_marks['labels'], key=lambda l: l['left'])
-    file_labels = {m['label'] for m in chart['marks'] if m['label']}
-    c.check('desktop: spell labels come from the file and at least 3 fit',
-            len(shown) >= 3 and all(l['text'] in file_labels for l in shown), [l['text'] for l in shown])
-    c.check('desktop: spell labels do not overlap',
-            all(b['left'] >= a['right'] for a, b in zip(shown, shown[1:])),
-            [(l['text'], round(l['left']), round(l['right'])) for l in shown])
-    ranked = sorted((m for m in chart['marks'] if m.get('priority')), key=lambda m: m['priority'])
-    spots = js(page, LABEL_SPOTS.replace('{marks}', json.dumps(chart['marks'])))
-    names = {l['text'] for l in shown}
-    left_out_fairly = all(
-        any(spots[b['label']][0] - 4 < spots[m['label']][1] and spots[m['label']][0] < spots[b['label']][1] + 4
-            for b in ranked[:i] if b['label'] in names)
-        for i, m in enumerate(ranked) if m['label'] not in names)
-    c.check('desktop: the worst drought keeps its label, and a label is left out only where it would run into the '
-            'label of a worse drought', ranked and ranked[0]['label'] in names and left_out_fairly,
-            ([m['label'] for m in ranked], sorted(names)))
-    c.check(f'desktop: one redraw of the chart takes under {REDRAW_MS} ms', drawn_marks['ms'] < REDRAW_MS,
-            f"{drawn_marks['ms']:.0f} ms")
-    print(f'      measured: {json.dumps(times)}; redraw {drawn_marks["ms"]:.1f} ms; '
-          f'labels shown {[l["text"] for l in shown]}')
+    # The droughts named under the profile (tests/dock_checks/rare.py checks which spells are dark and the title).
+    drawn = js(page, NAMES_DRAWN)
+    shown = sorted(drawn['names'], key=lambda n: n['left'])
+    ranked = [m['label'] for m in sorted((m for m in chart['marks'] if m.get('priority')), key=lambda m: m['priority'])]
+    c.check('desktop: drought names come from the file and at least 5 fit, the worst one among them',
+            len(shown) >= 5 and all(n['text'] in ranked for n in shown) and ranked[0] in {n['text'] for n in shown},
+            [n['text'] for n in shown])
+    c.check('desktop: drought names stay in the plot and do not overlap',
+            all(b['left'] >= a['right'] for a, b in zip(shown, shown[1:]))
+            and shown and shown[0]['left'] >= drawn['plot'][0] and shown[-1]['right'] <= drawn['plot'][1] + 1,
+            [(n['text'], round(n['left']), round(n['right'])) for n in shown])
+    c.check(f'desktop: one redraw of the chart takes under {REDRAW_MS} ms', drawn['ms'] < REDRAW_MS, f"{drawn['ms']:.0f} ms")
+    print(f'      measured: {json.dumps(times)}; redraw {drawn["ms"]:.1f} ms; names shown {[n["text"] for n in shown]}')
 
-    # Tooltip: its words for November 1953 (statewide), and a real hover in 1953.
+    # Tooltip: its words for November 1953 (statewide), and a real hover there.
     index = chart['weeks'].index('1953-11-01')
     value = chart['places'][STATEWIDE]['Palmer index'][index]
     words = tooltip_words(page, index, value)
-    c.check('desktop: tooltip reads "Nov 1953" and "Palmer index: -6.29" (two decimals, as in the rail)',
-            words == {'title': 'Nov 1953', 'line': f'Palmer index: {value:.2f}'} and abs(value + 6.29) < 1e-9, words)
-    point = js(page, TOOLTIP_AT.format(year=1953, month=10))
+    c.check('desktop: tooltip reads "Nov 1953", "Palmer index -6.29, drier than normal" and the drought',
+            words == ['Nov 1953', f'Palmer index {value:.2f}, drier than normal', 'Drought of 1953-1957']
+            and abs(value + 6.29) < 1e-9, words)
+    point = js(page, TOOLTIP_AT.format(index=index))
     page.mouse.move(point['x'], point['y'])
     time.sleep(0.3)
     tip = js(page, TOOLTIP_TEXT)
-    ok = False
-    if tip:
-        m = re.fullmatch(r'([A-Z][a-z]{2}) (\d{4})', tip['title'])
-        months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-        if m:
-            key = f"{m.group(2)}-{months.index(m.group(1)) + 1:02d}-01"
-            v = chart['places'][STATEWIDE]['Palmer index'][chart['weeks'].index(key)]
-            ok = abs(int(m.group(2)) - 1953) <= 1 and tip['line'] == f'Palmer index: {v:.2f}'
-    c.check('desktop: hovering the chart in 1953 shows that month and its value with two decimals', ok, tip)
+    near = [tooltip_words(page, i, chart['places'][STATEWIDE]['Palmer index'][i]) for i in range(index - 12, index + 13)]
+    c.check('desktop: hovering the chart in 1953 shows a month of that year or the next and its value', tip in near, tip)
     page.screenshot(path=f'{out}/rare-01-desktop-statewide-tooltip.png')
     page.mouse.move(5, 5)
 

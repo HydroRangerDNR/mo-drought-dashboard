@@ -38,17 +38,17 @@ function monthAt(first, i) {
 }
 
 // before: the spell that ended the month before the latest one, if any.
-function titleOf(who, now, words, month, before) {
+function titleOf(who, now, month, before) {
   if (now.side === 'near') {
     return now.months > 1 ? `${who} has been near normal for ${now.months} months in a row`
       : `${who} came back to near normal in ${month}`;
   }
   if (now.months === 1) {
-    return `${who} turned ${words} in ${month}`
+    return `${who} turned ${now.words} in ${month}`
       + (before ? ` after ${plural(before.months, 'month')} ${before.side === 'dry' ? 'drier' : 'wetter'} than normal` : '');
   }
   return `${who}: ${now.side === 'dry' ? 'drier' : 'wetter'} than normal ${now.months} months in a row, `
-    + `${words === 'near normal' ? 'but ' : ''}${words} in ${month}`;
+    + `${now.words === 'near normal' ? 'but ' : ''}${now.words} in ${month}`;
 }
 
 // A bracket along each spell, on the empty side of the normal line, with how many months in a row it lasted: bold for the
@@ -119,7 +119,7 @@ export function build(place, [data]) {
   const words = place.phone ? SHORT_WORDS : SCALE_WORDS;
 
   return {
-    title: titleOf(who, now, wordsOf(classes, latest), month, spells.find((s) => s.to === shown - 2)),
+    title: titleOf(who, now, month, spells.find((s) => s.to === shown - 2)),
     note: place.statewide ? 'By month: the average of the county values (NOAA). 0 is normal for the place and season'
       : 'By month (NOAA). 0 is normal for the place and season',
     summary: `One step per month, ${label(0)} to ${label(shown - 1)}, down for drier than normal and up for wetter. Lowest `

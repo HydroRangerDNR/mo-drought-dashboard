@@ -109,8 +109,10 @@ class PalmerViews(unittest.TestCase):
         for fips, facts in self.rare["places"].items():
             values = self.record[fips]
             self.assertEqual(facts["value"], values[-1], fips)
+            rows = rows_of(self.panels[fips]["rare"]["nums_html"])
             if facts["side"] == "near":
                 self.assertLess(abs(values[-1]), 1, fips)
+                self.assertFalse([k for k in rows if k.startswith("Spells this")], fips)
                 continue
             sign = -1 if facts["side"] == "dry" else 1
             inside = {i for a, b in facts["spells"] for i in range(a, b + 1)}
@@ -118,6 +120,10 @@ class PalmerViews(unittest.TestCase):
             self.assertLessEqual(as_far, inside, f"{fips}: a month this far lies outside every spell")
             self.assertTrue(all(as_far & set(range(a, b + 1)) for a, b in facts["spells"]), f"{fips}: a spell never went as far")
             self.assertEqual(facts["spells"][-1][1], len(values) - 1, f"{fips}: the spell going on now is the last")
+            self.assertEqual(rows[f"Spells this {facts['side']} since 1895"], f"{len(facts['spells'])}, this one included", fips)
+            before = [m for i, m in enumerate(self.months) if i in as_far and i < facts["spells"][-1][0]]
+            said = rows[f"Last this {facts['side']} before"]
+            self.assertEqual(said[-4:], before[-1][:4] if before else "ever", f"{fips}: {said}")
 
     def test_words(self):
         for fips, views in self.panels.items():

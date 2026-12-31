@@ -283,7 +283,7 @@ def test_desktop(c, page, base, out, data):
     nums = text_of(page, '#nums')
     c.check('desktop: the rail shows the county\'s numbers',
             'How rare is this in Howell County' in nums and 'Palmer index, ' in nums
-            and 'In drought since 2000' in nums, nums)
+            and 'Spells this dry since 1895' in nums, nums)
     c.check('desktop: the chart line names the county', text_of(page, '#chart-title').startswith('Howell County'))
     page.mouse.move(5, 5)
     page.screenshot(path=f'{out}/rare-03-desktop-howell.png')

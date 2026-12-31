@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------- the two Palmer index views, each about its own data
 # "Palmer index" (pdsi) answers "how long has this been building?" and "How rare is this" (rare) answers "how does it
-# compare with the droughts since 1895?". This file writes their paragraphs, the Palmer view's numbers and hover words,
+# compare with the droughts since 1895?". This file writes their paragraphs and numbers, the Palmer view's hover words,
 # and the facts their bottom charts draw (site/js/dock/pdsi.js and rare.js). It downloads nothing: the monthly values
 # since 1895 come from f_rare.py (NOAA NCEI) and the latest month's county values from the notebook (PALMER, NOAA too).
 #
@@ -323,6 +323,30 @@ def rare_take(place):
     return (earlier_sentence(name, facts) + record_sentence(facts)).strip()
 
 
+def rare_card(place):
+    """The right card: where the latest month ranks among the same month of every year, for the Palmer index and for
+    precipitation (f_rare.py's ranks), and how many spells since 1895 got this dry or wet, as the chart draws them. The
+    label of the first row is fixed: headline.js finds the row by it. f_rare.py's own card also counted Drought Monitor
+    weeks since 2000; "longest run, 44 weeks" beside a drought of three years in the chart read as a contradiction."""
+    fips = place_fips(place)
+    facts, pdsi = RARE_FACTS.get(fips), series_of(fips, "pdsi")
+    if not facts:
+        return rare_numbers(place)      # the sentence for a place without a record
+    value, rank, record = value_in(pdsi, RARE_MONTH), rank_in_history(pdsi, RARE_MONTH), driest_on_record(pdsi, RARE_MONTH)
+    rows = [(f"Palmer index, {short_month(RARE_MONTH)}", f"{value:+.2f}, {rank_text(rank)}" if is_num(value) else NA,
+             is_rare_dry(rank)),
+            (f"Driest {short_month(RARE_MONTH)[:3]} since {RARE_FIRST_YEAR}", f"{record[0]} ({record[1]:+.2f})", False)]
+    for series, months in (("pcp3", 3), ("pcp12", 12)):
+        total, total_rank = value_in(series_of(fips, series), RARE_MONTH), rank_in_history(series_of(fips, series), RARE_MONTH)
+        rows.append((f"{months}-month precipitation", f"{inches(total)}, {rank_text(total_rank)}" if is_num(total) else NA,
+                     is_rare_dry(total_rank)))
+    if facts["side"] != "near":
+        rows.append((f"Spells this {facts['side']} since {RARE_FIRST_YEAR}", f"{len(facts['spells'])}, this one included", False))
+        rows.append((f"Last this {facts['side']} before", short_month(facts["last"]) if "last" in facts else "Never", False))
+    rule = small_html(RED_RULE) if any(r[2] for r in rows) else ""
+    return panel_html(head_html(f"How rare is this {'for' if place is None else 'in'} {place_name(place)}"), rows_html(rows), rule)
+
+
 def rare_chart_facts():
     """dock/rare.json: what the chart of the long record says about each place (its values are in charts/rare_palmer.json,
     f_rare.py): rare_facts with at most RARE_NAMED droughts and "earlier" only where the chart names them. "average": the
@@ -343,5 +367,5 @@ def rare_chart_facts():
 add_file("dock/pdsi.json", palmer_chart_file())
 add_file("dock/rare.json", rare_chart_facts())
 tailor_view("pdsi", take=palmer_take, numbers=palmer_numbers, hover=palmer_hover, hover_what=palmer_hover_what())
-# Its numbers (f_rare.py) and hover line (site/js/features/rare.js) are about this view already.
-tailor_view("rare", take=rare_take)
+# Its hover line (site/js/features/rare.js) is about this view already.
+tailor_view("rare", take=rare_take, numbers=rare_card)

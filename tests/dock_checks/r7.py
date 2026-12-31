@@ -41,5 +41,5 @@ def check(c, lab, base):
                 state[i] += [v] if v is not None else []
     c.check('r7: the title and the card name the last day with 0.25 in or more', not wrong, wrong[:3])
     c.check("r7: the last 7 days add up to the card's 7-day total (0.15 in, in 95% of places)", len(sums) <= 6, sums[:4])
-    off = [d for d, v, s in zip(days, file['rain']['29000'], state) if s and abs(v - sum(s) / len(s)) > 0.002]
+    off = [d for d, v, s in zip(days, file['rain']['29000'], state) if s and abs(v - sum(s) / len(s)) > 0.0101]
     c.check('r7: the statewide days are the mean of the counties', not off, off[:3])

@@ -96,6 +96,9 @@ export function build(place, [file]) {
   const xs = days.map((d, i) => i + 0.5);
   const is = (test) => xs.filter((x, i) => Number.isFinite(rain[i]) && test(rain[i]));
   const columns = rain.map((v, i) => ({ x: xs[i], from: i + 0.12, to: i + 0.88, y: v || 0 }));
+  // the gap is measured when it is long enough and every day in it is known; its amounts are small and give way to its words
+  const measured = last >= 0 && since >= SHORT_SPELL && !rain.slice(last).includes(null);
+  const labeled = measured ? columns.slice(0, last + 1) : columns;
   const dryDays = is((v) => v < WET).length;
   return {
     title: titleOf(place, days, rain, last),
@@ -150,11 +153,10 @@ export function build(place, [file]) {
         },
       },
       plugins: [
-        bands([{ from: count - WEEK, to: count, color: TINT, label: place.phone ? 'Last 7 days' : 'Last 7 days (the map)' }], 'x'),
+        bands([{ from: count - WEEK, to: count, color: TINT, label: `Last 7 days${place.phone ? '' : ' (the map)'}` }], 'x'),
         dryMarks(is((v) => v < WET)),
-        ...(last >= 0 && since >= SHORT_SPELL && !rain.slice(last).includes(null) ? [dryGap(last + 1, count, [`${since} days without 0.25 in`, `${since} days`])] : []),
-        // no amounts inside the gap: they are small, and its own words go there
-        amountLabels(columns.slice(0, last < 0 || since < SHORT_SPELL ? count : last + 1).filter((k) => k.y >= LABEL_FROM).map((k) => ({ ...k, text: fixed(k.y, 2) })), columns),
+        ...(measured ? [dryGap(last + 1, count, [`${since} days without 0.25 in`, `${since} days`])] : []),
+        amountLabels(labeled.filter((k) => k.y >= LABEL_FROM).map((k) => ({ ...k, text: fixed(k.y, 2) })), columns),
       ],
     }),
   };

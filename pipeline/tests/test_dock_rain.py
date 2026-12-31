@@ -116,8 +116,10 @@ class RainCharts(unittest.TestCase):
                 self.assertEqual(len(values), count)
                 self.assertTrue(all(v is None or 0 <= v < 25 for v in values), (name, fips))
         self.assertEqual(self.r7["days"], self.d120["days"][-30:])
-        self.assertEqual(self.r7["rain"][STATE], self.d120["rain"][STATE][-30:])
-        self.assertEqual(self.qpf["rain"][STATE], self.d120["rain"][STATE][-7:])
+        for fips in self.places:
+            self.assertEqual(self.qpf["rain"][fips], self.r7["rain"][fips][-7:], fips)
+            for shown, exact in zip(self.r7["rain"][fips], self.d120["rain"][fips][-30:]):
+                self.assertTrue(shown is exact or abs(shown - exact) < 0.0056, (fips, shown, exact))
 
     def test_files_are_small(self):
         for name in ("r7", "d120", "qpf"):

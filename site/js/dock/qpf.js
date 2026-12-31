@@ -32,7 +32,10 @@ function amountText([low, high, middle], statewide) {
   if (statewide) {
     return middle < 0.05 ? 'under 0.05 in' : `about ${fixed(middle, 1)} in`;
   }
-  return low < WET ? 'less than 0.01 in' : `${low} to ${high} in`;
+  if (low < WET) {
+    return 'less than 0.01 in';
+  }
+  return high > low ? `${low} to ${high} in` : `${low} in or more`;     // the highest band has no upper end
 }
 
 function titleOf(place, week, parts) {
@@ -159,28 +162,42 @@ export function build(place, [file]) {
   const weekStart = startOf(week.first);
   const now = rain.length ? startOf(file.days[file.days.length - 1]) + DAY_MS : weekStart;
   const inset = (1 - COLUMN) / 2;
-  const column = (start, end, more) => ({ from: day(start) + inset, to: day(end) - inset, room: day(end) - day(start), start, end, ...more });
+  // One column: its place in time, the days of width it has for its words, and what it shows.
+  const column = (start, end, more) => ({
+    from: day(start) + inset, to: day(end) - inset, room: day(end) - day(start), start, end, ...more,
+  });
+  const fellText = (v) => {
+    if (v === null) {
+      return 'No data yet';
+    }
+    if (v < WET) {
+      return statewide ? 'Almost no rain on average' : 'No rain';
+    }
+    return `${fixed(v, 2)} in fell${statewide ? ' on average' : ''}`;
+  };
   const fell = rain.map((v, i) => column(startOf(file.days[i]), startOf(file.days[i]) + DAY_MS, {
-    low: v, high: v, dry: !(v >= WET), missing: v === null, text: fixed(v || 0, 2),
-    says: v === null ? 'No data yet' : v >= WET ? `${fixed(v, 2)} in fell${statewide ? ' on average' : ''}` : statewide ? 'Almost no rain on average' : 'No rain',
-  })).map((k) => ({ ...k, label: phone ? '' : `${weekday(dayOf(k.start))}, ${shortDay(dayOf(k.start))}` }));
+    low: v, high: v, dry: !(v >= WET), missing: v === null, text: fixed(v || 0, 2), says: fellText(v),
+    label: `${weekday(file.days[i])}, ${shortDay(file.days[i])}`,
+  }));
   const coming = parts.map((p) => column(p.start, p.end, {
     low: p.range[0], high: p.range[1], dry: isDry(p.range), forecast: true, text: amountText(p.range, statewide),
     says: `Forecast: ${amountText(p.range, statewide)}`, label: datesOf(p, phone),
   }));
   const last = Math.max(day(weekStart) + 7, ...parts.map((p) => day(p.end)));
-  const total = { from: last + TOTAL_GAP, to: last + TOTAL_GAP + 1, room: 2, low: range[0], high: range[1], dry: isDry(range), forecast: true,
-    text: amountText(range, statewide), says: `Forecast: ${amountText(range, statewide)}`, label: phone ? 'Total' : 'All 7 days' };
+  const total = {
+    from: last + TOTAL_GAP, to: last + TOTAL_GAP + 1, room: 2, low: range[0], high: range[1], dry: isDry(range), forecast: true,
+    text: amountText(range, statewide), says: `Forecast: ${amountText(range, statewide)}`, label: phone ? 'Total' : 'All 7 days',
+  };
   const columns = [...fell, ...coming, total];
   const normal = week.normal[place.fips];
   if (phone) {     // room for a few dates only: the first day, the fourth, and the pairs of forecast days
-    fell.forEach((k, i) => { k.label = i === 0 ? shortDay(dayOf(k.start)) : i === 3 ? String(Number(dayOf(k.start).slice(8))) : ''; });
+    fell.forEach((k, i) => { k.label = { 0: shortDay(file.days[i]), 3: String(Number(file.days[i].slice(8))) }[i] || ''; });
     const pairs = coming.filter((k) => k.room > 1);
     coming.forEach((k) => { k.label = k === pairs[0] ? k.label : k.room > 1 ? k.label.replace(/^\w+ /, '') : ''; });
   }
   const first = Math.min(day(now), ...fell.map((k) => day(k.start)), day(weekStart));
   const whole = parts.every((p, i) => p.start === (i ? parts[i - 1].end : weekStart));
-  const spanOf = (k) => (k === total ? `All 7 days, ${hourAndDay(weekStart)} to ${hourAndDay(weekStart + 7 * DAY_MS)}`
+  const spanOf = (k) => (k === total ? `Week from ${hourAndDay(weekStart)} to ${hourAndDay(weekStart + 7 * DAY_MS)}`
     : k.forecast ? `${hourAndDay(k.start)} to ${hourAndDay(k.end)}` : daySpan(dayOf(k.start)));
   return {
     title: titleOf(place, week, parts),
@@ -194,7 +211,7 @@ export function build(place, [file]) {
         k === total ? 'forecast, all 7 days' : k.forecast ? 'forecast' : 'fell', k.low, k.high]) },
     config: chartConfig({
       type: 'scatter',
-      datasets: [{     // unseen points in the middle of the columns, for the tooltip: columns of different widths are drawn above
+      datasets: [{     // unseen points in the middle of the columns, for the tooltip (drawColumns draws the columns)
         data: columns.map((k) => ({ x: (k.from + k.to) / 2, y: k.high || 0, k })),
         pointRadius: 0,
         pointHoverRadius: 0,
@@ -222,8 +239,8 @@ export function build(place, [file]) {
         callbacks: {
           title: (items) => (items.length ? spanOf(items[0].raw.k) : ''),
           label: ({ raw: { k } }) => [k.says, ...(k.forecast && statewide && !k.dry
-            ? [`County average, between ${fixed(k.low, 2)} and ${fixed(k.high, 2)} in`] : []),
-          ...(k === total && Number.isFinite(normal) ? [`Normal week at this time of year: ${fixed(normal, 2)} in`] : [])],
+            ? [`Average between ${fixed(k.low, 2)} and ${fixed(k.high, 2)} in`] : []),
+          ...(k === total && Number.isFinite(normal) ? [`Normal for this week: ${fixed(normal, 2)} in`] : [])],
         },
       },
       plugins: [

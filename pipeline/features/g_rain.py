@@ -23,7 +23,6 @@ WET, GOOD_RAIN = 0.01, 0.25    # inches in a day: "it rained" (the map's first c
 SERVICE_LEFT, SERVICE_TOP = -14926889.0747, 7939478.9564    # corner of the map service's cells, web map meters
 SERVICE_CELL = 5369.914        # their size, meters
 FORECAST_PARTS = [1, 2, 3, 4, 5]   # WPC layers: day 1, day 2, day 3, days 4-5, days 6-7 (layer 11 is all 7 days)
-EVEN_GAP = 0.05                # inches from normal that count as "about normal", as below_text does
 ONE_DAY = dt.timedelta(days=1)
 
 
@@ -61,7 +60,8 @@ def rain_cell(lon, lat):
     turn = x / 6378137 + math.radians(105)
     half_colat = math.radians(45) - (math.atan(math.exp(y / 6378137)) - math.pi / 4)
     radius = 6371200 * (1 + math.sin(math.radians(60))) * math.tan(half_colat)
-    return (int((radius * math.cos(turn) - 3423783.69569394) / 4762.5), int((radius * math.sin(turn) + 1904912.11073866) / 4762.5))
+    return (int((radius * math.cos(turn) - 3423783.69569394) / 4762.5),
+            int((radius * math.sin(turn) + 1904912.11073866) / 4762.5))
 
 
 def fetch_rain_daily(counties):
@@ -136,14 +136,15 @@ run_source("forecast_days", "Rain forecast by day (WPC)", lambda: fetch_forecast
 
 
 # ---------------------------------------------------------------- the values
-RAIN_NORMALS = result("normals", "normals", {})
-RAIN_NORMALS = {**RAIN_NORMALS, STATE_FIPS: [mean_of([n[m] for n in RAIN_NORMALS.values()]) for m in range(12)]} if RAIN_NORMALS else {}
+MONTH_NORMALS = result("normals", "normals", {})
+if MONTH_NORMALS:
+    MONTH_NORMALS = {**MONTH_NORMALS, STATE_FIPS: [mean_of([n[m] for n in MONTH_NORMALS.values()]) for m in range(12)]}
 
 
 def normal_week_ahead(fips, mornings):
     """Normal rain (inches) for the days ending on these mornings, from each month's 1991-2020 normal spread evenly over
     its days, as fetch_rain_history does: the NWS files have no normals for days to come. None without normals."""
-    normals = RAIN_NORMALS.get(fips)
+    normals = MONTH_NORMALS.get(fips)
     return sum(normals[d.month - 1] / pd.Period(d, "M").days_in_month for d in mornings) if normals else None
 
 
@@ -173,7 +174,13 @@ def daily_rain():
     return mornings, *tables
 
 
+def rain_values(values, digits):
+    return [round(v, digits) if is_num(v) else None for v in values]
+
+
 MORNINGS, DAILY, DAILY_NORMAL = daily_rain()
+# The days as the charts show them, in hundredths of an inch, so "0.25 in or more" is true of the number on screen.
+SHOWN = {f: rain_values(days, 2) for f, days in DAILY.items()}
 
 
 def normal_past(fips, days):
@@ -182,15 +189,10 @@ def normal_past(fips, days):
     return sum(values) if len(values) == days and all(is_num(v) for v in values) else None
 
 
-def rounded(values, digits=3):
-    return [round(v, digits) if is_num(v) else None for v in values]
-
-
 def last_good_rain(fips):
-    """(the day it began, days since) of the newest day with GOOD_RAIN or more in the r7 chart's 30 days; None without."""
-    values = (DAILY.get(fips) or [])[-R7_DAYS:]
-    since = next((n for n, v in enumerate(reversed(values)) if is_num(v) and v >= GOOD_RAIN), None)
-    return None if since is None else (MORNINGS[-1] - (since + 1) * ONE_DAY, since)
+    """The newest day with GOOD_RAIN or more in the r7 chart's 30 days, by the date it starts; None without one."""
+    recent = zip(MORNINGS[-R7_DAYS:], (SHOWN.get(fips) or [])[-R7_DAYS:])
+    return max((morning - ONE_DAY for morning, v in recent if is_num(v) and v >= GOOD_RAIN), default=None)
 
 
 # ---------------------------------------------------------------- the forecast by day
@@ -261,27 +263,26 @@ def write_chart_files():
     places = [STATE_FIPS] + list(BY_FIPS)
     starts = [(d - ONE_DAY).isoformat() for d in MORNINGS]
     if starts:
-        month = {f: [DAILY[f][-R7_DAYS + i] for i in range(R7_DAYS)] for f in BY_FIPS}
+        month = {f: SHOWN[f][-R7_DAYS:] for f in places}
         spread = []     # statewide, per day: counties with any rain, with a good rain, and the county with the most
         for i in range(R7_DAYS):
-            seen = {f: v[i] for f, v in month.items() if is_num(v[i])}
+            seen = {f: month[f][i] for f in BY_FIPS if is_num(month[f][i])}
             most = max(seen, key=seen.get) if seen else None
             spread.append([sum(1 for v in seen.values() if v >= WET), sum(1 for v in seen.values() if v >= GOOD_RAIN),
-                           BY_FIPS[most]["county_name"], round(seen[most], 2)] if seen else None)
-        add_file("dock/r7.json", {"days": starts[-R7_DAYS:], "rain": {f: rounded(DAILY[f][-R7_DAYS:]) for f in places},
-                                  "spread": spread})
-        add_file("dock/d120.json", {"days": starts, "rain": {f: rounded(DAILY[f]) for f in places},
-                                    "normal": {f: rounded(DAILY_NORMAL[f]) for f in places}})
+                           BY_FIPS[most]["county_name"], seen[most]] if seen else None)
+        add_file("dock/r7.json", {"days": starts[-R7_DAYS:], "rain": month, "spread": spread})
+        add_file("dock/d120.json", {"days": starts, "rain": {f: rain_values(DAILY[f], 3) for f in places},
+                                    "normal": {f: rain_values(DAILY_NORMAL[f], 3) for f in places}})
     if FORECAST:
         mornings = week_mornings()
         add_file("dock/qpf.json", {
-            "days": starts[-7:], "rain": {f: rounded(DAILY[f][-7:]) for f in places} if starts else {},
+            "days": starts[-7:], "rain": {f: SHOWN[f][-7:] for f in places} if starts else {},
             "issued": result("forecast", "issued"),
             "parts": [{"start": utc(p["start"]).isoformat(), "end": utc(p["end"]).isoformat(),
                        "range": {f: part_range(p, f) for f in places}} for p in PARTS],
             "week": {"first": (mornings[0] - ONE_DAY).isoformat(),
                      "range": {f: week_range(f) for f in places if week_range(f)},
-                     "normal": {f: round(normal_week_ahead(f, mornings), 3) for f in places if f in RAIN_NORMALS},
+                     "normal": {f: round(normal_week_ahead(f, mornings), 3) for f in places if f in MONTH_NORMALS},
                      "against": {f: against_normal(f) for f in places if against_normal(f)},
                      "wettest": {f: wettest_part(f) for f in places if wettest_part(f)}}})
 
@@ -301,11 +302,7 @@ def ranked(key):
     return sorted((RAIN[f][key], f) for f in BY_FIPS if is_num((RAIN.get(f) or {}).get(key)))
 
 
-def ordinal(n):
-    return f"{n}{'th' if 10 < n % 100 < 14 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
-
-
-def rank_text(key, fips):
+def rain_rank(key, fips):
     """'8th driest' of the counties, or '3rd wettest' in the upper half; None without a value."""
     order = [f for _, f in ranked(key)]
     if fips not in order:
@@ -318,13 +315,13 @@ def rank_text(key, fips):
 def rank_sentence(key, fips):
     """'Compared with normal, it is the driest of the 115 counties.' The middle third gets no rank."""
     order = [f for _, f in ranked(key)]
-    rank, middle = rank_text(key, fips), abs(order.index(fips) + 0.5 - len(order) / 2) <= len(order) / 6
+    rank, middle = rain_rank(key, fips), abs(order.index(fips) + 0.5 - len(order) / 2) <= len(order) / 6
     return ("Compared with normal, the county is "
             + ("near the middle of the" if middle else f"the {rank[0].lower() + rank[1:]} of the") + f" {len(order)} counties.")
 
 
 def rank_rows(key, fips):
-    rank = rank_text(key, fips)
+    rank = rain_rank(key, fips)
     return [(f"Rank among {len(ranked(key))} counties", rank, False)] if rank else []
 
 
@@ -428,7 +425,7 @@ def good_rain_text(fips):
     last = last_good_rain(fips)
     if not DAILY.get(fips):
         return NA
-    return day_text(last[0]) if last else f"None in {R7_DAYS} days"
+    return day_text(last) if last else f"None in {R7_DAYS} days"
 
 
 def r7_take(place):
@@ -482,7 +479,7 @@ def r7_hover(place):
         return ["No 7-day rain total today"]
     last = last_good_rain(place["fips"])
     return ["County average: no rain" if now < WET else f"County average: {inches(now)}",
-            f"Last day with 0.25 in or more: {day_text(last[0])}" if last else
+            f"Last day with 0.25 in or more: {day_text(last)}" if last else
             f"No day with 0.25 in or more in {R7_DAYS} days" if DAILY.get(place["fips"]) else None]
 
 
@@ -589,7 +586,10 @@ def qpf_numbers(place):
     if place is not None and FORECAST:
         rows.append(("Missouri average", f"about {week_range(STATE_FIPS)[2]:.1f} in", False))
     whole_days = all(utc(p["start"]).hour == 12 for p in PARTS)     # false between two forecast runs, see the chart's note
-    days = group_html("By day, each from 6 AM to 6 AM" if whole_days else "By day") + rows_html([(part_days(p), part_text(p, fips), False) for p in PARTS]) if PARTS and week else ""
+    days = ""
+    if PARTS and week:
+        days = group_html("By day, each from 6 AM to 6 AM" if whole_days else "By day") + rows_html(
+            [(part_days(p), part_text(p, fips), False) for p in PARTS])
     return panel_html(head_html(f"Rain forecast: {'Missouri, county average' if place is None else place['county_name']}"),
                       shares_html("qpf", place), rows_html(rows), days)
 

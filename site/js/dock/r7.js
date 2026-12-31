@@ -13,7 +13,7 @@ const LABEL_FROM = 0.1;            // inches: amounts worth a label
 const SHORT_SPELL = 3;             // days: a shorter gap since the last good rain is not worth measuring
 
 // The gap since the last good rain, drawn at the height of 0.25 in: no column in it reaches that line.
-function dryGap(from, to, text) {
+function dryGap(from, to, texts) {
   return {
     id: 'dryGap',
     afterDatasetsDraw(c) {
@@ -33,7 +33,8 @@ function dryGap(from, to, text) {
       });
       ctx.stroke();
       ctx.font = `600 11.5px ${FONT_FAMILY}`;
-      if (ctx.measureText(text).width <= x1 - x0 - 4) {
+      const text = texts.find((words) => ctx.measureText(words).width <= x1 - x0 - 4);
+      if (text) {
         ctx.fillStyle = NAVY;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
@@ -69,9 +70,11 @@ function daySays(place, file, i, value) {
       ...(Number.isFinite(state) ? [`Missouri average: ${fixed(state, 2)} in`] : [])];
   }
   const [wet, good, county, most] = file.spread[i];
+  if (!wet) {
+    return ['No rain in any county'];
+  }
   return [value < WET ? 'Almost no rain on average' : `${fixed(value, 2)} in on average`,
-    `Rain in ${plural(wet, 'county', 'counties')}, 0.25 in or more in ${good}`,
-    ...(most >= WET ? [`Most: ${county}, ${fixed(most, 2)} in`] : [])];
+    `Rain in ${plural(wet, 'county', 'counties')}, 0.25 in or more in ${good}`, `Most: ${county}, ${fixed(most, 2)} in`];
 }
 
 export function build(place, [file]) {
@@ -92,14 +95,15 @@ export function build(place, [file]) {
   return {
     title: titleOf(place, days, rain, last),
     note: 'NWS daily rain, as on the map. A day runs from 6 AM to 6 AM',
-    key: [{ color: '#FFFFFF', text: 'No rain', mark: 'dot' }],
+    key: [{ color: '#FFFFFF', text: place.statewide ? 'Almost no rain' : 'No rain', mark: 'dot' }],
     summary: `Daily rain, ${shortDay(days[0])} to ${shortDay(days[count - 1])}: ${plural(dryDays, 'day')} without rain, most `
       + `${fixed(Math.max(...seen), 2)} in on ${shortDay(days[rain.indexOf(Math.max(...seen))])}. `
       + `${last < 0 ? 'No day' : `Last day`} with 0.25 in or more${last < 0 ? '' : `: ${shortDay(days[last])}`}.`,
     table: { columns: ['day, from 6 AM', 'rain, in'], rows: days.map((d, i) => [d, rain[i]]) },
     config: chartConfig({
       datasets: [{
-        data: rain.map((v, i) => ({ x: xs[i], y: v !== null && v >= WET ? v : v === null ? null : 0, i })),
+        // a wet day with a trace is drawn a little taller than it is, so it can be seen; the tooltip has its amount
+        data: rain.map((v, i) => ({ x: xs[i], y: v === null ? null : v < WET ? 0 : Math.max(v, top * 0.03), i })),
         backgroundColor: rain.map((v) => rainClass(place.meta, v || 0)[0]),
         hoverBackgroundColor: rain.map((v) => rainClass(place.meta, v || 0)[0]),
         borderColor: EDGE,
@@ -107,7 +111,6 @@ export function build(place, [file]) {
         borderWidth: rain.map((v) => (v >= WET ? 1 : 0)),
         barPercentage: 1,
         categoryPercentage: 0.76,
-        minBarLength: rain.map((v) => (v >= WET ? 3 : 0)),
       }],
       x: {
         type: 'linear',
@@ -129,7 +132,7 @@ export function build(place, [file]) {
       },
       y: {
         min: 0,
-        max: top * 1.16,
+        max: top * (place.phone ? 1.3 : 1.16),     // room for the amounts
         ticks: { callback: (v) => (v === 0 ? '0 in' : `${v} in`) },
         afterBuildTicks: (scale) => {
           scale.ticks = [0, top >= 3 ? Math.floor(top) : top >= 1 ? 1 : 0.5].map((value) => ({ value }));
@@ -142,10 +145,11 @@ export function build(place, [file]) {
         },
       },
       plugins: [
-        bands([{ from: count - WEEK, to: count, color: TINT, label: place.phone ? '7 days' : 'Last 7 days (the map)' }], 'x'),
+        bands([{ from: count - WEEK, to: count, color: TINT, label: place.phone ? 'Last 7 days' : 'Last 7 days (the map)' }], 'x'),
         dryMarks(is((v) => v < WET)),
-        ...(last >= 0 && since >= SHORT_SPELL ? [dryGap(last + 1, count, `${since} days`)] : []),
-        amountLabels(columns.filter((k) => k.y >= LABEL_FROM).map((k) => ({ ...k, text: fixed(k.y, 2) })), columns),
+        ...(last >= 0 && since >= SHORT_SPELL ? [dryGap(last + 1, count, [`${since} days without 0.25 in`, `${since} days`])] : []),
+        // no amounts inside the gap: they are small, and its own words go there
+        amountLabels(columns.slice(0, last < 0 || since < SHORT_SPELL ? count : last + 1).filter((k) => k.y >= LABEL_FROM).map((k) => ({ ...k, text: fixed(k.y, 2) })), columns),
       ],
     }),
   };

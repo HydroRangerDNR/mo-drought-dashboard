@@ -240,6 +240,16 @@ def against_normal(fips):
     return "more" if week[0] > normal else "less" if week[1] < normal else "about"
 
 
+def wettest_part(fips):
+    """[index of the part with the most rain in the forecast, whether it brings most of the week's rain]; None when no part
+    has rain or two are alike."""
+    middles = [part_range(p, fips)[2] for p in PARTS]
+    top = max(middles, default=0)
+    if top < WET or middles.count(top) > 1:
+        return None
+    return [middles.index(top), top >= 0.6 * sum(middles)]
+
+
 # ---------------------------------------------------------------- chart files
 def write_chart_files():
     places = [STATE_FIPS] + list(BY_FIPS)
@@ -266,7 +276,8 @@ def write_chart_files():
             "week": {"first": (mornings[0] - ONE_DAY).isoformat(),
                      "range": {f: week_range(f) for f in places if week_range(f)},
                      "normal": {f: round(normal_week_ahead(f, mornings), 3) for f in places if f in RAIN_NORMALS},
-                     "against": {f: against_normal(f) for f in places if against_normal(f)}}})
+                     "against": {f: against_normal(f) for f in places if against_normal(f)},
+                     "wettest": {f: wettest_part(f) for f in places if wettest_part(f)}}})
 
 
 # ---------------------------------------------------------------- words
@@ -531,9 +542,9 @@ def about_text(middle):
 
 
 def part_days(part):
-    """'Thu, Dec 31' or 'Sun-Mon, Jan 3-4': the dates on which the part's days begin."""
-    first = utc(part["start"]).astimezone(CENTRAL).date()
-    last = utc(part["end"]).astimezone(CENTRAL).date() - ONE_DAY
+    """'Thu, Dec 31' or 'Sun-Mon, Jan 3-4': the dates most of the part's hours fall on. (Between two forecast runs a part
+    can start at 00:00 UTC, 6 PM the evening before; its UTC dates are the right ones then too.)"""
+    first, last = utc(part["start"]).date(), utc(part["end"]).date() - ONE_DAY
     if first >= last:
         return f"{first:%a}, {day_text(first)}"
     return f"{first:%a}-{last:%a}, {range_text(first, last)}"
@@ -541,14 +552,6 @@ def part_days(part):
 
 def part_text(part, fips):
     return about_text(part_range(part, fips)[2]) if fips == STATE_FIPS else band_text(part["band"][fips])
-
-
-def wettest_part(fips):
-    """The part of the week with the most rain in the forecast, None when every part is dry or two are alike."""
-    middles = sorted(((part_range(p, fips)[2], i) for i, p in enumerate(PARTS)), reverse=True)
-    if not middles or middles[0][0] < WET or (len(middles) > 1 and middles[0][0] == middles[1][0]):
-        return None
-    return PARTS[middles[0][1]]
 
 
 VERDICT = {"more": "more than", "less": "less than", "about": "about the same as"}
@@ -564,7 +567,7 @@ def qpf_take(place):
         said.append(f"That is {VERDICT[against]} a normal week at this time of year, {normal:.2f} in.")
     best = wettest_part(fips)
     if best:
-        said.append(f"Most of it is expected {part_days(best)}.")
+        said.append(f"{'Most of it is' if best[1] else 'The most rain in one stretch is'} expected {part_days(PARTS[best[0]])}.")
     if place is None:
         top = max(FORECAST.values())
         most = [f for f, v in FORECAST.items() if v == top]
@@ -596,7 +599,7 @@ def qpf_hover(place):
     normal, best = normal_week_ahead(fips, week_mornings()), wettest_part(fips)
     return [f"Most of the county: {band_text(FORECAST[fips])[0].lower() + band_text(FORECAST[fips])[1:]}"
             + (f" (normal week {normal:.2f} in)" if normal else ""),
-            f"Wettest: {part_days(best)}" if best else None]
+            f"Wettest: {part_days(PARTS[best[0]])}" if best else None]
 
 
 # ---------------------------------------------------------------- the four views

@@ -95,6 +95,16 @@
   outline-offset: -3px;
 }
 
+/* On a navy (picked) view button the blue ring alone is too faint (2.45:1), so a white ring is drawn just inside it:
+   the white shows against the navy and the blue against the white card. Both are drawn inside the button, so the
+   scrolling row on a phone does not cut them off. */
+.pills-view .pill[aria-checked="true"]:focus-visible,
+.views-row > .pill[aria-pressed="true"]:focus-visible {
+  outline: 2px solid #FFFFFF;
+  outline-offset: -5px;
+  box-shadow: inset 0 0 0 3px var(--esri-blue);
+}
+
 /* The mode buttons in the chart dock (the Drought Monitor playback, and feature modules' buttons there): a tinted bar
    of buttons, the active one navy. */
 .dock-modes {
@@ -210,4 +220,37 @@
 
 .btn-primary:hover {
   background: #2B4E7F;
+}
+
+/* ------------------------------------------------------------------ skip link and main landmark */
+/* The main landmark only names the region for screen readers: it draws no box, so the cards inside it are placed by
+   the layout as before (layout.css, mobile.css). */
+.main {
+  display: contents;
+}
+
+/* "Skip to the summary": hidden until it gets the keyboard focus, then shown at the top left over the top bar. */
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 8px;
+  left: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #FFFFFF;
+  font-weight: 650;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* The white ring shows on the navy link and the blue one around it on the white top bar. */
+.skip-link:focus-visible {
+  outline: 2px solid #FFFFFF;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 3px var(--esri-blue);
 }

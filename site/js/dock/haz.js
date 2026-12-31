@@ -1,6 +1,224 @@
-// Not written yet: returning null keeps the topic's chart.
-export const files = [];
+// The hazards outlook, days 3-7: which counties are in its drought risk area, and what is the drought there now? One
+// square per county, grouped by the county's Drought Monitor category today, filled purple by the share of the county
+// that is in the risk area. The groups make the outlook's own rule plain: the area marks places already in severe drought (D2)
+// or worse; it does not say drought will spread. Values: dock/haz.json (pipeline/features/g_outlook.py).
+import { chartConfig, shortDay, plural, INK, INK2, NAVY, FONT_FAMILY } from './tools.js';
 
-export function build() {
-  return null;
+export const files = ['dock/haz.json'];
+
+// name: with room for two lines of words; brief: for one line; short: on a phone; title: in the chart's title.
+const GROUPS = [
+  { now: -1, name: 'No dryness', brief: 'No dryness', title: 'no dryness', short: 'None' },
+  { now: 0, name: 'Abnormally dry (D0)', brief: 'Abnormally dry (D0)', title: 'abnormally dry, D0', short: 'D0' },
+  { now: 1, name: 'Moderate drought (D1)', brief: 'Moderate (D1)', title: 'moderate drought, D1', short: 'D1' },
+  { now: 2, name: 'Severe drought (D2)', brief: 'Severe (D2)', title: 'severe drought, D2', short: 'D2' },
+  { now: 3, name: 'Extreme drought (D3)', brief: 'Extreme (D3)', title: 'extreme drought, D3', short: 'D3' },
+  { now: 4, name: 'Exceptional drought (D4)', brief: 'Exceptional (D4)', title: 'exceptional drought, D4', short: 'D4' },
+  { now: null, name: 'No Drought Monitor data', brief: 'No data', title: '', short: 'No data' },
+];
+const LINE = 14;          // px, a line of words
+const GAP = 2;            // px between squares
+const EDGE = 4;           // px around the drawing
+const LOW = 110;          // px: a dock lower than this (a short laptop window) gets one line of words per group
+// "Jan 2-6", or "Dec 30-Jan 3" across months.
+function daysText(file) {
+  if (!file.start || !file.end) {
+    return 'days 3-7';
+  }
+  const [a, b] = [shortDay(file.start), shortDay(file.end)];
+  return a.split(' ')[0] === b.split(' ')[0] ? `${a}-${b.split(' ')[1]}` : `${a}-${b}`;
+}
+
+const isWhole = (county) => county.share !== null && county.share >= 99.5;
+
+// "all of the county", "about 24% of the county", "less than 1% of the county".
+function coverText(county) {
+  if (county.share === null) {
+    return 'part of the county';
+  }
+  return `${isWhole(county) ? 'all' : county.share < 1 ? 'less than 1%' : `about ${Math.round(county.share)}%`} of the county`;
+}
+
+// How many counties of a group the area reaches: "Area reaches all 15", "Area reaches 2 of 16", "Area reaches none of 50".
+function reachText(group) {
+  const inside = group.counties.filter((county) => county.in).length;
+  const n = group.counties.length;
+  return `Area reaches ${inside === n ? `all ${n}` : `${inside || 'none'} of ${n}`}`;
+}
+
+function titleOf(place, file, inside, severe) {
+  const days = daysText(file);
+  if (place.statewide) {
+    if (!inside.length) {
+      return `No Missouri county is in the drought risk area for ${days}`;
+    }
+    const both = severe.filter((c) => c.in).length;
+    if (!severe.length) {
+      return `The drought risk area for ${days} reaches ${plural(inside.length, 'county', 'counties')}`;
+    }
+    if (severe.length === 1) {
+      return `The one county in severe drought or worse is ${both ? 'in' : 'outside'} the risk area for ${days}`;
+    }
+    const who = both === severe.length ? `all ${severe.length}` : `${both} of ${severe.length}`;
+    return `The risk area for ${days} reaches ${who} counties already in severe drought or worse`;
+  }
+  const county = file.counties[place.fips];
+  const now = GROUPS.find((group) => group.now === county.now).title;
+  const where = !county.in ? 'outside' : isWhole(county) ? 'in' : 'partly in';
+  return `${place.name}${now ? ` (${now})` : ''} is ${where} the risk area for ${days}`;
+}
+
+// ------------------------------------------------------------------ the layout
+// Where every square goes, in px: the largest squares with which all groups fit side by side. pick: the county the
+// reader chose; its square is at the bottom of its group's first column, so its name fits under it.
+function layout(groups, width, height, pick, { phone, low }) {
+  const top = (low ? 1 : 2) * LINE + 9;
+  const bottom = pick && !low ? LINE + 3 : 1;
+  const least = phone ? 44 : low ? 135 : 152;   // the width of a group's words
+  const between = phone || low ? 8 : 16;
+  let size = phone ? 14 : 34;
+  let rows;
+  const columns = (group) => Math.ceil(group.counties.length / rows);
+  const wide = (group) => Math.max(least, columns(group) * size);
+  do {
+    size -= 0.5;
+    rows = Math.max(1, Math.floor((height - top - bottom) / size));
+  } while (size > 5 && groups.reduce((sum, g) => sum + wide(g), 0) + between * (groups.length - 1) > width);
+  const squares = [];
+  let x = 1;
+  groups.forEach((group) => {
+    group.x = x;
+    group.wide = Math.max(phone ? 30 : 60, columns(group) * size - GAP);
+    const list = [...group.counties];
+    const at = list.findIndex((c) => c.fips === pick);
+    if (at >= 0) {
+      list.splice(Math.min(rows, list.length) - 1, 0, list.splice(at, 1)[0]);
+    }
+    list.forEach((county, i) => squares.push({
+      x: x + Math.floor(i / rows) * size + (size - GAP) / 2, y: top + (i % rows) * size + (size - GAP) / 2, county,
+    }));
+    x += wide(group) + between;
+  });
+  return { squares, side: size - GAP };
+}
+
+// The groups' words with a bar in the Drought Monitor's color, and the squares, filled from the bottom by the share of
+// the county that is in the risk area.
+function drawing({ groups, squares, side, purple, colors, pick, phone, low, name }) {
+  return {
+    id: 'hazardSquares',
+    beforeDatasetsDraw(c) {
+      const { ctx, scales: { x, y } } = c;
+      const text = (words, px, py, bold, color = INK) => {
+        ctx.font = `${bold ? '600 ' : ''}${phone ? 10.5 : 12}px ${FONT_FAMILY}`;
+        ctx.fillStyle = color;
+        ctx.fillText(words, px, py);
+      };
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      ctx.font = `600 ${phone ? 10.5 : 12}px ${FONT_FAMILY}`;
+      groups.forEach((group) => {
+        const left = x.getPixelForValue(group.x);
+        const inside = group.counties.filter((county) => county.in).length;
+        const of = `${inside} of ${group.counties.length}`;
+        if (low) {
+          text(`${group.brief}: ${of}`, left, y.getPixelForValue(LINE / 2), true);
+        } else {
+          text(phone ? group.short : group.name, left, y.getPixelForValue(LINE / 2), true);
+          text(phone ? of : reachText(group), left, y.getPixelForValue(1.5 * LINE), false, inside ? INK : INK2);
+        }
+        const barTop = y.getPixelForValue((low ? 1 : 2) * LINE + 1);
+        ctx.fillStyle = colors[group.now] || '#FFFFFF';
+        ctx.strokeStyle = INK2;
+        ctx.lineWidth = 0.7;
+        ctx.fillRect(left, barTop, group.wide, 4);
+        ctx.strokeRect(left, barTop, group.wide, 4);
+      });
+      squares.forEach(({ x: cx, y: cy, county }) => {
+        const [x0, y0] = [x.getPixelForValue(cx) - side / 2, y.getPixelForValue(cy) - side / 2];
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(x0, y0, side, side);
+        if (county.in) {
+          const share = county.share === null ? 100 : county.share;
+          const tall = Math.max(1.5, (side * share) / 100);
+          ctx.fillStyle = purple;
+          ctx.fillRect(x0, y0 + side - tall, side, tall);
+        }
+        const picked = county.fips === pick;
+        ctx.strokeStyle = picked ? NAVY : county.in ? INK : '#8A97A6';
+        ctx.lineWidth = picked ? 2.6 : 0.8;
+        ctx.strokeRect(x0, y0, side, side);
+        if (picked && !low) {
+          const most = c.width - 6 - ctx.measureText(name).width;   // a name near the right edge moves left
+          text(name, Math.min(x0 - 1, most), y0 + side + LINE / 2 + 3, true, NAVY);
+        }
+      });
+      ctx.restore();
+    },
+  };
+}
+
+// ------------------------------------------------------------------ the chart
+export function build(place, [file]) {
+  const all = file ? Object.entries(file.counties).map(([fips, county]) => ({ fips, ...county })) : [];
+  if (!all.length || (!place.statewide && !file.counties[place.fips])) {
+    return { title: `${place.name}: hazards outlook`, empty: 'The hazards outlook could not be downloaded today. See Sources.' };
+  }
+  const nameOf = (fips) => place.counties.get(fips).county_name;
+  const inside = all.filter((county) => county.in);
+  const severe = all.filter((county) => county.now !== null && county.now >= 2);
+  const groups = GROUPS.map((group) => ({
+    ...group,
+    counties: all.filter((county) => county.now === group.now)
+      .sort((a, b) => b.in - a.in || (b.share || 0) - (a.share || 0) || nameOf(a.fips).localeCompare(nameOf(b.fips))),
+  })).filter((group) => group.counties.length);
+  const pick = place.statewide ? null : place.fips;
+  const low = !place.phone && place.height < LOW;
+  const [width, height] = [place.width - 2 * EDGE, place.height - 2 * EDGE];
+  const { squares, side } = layout(groups, width, height, pick, { phone: place.phone, low });
+  const purple = place.meta.view_classes.haz[0][0];
+  const colors = Object.fromEntries(place.meta.view_classes.dm.map(([color], index) => [index, color]));
+  const now = (county) => GROUPS.find((group) => group.now === county.now).name;
+  return {
+    title: titleOf(place, file, inside, severe),
+    note: 'One square per county, filled by its share in the risk area',
+    key: [{ color: purple, text: 'In the risk area' }, { color: '#FFFFFF', text: 'Outside' }],
+    summary: `${plural(inside.length, 'county', 'counties')} of ${all.length} ${inside.length === 1 ? 'is' : 'are'} at least partly in the drought risk area for ${daysText(file)}. By Drought `
+      + `Monitor category now: ${groups.map((g) => `${g.name}, ${g.counties.filter((c) => c.in).length} of ${g.counties.length}`).join('; ')}.`,
+    table: {
+      columns: ['county', 'Drought Monitor category now', `in the drought risk area ${daysText(file)}`, 'share of the county in it (%)'],
+      rows: all.map((county) => [nameOf(county.fips), now(county), county.in ? 'yes' : 'no', county.share === null ? 'Not available' : county.share]),
+    },
+    config: chartConfig({
+      type: 'scatter',
+      datasets: [{
+        data: squares,
+        pointStyle: 'rect',
+        radius: side / Math.SQRT2,
+        hoverRadius: side / Math.SQRT2,
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+        borderColor: 'rgba(0, 0, 0, 0)',
+        hoverBackgroundColor: 'rgba(0, 0, 0, 0)',
+        hoverBorderColor: NAVY,
+        hoverBorderWidth: 2,
+        clip: false,
+      }],
+      options: { layout: { padding: EDGE, autoPadding: false } },   // so one unit of the scales is one px
+      x: { type: 'linear', display: false, min: 0, max: width, offset: false },
+      y: { type: 'linear', display: false, min: 0, max: height, reverse: true, offset: false },
+      interaction: { mode: 'nearest', intersect: true },
+      tooltip: {
+        callbacks: {
+          title: ([hit]) => nameOf(hit.raw.county.fips),
+          label: ({ raw: { county } }) => [
+            county.in ? `In the risk area for ${daysText(file)}: ${coverText(county)}` : `Outside the risk area for ${daysText(file)}`,
+            `Drought Monitor now: ${now(county)}`,
+          ],
+        },
+      },
+      plugins: [drawing({ groups, squares, side, purple, colors, pick, phone: place.phone, low, name: pick && nameOf(pick) })],
+    }),
+    placeOf: ({ index }) => ({ fips: squares[index].county.fips }),
+    elementsOf: ({ fips }) => squares.flatMap((square, index) => (square.county.fips === fips ? [{ datasetIndex: 0, index }] : [])),
+  };
 }

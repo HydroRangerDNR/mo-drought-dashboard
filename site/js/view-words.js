@@ -48,6 +48,11 @@ function textLine(text, className) {
   return line;
 }
 
+// A map class in words that stand alone: the legend's "5th-10th" is "5th-10th percentile" here.
+function classWords(label) {
+  return String(label).replace(/\d(?:st|nd|rd|th)(?![-\w])(?! percentile)/, '$& percentile');
+}
+
 // The class of a "counties" view (one color per county): [color, label], or null until its file is in.
 function countyClass(view, fips) {
   if (!classFiles.has(view)) {
@@ -80,9 +85,9 @@ export function countyLines(county, spot) {
   const lines = [];
   const cls = viewKind(view) === 'counties' ? countyClass(view, county.fips) : null;
   if (spot && !isMissing(spot.label)) {
-    lines.push(swatchLine(spot.color, `${spot.label} here`));
+    lines.push(swatchLine(spot.color, classWords(spot.label).replace(/ \(|$/, ' here$&')));   // "90-110% here (near normal)"
   } else if (cls) {
-    lines.push(swatchLine(cls[0], cls[1]));
+    lines.push(swatchLine(cls[0], classWords(cls[1])));
   }
   ((said.fips || {})[county.fips] || []).forEach((line) => lines.push(textLine(line)));
   if (said.what) {

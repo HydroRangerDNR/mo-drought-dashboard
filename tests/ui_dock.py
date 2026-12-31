@@ -540,6 +540,7 @@ def check_phone_taps(c, browser, _, base, out, errors):
     takes it away; the first tap on a chart's bar points, the second picks."""
     page = new_page(browser, {'width': 390, 'height': 844}, errors, has_touch=True, is_mobile=True, device_scale_factor=2)
     open_view(page, base, 'Rain', 'p30')
+    boxes = {f['properties']['fips']: f['properties']['bbox'] for f in fetch(base, 'counties.geojson')['features']}
     bad = []
     for fips in (CALLAWAY, '29091', '29119', '29163'):
         at = county_at(page, fips)
@@ -547,9 +548,9 @@ def check_phone_taps(c, browser, _, base, out, errors):
         page.wait_for_timeout(700)
         b = js(page, BOXES)
         page.screenshot(path=os.path.join(out, f'phone-tap-{fips}.png'))
-        size = js(page, f'''const m = window.droughtMap; const f = m.querySourceFeatures("counties").find((x) => x.properties.fips === "{fips}");
-          const [w, s, e, n] = JSON.parse(f.properties.bbox); const a = m.project([w, n]); const b = m.project([e, s]);
-          const r = m.getContainer().getBoundingClientRect(); return [r.left + a.x, r.top + a.y, r.left + b.x, r.top + b.y];''')
+        size = js(page, f'''const m = window.droughtMap; const [w, s, e, n] = {json.dumps(boxes[fips])};
+          const a = m.project([w, n]); const b = m.project([e, s]); const r = m.getContainer().getBoundingClientRect();
+          return [r.left + a.x, r.top + a.y, r.left + b.x, r.top + b.y];''')
         if not b['tip'] or not inside(b['tip'], b['window']) or overlap(b['tip'], size) \
                 or any(overlap(b['tip'], box) for box in b['cards'] + b['buttons']):
             bad.append((fips, b, size))

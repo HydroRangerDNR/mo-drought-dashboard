@@ -1,14 +1,15 @@
 """Browser test of "Better or worse", the Drought Monitor change map (site/js/features/change.js).
 
 The expected numbers are worked out here in Python from data/dm_weekly.json (each county's worst category per week,
--1 for none): the steps from the start week to the latest week, the five classes, the counts and the headline. At
-1400 x 875, 1280 x 800 and 390 x 844 it checks: the button (in the Drought topic only, pressed while on), the default
-start (4 weeks before the latest map) in the page link, every county's color against its class, the Drought Monitor
-shapes hidden under the change map, the headline and the legend counts, the quick picks (12 weeks, 12 months) and the
-week picker, the "changed most" lists, a county click (selects, keeps the mode, never moves the map, the county lines
-then and now), the hover tooltip (desktop sizes), a shared link with change= and county=, the numbers in the data card,
-the dock (the mode's own chart, no look-back buttons, a click on a week makes it the start week), and the ways out
-(another view, Esc), keyboard focus kept on the quick pick, week picker or ranked county used. Also no NaN, null, undefined or None on screen, the card within the
+-1 for none, null for no value; weeks with no value for any county are left out): the steps from the start week to the
+latest week, the five classes, the counts and the headline. At 1400 x 875, 1280 x 800 and 390 x 844 it checks: the
+button (in the Drought topic only, pressed while on), the default start (4 weeks before the latest map) in the page link,
+every county's color against its class, the Drought Monitor shapes hidden under the change map, the headline and the
+legend counts, the quick picks (12 weeks, 12 months; their words fit) and the week picker, the "changed most" lists, a
+county click (selects, keeps the mode, never moves the map, the county lines then and now), the hover tooltip (desktop
+sizes), a shared link with change= and county=, the numbers in the data card, the dock (the mode's own chart, no
+look-back buttons, a click on a week makes it the start week), and the ways out (another view, Esc), keyboard focus kept
+on the quick pick, week picker or ranked county used. Also no NaN, null, undefined or None on screen, the card within the
 page width, and no console errors. Screenshots go to --out.
 
 Usage (from the repository root, with the site served locally):
@@ -18,6 +19,7 @@ Usage (from the repository root, with the site served locally):
 Exit code 0 when every check passes, 1 otherwise.
 """
 import argparse
+import datetime as dt
 import json
 import os
 import re
@@ -52,18 +54,29 @@ def day_text(iso):
     return f'{MONTHS[month - 1]} {day}, {year}'
 
 
-def category(values, i):
-    return values[i] if isinstance(values[i], int) else -1
+def known_weeks(weekly):
+    """The file without the weeks that have no value for any county, as the page uses it."""
+    keep = [i for i in range(len(weekly['weeks'])) if any(v[i] is not None for v in weekly['county_worst'].values())]
+    return {**weekly, 'weeks': [weekly['weeks'][i] for i in keep],
+            'county_worst': {f: [v[i] for i in keep] for f, v in weekly['county_worst'].items()}}
+
+
+def steps_of(values, start):
+    """Categories moved from the start week to the latest one (negative is better), or None when one has no value."""
+    return None if values[start] is None or values[-1] is None else values[-1] - values[start]
 
 
 def expected(weekly, start):
     """For a start week index: {fips: steps}, the class counts and the headline the page should show."""
-    last = len(weekly['weeks']) - 1
-    steps = {f: category(v, last) - category(v, start) for f, v in weekly['county_worst'].items()}
+    steps = {f: steps_of(v, start) for f, v in weekly['county_worst'].items()}
+    unknown = [f for f in steps if steps[f] is None]
+    steps = {f: s for f, s in steps.items() if s is not None}
     counts = {label: sum(1 for s in steps.values() if fits(s)) for label, _, fits in CLASSES}
+    if unknown:
+        counts['Not available'] = len(unknown)
     improved = sum(1 for s in steps.values() if s < 0)
     worse = sum(1 for s in steps.values() if s > 0)
-    back = last - start
+    back = (dt.date.fromisoformat(weekly['weeks'][-1]) - dt.date.fromisoformat(weekly['weeks'][start])).days // 7
     period = ('In the last 12 months' if start == 0 else 'In the last week' if back == 1
               else f'In the last {back} weeks' if back <= 12 else f'Since {day_text(weekly["weeks"][start])}')
     if not improved and not worse:
@@ -152,17 +165,31 @@ def check_state(c, page, size, where, weekly, start):
 
 
 def check_lists(c, page, size, want, weekly):
-    """The "Improved most" list: the counties with the most steps better, by name among ties (wide pages only)."""
+    """The "Improved most" list: the counties with the most steps better, by name among ties, and the list of counties in
+    drought in the same category as then, with its count (wide pages only)."""
     names = {f['properties']['fips']: f['properties']['county_name'] for f in counties['features']}
     better = sorted((s, names[f]) for f, s in want['steps'].items() if s < 0)[:5]
     shown = js(page, '''return [...document.querySelectorAll(".change-lists .change-rank")].slice(0, 5)
                          .map((b) => b.firstChild.textContent);''')
     c.check(f'{size}: "Improved most" lists {[n for _, n in better]}', shown == [n for _, n in better], shown)
+    same = sum(1 for f, s in want['steps'].items() if s == 0 and weekly['county_worst'][f][-1] >= 1)
+    title = f'In drought, same category as then: {same} {"county" if same == 1 else "counties"}'
+    titles = page.locator('.change-lists .change-list-title').all_text_contents()
+    c.check(f'{size}: "{title}"', title in titles if same else not any('same category' in t for t in titles), titles)
+
+
+QUICK_FIT = '''return [...document.querySelectorAll(".change-quick-btn")].map((b) => (
+  { text: b.textContent, one_line: b.scrollHeight <= b.clientHeight + 1, whole: b.scrollWidth <= b.clientWidth + 1 }));'''
+
+
+def check_quick_picks(c, page, size):
+    fits = js(page, QUICK_FIT)
+    c.check(f'{size}: the words of the quick picks fit their buttons', all(b['one_line'] and b['whole'] for b in fits), fits)
 
 
 def check_numbers(c, page, size, weekly, start):
     """The mode's own numbers take the place of the Drought Monitor's, and the dock's look-back buttons are away."""
-    now, then = ([category(v, i) for v in weekly['county_worst'].values()] for i in (len(weekly['weeks']) - 1, start))
+    now, then = ([v[i] for v in weekly['county_worst'].values() if v[i] is not None] for i in (-1, start))
     text = ' '.join(page.locator('.change-numbers').text_content().split())
     want = [f'{sum(k >= least for k in then)} then, {sum(k >= least for k in now)} now' for least in (1, 3)]
     c.check(f'{size}: the numbers count the counties in drought then and now', all(w in text for w in want), [text, want])
@@ -192,12 +219,10 @@ def check_dock(c, page, size, weekly):
 
 
 def check_hover(c, page, size, weekly, start):
-    last = len(weekly['weeks']) - 1
     values = weekly['county_worst'][HOWELL]
-    then, now = category(values, start), category(values, last)
-    code = lambda k: f'D{k}' if k >= 0 else 'none'
-    steps = now - then
-    words = 'No change' if not steps else \
+    then, now, steps = values[start], values[-1], steps_of(values, start)
+    code = lambda k: 'not available' if k is None else f'D{k}' if k >= 0 else 'none'
+    words = 'Change not available' if steps is None else 'No change' if not steps else \
         f'{abs(steps)} {"category" if abs(steps) == 1 else "categories"} {"better" if steps < 0 else "worse"}'
     line = f'{words}: {code(then)} then, {code(now)} now'
     point = screen_point(page, county_center(page, HOWELL))
@@ -223,8 +248,8 @@ def check_county(c, page, size, weekly, start, out):
     smoke.popup_closed(page)
     last = len(weekly['weeks']) - 1
     values = weekly['county_worst'][BOONE]
-    then, now = category(values, start), category(values, last)
-    words = lambda k: f'D{k} {weekly["words"][k]}' if k >= 0 else 'No drought'
+    then, now = values[start], values[-1]
+    words = lambda k: 'Not available' if k is None else f'D{k} {weekly["words"][k]}' if k >= 0 else 'No drought'
     text = text_of(page, '.change-county') if page.locator('.change-county').count() else ''
     c.check(f'{size}: the card gives Boone County then and now',
             text.startswith('Boone County') and f'{day_text(weekly["weeks"][start])}: {words(then)}' in text
@@ -315,6 +340,7 @@ def run_size(c, page, size, out, weekly):
     want = check_state(c, page, size, 'default (4 weeks)', weekly, last - 4)
     fits = card_fits(page)
     c.check(f'{size}: the card fits the page width', fits[0] >= 0 and fits[1] <= fits[2] and fits[3], fits)
+    check_quick_picks(c, page, size)
     if size != 'phone':
         check_lists(c, page, size, want, weekly)
     check_numbers(c, page, size, weekly, last - 4)
@@ -359,7 +385,7 @@ def main():
     args = parser.parse_args()
     smoke_base = args.base if args.base.endswith('/') else args.base + '/'
     os.makedirs(args.out, exist_ok=True)
-    weekly = fetch_json(smoke_base, 'data/dm_weekly.json')
+    weekly = known_weeks(fetch_json(smoke_base, 'data/dm_weekly.json'))
     counties = fetch_json(smoke_base, 'data/counties.geojson')
     last = len(weekly['weeks']) - 1
     for back in (4, 12, last):

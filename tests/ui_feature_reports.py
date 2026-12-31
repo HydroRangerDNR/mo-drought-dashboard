@@ -284,9 +284,9 @@ def check_rail(c, page, name, stack, points):
 
 def check_statewide_rail(c, page, name):
     text = u.text_of(page, '#nums')
-    c.check(f'{name}: statewide rail shows the counts by condition, what the reports are about and the counties with the '
-            'most dry reports', re.match(r'^\d+ condition reports? in the last 60 days', text) is not None
-            and 'What the dry reports are about' in text and 'Counties with the most dry reports' in text
+    c.check(f'{name}: statewide rail shows the counts by condition, what the reports are about and what the places that '
+            'report often said first and say now', re.match(r'^\d+ condition reports? in the last 60 days', text) is not None
+            and 'What the dry reports are about' in text and 'Places with 4 or more reports, first and newest' in text
             and len(bar_colors(page)) >= 1, text[:200])
     fits = u.js(page, 'const n = document.querySelector(".rail-nums"); return n.scrollHeight <= n.clientHeight + 1;')
     if name == 'desktop':

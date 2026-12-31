@@ -69,7 +69,8 @@ function titleOf(place, file, inside, severe) {
 }
 
 // ------------------------------------------------------------------ the layout
-// Where every square goes, in px: the largest squares with which all groups fit side by side. pick: the county the
+// Where every square goes, in px: the largest squares with which all groups fit side by side. Done again whenever the
+// chart gets a new size (the dock's line of words changes its height, and the printed page has its own). pick: the county the
 // reader chose; its square is at the bottom of its group's first column, so its name fits under it (a low dock and a
 // phone have no room for the name; the square's thick frame and the title say it).
 function layout(groups, width, height, pick, { phone, low }) {
@@ -95,9 +96,11 @@ function layout(groups, width, height, pick, { phone, low }) {
     if (at >= 0) {
       list.splice(Math.min(rows, list.length) - 1, 0, list.splice(at, 1)[0]);
     }
-    list.forEach((county, i) => squares.push({
-      x: x + Math.floor(i / rows) * size + (size - GAP) / 2, y: top + (i % rows) * size + (size - GAP) / 2, county,
-    }));
+    list.forEach((county, i) => {
+      const [left, down] = [x + Math.floor(i / rows) * size, top + (i % rows) * size];
+      const half = (size - GAP) / 2;
+      squares.push({ left, top: down, x: (left + half) / width, y: (down + half) / height, county });   // x, y: of the scales, 0 to 1
+    });
     x += wide(group) + between;
   });
   return { squares, side: size - GAP };
@@ -105,11 +108,19 @@ function layout(groups, width, height, pick, { phone, low }) {
 
 // The groups' words with a bar in the Drought Monitor's color, and the squares, filled from the bottom by the share of
 // the county that is in the risk area.
-function drawing({ groups, squares, side, purple, colors, pick, phone, low, name }) {
+function drawing({ groups, laid, purple, colors, pick, phone, low, name }) {
   return {
     id: 'hazardSquares',
+    beforeUpdate(c) {
+      Object.assign(laid, layout(groups, c.width - 2 * EDGE, c.height - 2 * EDGE, pick, { phone, low }));
+      const [squares] = c.data.datasets;
+      squares.data = laid.squares;
+      squares.radius = laid.side / Math.SQRT2;
+      squares.hoverRadius = squares.radius;
+    },
     beforeDatasetsDraw(c) {
-      const { ctx, scales: { x, y } } = c;
+      const { ctx } = c;
+      const { side } = laid;
       const text = (words, px, py, bold, color = INK) => {
         ctx.font = `${bold ? '600 ' : ''}${phone ? 10.5 : 12}px ${FONT_FAMILY}`;
         ctx.fillStyle = color;
@@ -119,24 +130,24 @@ function drawing({ groups, squares, side, purple, colors, pick, phone, low, name
       ctx.textBaseline = 'middle';
       ctx.font = `600 ${phone ? 10.5 : 12}px ${FONT_FAMILY}`;
       groups.forEach((group) => {
-        const left = x.getPixelForValue(group.x);
+        const left = EDGE + group.x;
         const inside = group.counties.filter((county) => county.in).length;
         const of = `${inside} of ${group.counties.length}`;
         if (low) {
-          text(`${group.brief}: ${of}`, left, y.getPixelForValue(LINE / 2), true);
+          text(`${group.brief}: ${of}`, left, EDGE + LINE / 2, true);
         } else {
-          text(phone ? group.short : group.name, left, y.getPixelForValue(LINE / 2), true);
-          text(phone ? of : reachText(group), left, y.getPixelForValue(1.5 * LINE), false, inside ? INK : INK2);
+          text(phone ? group.short : group.name, left, EDGE + LINE / 2, true);
+          text(phone ? of : reachText(group), left, EDGE + 1.5 * LINE, false, inside ? INK : INK2);
         }
-        const barTop = y.getPixelForValue((low ? 1 : 2) * LINE + 1);
+        const barTop = EDGE + (low ? 1 : 2) * LINE + 1;
         ctx.fillStyle = colors[group.now] || '#FFFFFF';
         ctx.strokeStyle = INK2;
         ctx.lineWidth = 0.7;
         ctx.fillRect(left, barTop, group.wide, 4);
         ctx.strokeRect(left, barTop, group.wide, 4);
       });
-      squares.forEach(({ x: cx, y: cy, county }) => {
-        const [x0, y0] = [x.getPixelForValue(cx) - side / 2, y.getPixelForValue(cy) - side / 2];
+      laid.squares.forEach(({ left, top, county }) => {
+        const [x0, y0] = [EDGE + left, EDGE + top];
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(x0, y0, side, side);
         if (county.in) {
@@ -175,8 +186,7 @@ export function build(place, [file]) {
   })).filter((group) => group.counties.length);
   const pick = place.statewide ? null : place.fips;
   const low = !place.phone && place.height < LOW;
-  const [width, height] = [place.width - 2 * EDGE, place.height - 2 * EDGE];
-  const { squares, side } = layout(groups, width, height, pick, { phone: place.phone, low });
+  const laid = layout(groups, place.width - 2 * EDGE, place.height - 2 * EDGE, pick, { phone: place.phone, low });
   const purple = place.meta.view_classes.haz[0][0];
   const colors = Object.fromEntries(place.meta.view_classes.dm.map(([color], index) => [index, color]));
   const now = (county) => GROUPS.find((group) => group.now === county.now).name;
@@ -193,10 +203,8 @@ export function build(place, [file]) {
     config: chartConfig({
       type: 'scatter',
       datasets: [{
-        data: squares,
+        data: laid.squares,
         pointStyle: 'rect',
-        radius: side / Math.SQRT2,
-        hoverRadius: side / Math.SQRT2,
         backgroundColor: 'rgba(0, 0, 0, 0)',
         borderColor: 'rgba(0, 0, 0, 0)',
         hoverBackgroundColor: 'rgba(0, 0, 0, 0)',
@@ -204,9 +212,9 @@ export function build(place, [file]) {
         hoverBorderWidth: 2,
         clip: false,
       }],
-      options: { layout: { padding: EDGE, autoPadding: false } },   // so one unit of the scales is one px
-      x: { type: 'linear', display: false, min: 0, max: width, offset: false },
-      y: { type: 'linear', display: false, min: 0, max: height, reverse: true, offset: false },
+      options: { layout: { padding: EDGE, autoPadding: false } },
+      x: { type: 'linear', display: false, min: 0, max: 1, offset: false },
+      y: { type: 'linear', display: false, min: 0, max: 1, reverse: true, offset: false },
       interaction: { mode: 'nearest', intersect: true },
       tooltip: {
         callbacks: {
@@ -217,9 +225,9 @@ export function build(place, [file]) {
           ],
         },
       },
-      plugins: [drawing({ groups, squares, side, purple, colors, pick, phone: place.phone, low, name: pick && nameOf(pick) })],
+      plugins: [drawing({ groups, laid, purple, colors, pick, phone: place.phone, low, name: pick && nameOf(pick) })],
     }),
-    placeOf: ({ index }) => ({ fips: squares[index].county.fips }),
-    elementsOf: ({ fips }) => squares.flatMap((square, index) => (square.county.fips === fips ? [{ datasetIndex: 0, index }] : [])),
+    placeOf: ({ index }) => ({ fips: laid.squares[index].county.fips }),
+    elementsOf: ({ fips }) => laid.squares.flatMap((square, index) => (square.county.fips === fips ? [{ datasetIndex: 0, index }] : [])),
   };
 }

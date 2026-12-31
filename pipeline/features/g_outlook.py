@@ -214,7 +214,9 @@ def outlook_card(place, view):
     counties are at each step, and what normal is."""
     kind, other = OUTLOOK_KIND[view], OUTLOOK_PAIR[view]
     name = "Missouri" if place is None else place["county_name"]
-    parts = [shares_html(view, place), head_html(f"{kind} outlook for {name}"),
+    # the bar of map shares goes to the legend (js/story-legend.js); one color all over is not worth a bar
+    several = sum(share >= 0.05 for share in grid_shares(view, place) or []) > 1
+    parts = [shares_html(view, place) if several else "", head_html(f"{kind} outlook for {name}"),
              group_html(f"{kind}, chance vs normal" + (" (most counties)" if place is None else "")),
              outlook_rows_html([outlook_row(place, v) for v in (view, other)])]
     steps = STEPS[view]
@@ -370,7 +372,7 @@ def hazard_card(place):
         return panel_html(head, empty_html(NA))
     color, label = VIEW_CLASSES["haz"][0]
     share = hazard_share(None) if place is None else HAZARD_SHARE[place["fips"]]
-    bar = "" if share is None else bar_html([(color, label, share), ("#FFFFFF", "Outside risk areas", 100 - share)])
+    bar = "" if share is None or not 0.5 <= share < 99.5 else bar_html([(color, label, share), ("#FFFFFF", "Outside risk areas", 100 - share)])
     line = lambda text: f'<div style="padding:1px 0 4px">{esc(text)}</div>'      # noqa: E731
     if place is None:
         n = len(HAZARD_FIPS)

@@ -21,6 +21,7 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const SLAB = 2.2;            // half the thickness (in percent) of the block of a "near normal" outlook
 const CALENDAR_SHARE = 0.62; // of the width; the counties' dots get the rest
 const GAP = 22;              // px between the two parts
+const SCALE_WIDTH = 75;      // px, about what the scale's words and the padding take of the width
 const LOW = 110;             // px: a dock lower than this (a short laptop window) gets one-line labels and smaller dots
 
 const lower = (text) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -187,7 +188,7 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
 }
 
 // The line of even odds under the blocks, the gap between the two parts, and how many counties each row of dots is.
-function linesPlugin(rows, split) {
+function linesPlugin(laid, split) {
   return {
     id: 'outlookLines',
     beforeDatasetsDraw(c) {
@@ -210,7 +211,7 @@ function linesPlugin(rows, split) {
     afterDatasetsDraw(c) {
       c.ctx.save();
       let above = -Infinity;       // rows run from the top down; words closer than a line of text move apart
-      (split ? rows : []).forEach((row) => {
+      (split ? laid.rows : []).forEach((row) => {
         above = Math.max(c.scales.y.getPixelForValue(row.at), above + 12);
         words(c.ctx, row.text, c.scales.counties.getPixelForValue(row.end) + 10, above, fontOf(11.5, row.bold));
       });
@@ -221,9 +222,11 @@ function linesPlugin(rows, split) {
 
 // Every county as a dot at the height of its chance, in two lines of dots per step. Near even odds there is no room for
 // all the rows at their exact heights: the near-normal counties stand just under the line when others stand just above
-// it (or over it, when others hang below), and rows that would touch are moved outward. px: the width of the dots'
-// part; perPercent: how many px one percent of the scale is.
-function countyDots(file, view, place, px, perPercent, radius) {
+// it (or over it, when others hang below), and rows that would touch are moved outward. Worked out again whenever the
+// chart gets a new size. width, height: of the chart, px; percents: how much of the scale is drawn. x runs from 0 to 1.
+function countyDots(file, view, place, { width, height, percents, radius }) {
+  const px = (width - SCALE_WIDTH) * (1 - CALENDAR_SHARE);
+  const perPercent = (height - 38) / percents;       // 38 px: the days under the plot, and the padding
   const steps = file.steps[view];
   const byStep = steps.map(() => []);
   Object.keys(file.counties).forEach((fips) => byStep[file.counties[fips][view]].push(fips));
@@ -255,12 +258,12 @@ function countyDots(file, view, place, px, perPercent, radius) {
     const pitch = Math.min(2 * radius + 1, (px - GAP - 135) / across);
     names.forEach((fips, i) => {
       const line = lines === 2 ? 0.5 - (i % 2) : 0;
-      dots.push({ x: GAP + radius + Math.floor(i / lines) * pitch, y: middle + line * thick, fips, step });
+      dots.push({ x: (GAP + radius + Math.floor(i / lines) * pitch) / px, y: middle + line * thick, fips, step });
     });
     const here = names[0] === place.fips;
     rows.push({
       at: middle,
-      end: GAP + radius + (across - 1) * pitch,
+      end: (GAP + radius + (across - 1) * pitch) / px,
       bold: here,
       text: !here ? plural(names.length, 'county', 'counties')
         : place.counties.get(place.fips).county + (names.length > 1 ? ` and ${names.length - 1} more` : ''),
@@ -352,10 +355,10 @@ export function build(place, [file]) {
     : rain ? [`Normal for ${own.days}:`, `about ${normal[1]}`] : [`Normal ${month} day:`, `high ${normal[0]}°F, low ${normal[1]}°F`];
 
   const split = !place.phone;
-  const plotWidth = place.width - 75;
-  const dotsWidth = plotWidth * (1 - CALENDAR_SHARE);
   const radius = low ? 2.1 : 3;
-  const { dots, rows } = countyDots(file, view, place, dotsWidth, (place.height - 38) / (max - min), radius);
+  const layoutFor = ({ width, height }) => countyDots(file, view, place, { width, height, percents: max - min, radius });
+  const laid = layoutFor(place);
+  const { dots } = laid;       // the same counties in the same order at every size
   const nameOf = (fips) => place.counties.get(fips).county_name;
 
   const title = place.statewide ? stateTitle(file, view, own, other, ways) : titleOf(place.name, own, other, ways);
@@ -429,7 +432,16 @@ export function build(place, [file]) {
       },
     },
     plugins: [
-      linesPlugin(rows, split),
+      {
+        id: 'outlookLayout',
+        beforeUpdate(c) {
+          if (split) {
+            Object.assign(laid, layoutFor(c));
+            c.data.datasets[1].data = laid.dots;
+          }
+        },
+      },
+      linesPlugin(laid, split),
       blocksPlugin({
         own,
         other,
@@ -445,7 +457,7 @@ export function build(place, [file]) {
   });
   if (split) {
     config.options.scales.counties = {
-      type: 'linear', position: 'bottom', stack: 'parts', stackWeight: 1 - CALENDAR_SHARE, min: 0, max: dotsWidth, offset: false,
+      type: 'linear', position: 'bottom', stack: 'parts', stackWeight: 1 - CALENDAR_SHARE, min: 0, max: 1, offset: false,
       grid: { display: false, drawTicks: false }, border: { display: false }, ticks: { display: false },
     };
   }

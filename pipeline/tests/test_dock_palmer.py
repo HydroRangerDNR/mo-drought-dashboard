@@ -89,7 +89,7 @@ class SpellRules(unittest.TestCase):
     def test_change_sentence(self):
         def said(*values):
             return self.f["change_sentence"]("Boone County", {"first": self.f["month_after"]("2026-11", 1 - len(values)), "values": list(values)})
-        self.assertEqual(said(-9, -2, *[-3] * 7, -3.1, -4, -4, -4.88), "Boone County has become drier since December 2025, from -2.00 to -4.88.")
+        self.assertEqual(said(-9, -2, *[-3] * 7, -3.1, -4, -4, -4.88), "Boone County has dried since December 2025, from -2.00 to -4.88.")
         self.assertEqual(said(-4, -3, -0.5), "Boone County has become less dry since September, from -4.00 to -0.50.")
         self.assertEqual(said(-4, 1.5), "Boone County has become wetter since October, from -4.00 to +1.50.")
         self.assertEqual(said(4, 1.5), "Boone County has become less wet since October, from +4.00 to +1.50.")
@@ -179,9 +179,9 @@ class PalmerViews(unittest.TestCase):
             dry = sum(n for label, n in shares.items() if label.endswith("dry"))
             wet = sum(n for label, n in shares.items() if label.endswith("wet"))
             if wet > 50 and value < 1 or dry > 50 and value > -1:
-                self.assertIn(f"{'wetter' if wet > 50 else 'drier'} than normal", take, fips)
+                self.assertIn(f"on the {'wet' if wet > 50 else 'dry'} side.", take, fips)
             elif max(wet, dry) < 49:
-                self.assertNotIn("The map is", take, fips)
+                self.assertNotIn("the map shows", take, fips)
 
     def test_class_shares_add_up(self):
         for fips in self.panels:
@@ -210,10 +210,10 @@ class PalmerViews(unittest.TestCase):
             before = [m for i, m in enumerate(self.months) if i in as_far and i < facts["spells"][-1][0]]
             take = plain(self.panels[fips]["rare"]["take_html"])
             if len(facts["spells"]) > 5:
-                self.assertIn(f"the last month this {facts['side']} in ", take, fips)
+                self.assertIn(f"the last month this {facts['side']}", take, fips)
                 self.assertIn(f"{MONTHS[int(before[-1][5:7]) - 1]} {before[-1][:4]}.", take, fips)
             elif before:
-                self.assertIn(f"The only earlier months this {facts['side']} in ", take, fips)
+                self.assertIn(f"Earlier months this {facts['side']} came only in ", take, fips)
             else:
                 self.assertRegex(take, "no month since 1895 was this|is the deepest since 1895", fips)
 

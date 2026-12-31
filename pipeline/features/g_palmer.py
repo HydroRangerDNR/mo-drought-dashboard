@@ -156,8 +156,8 @@ def change_sentence(name, s):
     if size < PALMER_CHANGED:
         return f"{name} has changed little {since(past[0][1])}."
     before = s["values"][at]
-    how = ("drier" if now < before else "less dry") if now < 0 else ("less wet" if now < before else "wetter")
-    return f"{name} has become {how} {since(at)}, from {before:+.2f} to {now:+.2f}."
+    how = ("dried" if now < before else "become less dry") if now < 0 else ("become less wet" if now < before else "become wetter")
+    return f"{name} has {how} {since(at)}, from {before:+.2f} to {now:+.2f}."
 
 
 def map_sentence(place):
@@ -166,10 +166,8 @@ def map_sentence(place):
     if not shares or not PALMER_MAP_DATE:
         return ""
     dry, wet = sum(shares[:4]), sum(shares[5:])      # VIEW_CLASSES["pdsi"]: four dry classes, near normal, two wet
-    seen = "wetter" if wet >= 50 and v < PALMER_SPELL_SIZE else "drier" if dry >= 50 and v > -PALMER_SPELL_SIZE else ""
-    newer = "newer, " if str(PALMER_MAP_DATE)[:7] > PALMER_MONTH else ""
-    return (f"The map is a {newer}separate estimate: by {day_text(PALMER_MAP_DATE)} it shows most of "
-            f"{place['county_name']} {seen} than normal.") if seen else ""
+    seen = "wet" if wet >= 50 and v < PALMER_SPELL_SIZE else "dry" if dry >= 50 and v > -PALMER_SPELL_SIZE else ""
+    return f"By {day_text(PALMER_MAP_DATE)} the map shows most of {place['county_name']} on the {seen} side." if seen else ""
 
 
 def palmer_take(place):
@@ -347,17 +345,18 @@ def list_words(items):
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
-def earlier_sentence(name, facts):
-    """When the place was this dry (or wet) in any month before the spell going on now; nothing for one near normal."""
+def earlier_sentence(facts, where=""):
+    """When the place was this dry (or wet) in any month before the spell going on now; nothing for one near normal.
+    where: " in Missouri", for a paragraph that has spoken of counties."""
     if facts["side"] == "near":
         return ""
     word, earlier = facts["side"], facts["earlier"]
     if not earlier:      # record_sentence says it for a drought that is the deepest of the record
         deepest = facts["droughts"] and facts["droughts"][0].get("now")
-        return "" if deepest else f" Before this spell, no month since {RARE_FIRST_YEAR} was this {word} in {name}."
+        return "" if deepest else f" Before this spell, no month since {RARE_FIRST_YEAR} was this {word}{where}."
     if len(earlier) <= RARE_FEW:
-        return f" The only earlier months this {word} in {name} were in {list_words(earlier)}."
-    return f" Before this spell, the last month this {word} in {name} was {month_name(facts['last'])}."
+        return f" Earlier months this {word}{where} came only in {list_words(earlier)}."
+    return f" Before this spell, the last month this {word}{where} was {month_name(facts['last'])}."
 
 
 def record_sentence(facts):
@@ -368,7 +367,7 @@ def record_sentence(facts):
     reached = f"reached {past[0]['low']:+.2f} in {month_name(past[0]['low_month'])}."
     if facts["droughts"][0].get("now"):
         return f" The drought going on now is the deepest since {RARE_FIRST_YEAR}. The next deepest {reached}"
-    return f" The deepest drought since {RARE_FIRST_YEAR} {reached}"
+    return f" The deepest drought {reached}"
 
 
 def no_rare_value(place):
@@ -388,11 +387,11 @@ def rare_take(place):
         lead = (f"{len(rare)} {'county had one of its' if len(rare) == 1 else 'counties had one of their'} driest 5% of {month}s since "
                 f"{RARE_FIRST_YEAR}, centered on {region_name(rare)}." if rare
                 else f"No county had one of its driest 5% of {month}s since {RARE_FIRST_YEAR}.")
-        return lead + earlier_sentence("Missouri", facts)
+        return lead + earlier_sentence(facts, " in Missouri")
     name = place["county_name"]
     if facts["side"] == "near":
         return f"A {month} like this is not rare in {name}." + record_sentence(facts)
-    return (earlier_sentence(name, facts) + record_sentence(facts)).strip()
+    return (earlier_sentence(facts) + record_sentence(facts)).strip()
 
 
 def rare_card(place):

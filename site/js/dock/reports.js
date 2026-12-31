@@ -232,7 +232,8 @@ export function build(place, [points, period]) {
   const all = readReports(points, classes);
   const placed = all.filter((r) => r.level >= 0);
   if (!placed.length) {
-    return { title: 'No condition reports to show', empty: 'No one in Missouri has reported conditions in the last 60 days.' };
+    return { title: 'No condition reports to show', empty: all.length ? 'No report of the last 60 days names a condition.'
+      : 'No one in Missouri has sent a condition report in the last 60 days.' };
   }
   const own = placed.filter((r) => r.fips === place.fips);
   const near = placed.filter((r) => (period.neighbors[place.fips] || []).includes(r.fips));

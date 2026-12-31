@@ -32,8 +32,10 @@
   display: none;
 }
 
-/* The Drought Monitor's numbers (some count changes by another rule) and the look-back's buttons are about this week's
-   map or a past one, not about the change, so they give way to the mode's own numbers and chart. */
+/* The Drought Monitor's paragraph (in the data card on a phone), its numbers (some count changes by another rule) and
+   the look-back's buttons are about this week's map or a past one, not about the change, so they give way to the mode's
+   own numbers and chart. */
+.change-on #take,
 .change-on #nums,
 .change-on #dock-modes {
   display: none;

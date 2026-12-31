@@ -166,8 +166,9 @@ def check_numbers(c, page, size, weekly, start):
     text = ' '.join(page.locator('.change-numbers').text_content().split())
     want = [f'{sum(k >= least for k in then)} then, {sum(k >= least for k in now)} now' for least in (1, 3)]
     c.check(f'{size}: the numbers count the counties in drought then and now', all(w in text for w in want), [text, want])
-    c.check(f'{size}: the Drought Monitor numbers and the look-back buttons are away while the mode is on',
-            not page.locator('#nums').is_visible() and not page.locator('#dock-modes').is_visible())
+    shown = js(page, 'return ["take", "nums", "dock-modes"].filter((id) => getComputedStyle(document.getElementById(id)).display !== "none");')
+    c.check(f'{size}: the Drought Monitor paragraph and numbers and the look-back buttons are away while the mode is on',
+            not shown, shown)
 
 
 WEEK_AT = '''const c = window.Chart.getChart(document.getElementById("chart")); const b = c.canvas.getBoundingClientRect();

@@ -82,11 +82,12 @@ def check(c, lab, base):
             often = f'once every {every} years' if every > 1 else 'once a year'
             good = title == f'{names[fips]} gets this {side} about {often}'
         elif before > 1:
-            good = title == f'{names[fips]} was this {side} only {before} times before since 1895'
+            times = 'twice' if before == 2 else f'{before} times'
+            good = title == f'{names[fips]} was this {side} only {times} before since 1895'
         elif before == 1:
             good = title.startswith(f'{names[fips]} was this {side} only once before since 1895, in ')
         else:
-            good = title == f'{names[fips]} had never been this {side} before since 1895'
+            good = title == f'No earlier {side} spell since 1895 got this {side} in {names[fips]}'
         if not good:
             wrong_titles.append((fips, side, len(spells), title))
     c.check(f'rare: the whole record since 1895 is drawn, for {len(record["places"])} places',

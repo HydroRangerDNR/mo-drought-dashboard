@@ -10,8 +10,8 @@ import { monthName } from '../text.js';
 export const files = ['dock/pdsi.json'];
 
 const MONTHS_SHOWN = 60;
-const MIN_BRACKET_PX = 10;
-const LEAD_IN = 6;        // months shown before a spell longer than the five years, so its start is in the picture
+const MIN_BRACKET_PX = 10; // a bracket narrower than this is a blot
+const LEAD_IN = 6;         // months shown before a spell longer than the five years, so its start is in the picture
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
 // The scale's words at the class edges they stand for (-2 or lower is dry, -4 or lower extremely dry).
@@ -122,7 +122,7 @@ export function build(place, [data]) {
     title: titleOf(who, now, month, spells.find((s) => s.to === shown - 2)),
     note: place.statewide ? 'By month: the average of the county values (NOAA). 0 is normal for the place and season'
       : 'By month (NOAA). 0 is normal for the place and season',
-    summary: `One step per month, ${label(0)} to ${label(shown - 1)}, down for drier than normal and up for wetter. Lowest `
+    summary: `One column per month, ${label(0)} to ${label(shown - 1)}, down for drier than normal and up for wetter. Lowest `
       + `${signed(low)} in ${label(values.indexOf(low))}, highest ${signed(high)} in ${label(values.indexOf(high))}, latest `
       + `${signed(latest)}, ${wordsOf(classes, latest)}.`,
     table: { columns: ['month', 'Palmer index'],

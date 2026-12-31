@@ -234,10 +234,10 @@ def years_text(first, last):
     return first[:4] if first[:4] == last[:4] else f"{first[:4]}-{last[:4]}"
 
 
-def rare_droughts(s, now):
+def rare_droughts(s, since):
     """The place's droughts, deepest first, for the names on its chart: months at -3 or lower for 3 or more in a row,
     those less than a year apart counted as one (f_rare.py) -> [{"years", "from", "to", "low", "low_month", "now": True
-    for the one going on}]. now: palmer_now of the series."""
+    for the one going on}]. since: the first month of the dry spell going on, None when the place is not dry now."""
     found = []
     for mark in spell_marks(s, dry_spells(s)):
         if mark["label"]:
@@ -249,7 +249,7 @@ def rare_droughts(s, now):
         part = s["values"][months_apart(s["first"], a):months_apart(s["first"], b) + 1]
         low = min(v for v in part if v is not None)
         out.append({"years": years_text(a, b), "from": a, "to": b, "low": low, "low_month": month_after(a, part.index(low)),
-                    **({"now": True} if now["side"] == "dry" and b >= now["since"] else {})})
+                    **({"now": True} if since and b >= since else {})})
     return sorted(out, key=lambda d: d["low"])
 
 
@@ -261,7 +261,7 @@ def rare_facts(s):
     this spell}."""
     values, now = s["values"], palmer_now(s)
     value, side = values[-1], now["side"] if abs(values[-1]) >= PALMER_SPELL_SIZE else "near"
-    droughts = rare_droughts(s, now)
+    droughts = rare_droughts(s, now["since"] if side == "dry" else None)
     limit = RARE_DRY_PALMER if side == "near" else value
 
     def as_far(v):
@@ -295,21 +295,23 @@ def earlier_sentence(name, facts):
     if facts["side"] == "near":
         return ""
     word, earlier = facts["side"], facts["earlier"]
-    if not earlier:
-        return f" No month since {RARE_FIRST_YEAR} was {'drier' if word == 'dry' else 'wetter'} in {name} before this spell."
+    if not earlier:      # record_sentence says it for a drought that is the deepest of the record
+        deepest = facts["droughts"] and facts["droughts"][0].get("now")
+        return "" if deepest else f" {name} never got this {word} before since {RARE_FIRST_YEAR}."
     if len(earlier) <= RARE_FEW:
         return f" {name} got this {word} before only in {list_words(earlier)}."
     return f" Before this spell, {name} was last this {word} in {month_name(facts['last'])}."
 
 
 def record_sentence(facts):
-    """The deepest drought of the record, or that the current one is the deepest."""
-    if not facts["droughts"]:
+    """The deepest drought before the one going on now, and whether this one has gone deeper."""
+    past = [d for d in facts["droughts"] if not d.get("now")]
+    if not past:
         return ""
-    deepest = facts["droughts"][0]
-    if deepest.get("now"):
-        return f" The drought going on now is the deepest since {RARE_FIRST_YEAR}."
-    return f" The deepest drought since {RARE_FIRST_YEAR} reached {deepest['low']:+.2f} in {month_name(deepest['low_month'])}."
+    reached = f"reached {past[0]['low']:+.2f} in {month_name(past[0]['low_month'])}."
+    if facts["droughts"][0].get("now"):
+        return f" The drought going on now is the deepest since {RARE_FIRST_YEAR}. The next deepest {reached}"
+    return f" The deepest drought since {RARE_FIRST_YEAR} {reached}"
 
 
 def rare_take(place):

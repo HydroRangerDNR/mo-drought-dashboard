@@ -31,10 +31,10 @@ function titleOf(who, { side, droughts, earlier, every }) {
     return `${who} gets this ${side} about ${every > 1 ? `once every ${every} years` : 'once a year'}`;
   }
   if (!earlier.length) {
-    return `${who} had never been this ${side} before since 1895`;
+    return `No earlier ${side} spell since 1895 got this ${side} in ${who}`;
   }
-  return `${who} was this ${side} only ${earlier.length === 1 ? `once before since 1895, in ${earlier[0]}`
-    : `${earlier.length} times before since 1895`}`;
+  const times = ['once', 'twice'][earlier.length - 1] || `${earlier.length} times`;
+  return `${who} was this ${side} only ${times} before since 1895${earlier.length === 1 ? `, in ${earlier[0]}` : ''}`;
 }
 
 // The latest value as a dashed line across the record, named in the margin at its right end.

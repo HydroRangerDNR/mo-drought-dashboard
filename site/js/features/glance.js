@@ -365,9 +365,14 @@ function applyCompact() {
   const toggle = block.querySelector('.glance-toggle');
   const list = block.querySelector('.glance-lines');
   const summary = block.querySelector('.glance-summary');
+  const lineHadFocus = list.contains(document.activeElement);
   // Only real changes are written, so the observer below is not woken by this function itself.
   if (list.hidden !== compact) {
     list.hidden = compact;
+  }
+  // Folding hides the focused line; keep keyboard focus in the block, on the toggle that opens it again.
+  if (compact && lineHadFocus) {
+    toggle.focus();
   }
   if (summary.hidden !== !compact) {
     summary.hidden = !compact;
@@ -411,7 +416,34 @@ function slot() {
   return fallback;
 }
 
-function render(ctx) {
+// ---------------------------------------------------------------------------------------------- keeping focus
+// Every state change builds a new block, which removes the button the reader was on and drops keyboard focus to
+// <body>. So the focused control is noted first ('toggle', or the line's view) and the same control in the new
+// block gets focus back.
+function focusedControl() {
+  const active = document.activeElement;
+  if (!block || !active || !block.contains(active)) {
+    return null;
+  }
+  return active.classList.contains('glance-toggle') ? 'toggle' : active.dataset.view || null;
+}
+
+function restoreFocus(control) {
+  if (!control || !block || !block.isConnected) {
+    return;
+  }
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected) {
+    return;   // focus is still somewhere real: the reader has moved on
+  }
+  const line = control === 'toggle' ? null : block.querySelector(`.glance-line[data-view="${control}"]`);
+  // While the block is folded its lines are hidden; the toggle that opens them is the nearest control.
+  const target = line && !line.closest('[hidden]') ? line : block.querySelector('.glance-toggle');
+  target.focus();
+}
+
+function render(ctx, focused = null) {
+  const control = focusedControl() || focused;
   const fips = ctx.state.county;
   if (ctx.state.statewide || !files) {
     if (block) {
@@ -436,18 +468,20 @@ function render(ctx) {
     fallback.hidden = false;
   }
   watchSlot(ctx);
+  restoreFocus(control);
 }
 
 // The right card may redraw its own contents on the same change (and empty its slot), so the block is put back once
 // that redraw is done.
 function renderSoon(ctx) {
-  render(ctx);
+  const focused = focusedControl();   // noted now: the second render below may come after focus was lost
+  render(ctx, focused);
   requestAnimationFrame(() => {
     if (block && !block.isConnected) {
       block = null;
-      render(ctx);
+      render(ctx, focused);
     } else if (block && document.getElementById('data-extra') && block.parentNode !== document.getElementById('data-extra')) {
-      render(ctx);
+      render(ctx, focused);
     }
   });
 }

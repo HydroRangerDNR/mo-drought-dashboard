@@ -7,7 +7,8 @@ start (4 weeks before the latest map) in the page link, every county's color aga
 shapes hidden under the change map, the headline and the legend counts, the quick picks (12 weeks, 12 months) and the
 week picker, the "changed most" lists, a county click (selects, keeps the mode, never moves the map, the county lines
 then and now), the hover tooltip (desktop sizes), a shared link with change= and county=, and the ways out (another
-view, Play, Esc; Back to the link brings it back). Also no NaN, null, undefined or None on screen, the card within the
+view, Play, Esc; Back to the link brings it back), keyboard focus kept on the quick pick, week picker or ranked
+county used. Also no NaN, null, undefined or None on screen, the card within the
 page width, and no console errors. Screenshots go to --out.
 
 Usage (from the repository root, with the site served locally):
@@ -83,8 +84,9 @@ def shot(page, path, full_page=False):
 
 
 def open_fresh(page, hash_):
-    page.goto('about:blank')
-    page.goto(smoke_base + hash_)
+    # Two minutes, as in press(): leaving a page whose map is still drawing can take a busy machine past 30 s.
+    page.goto('about:blank', timeout=120000)
+    page.goto(smoke_base + hash_, timeout=120000)
     smoke.wait_until(page, 'return document.documentElement.dataset.ready === "true";', 60, 'the page to start')
     smoke.wait_until(page, 'return !!document.querySelector(".change-toggle");', 30, 'the Better or worse button')
     smoke.wait_map_idle(page, 90)
@@ -236,6 +238,43 @@ def check_ways_out(c, page, size, weekly):
     c.check(f'{size}: the button shows in the Drought topic only', not page.locator('.change-toggle').is_visible())
 
 
+FOCUSED = '''const a = document.activeElement;
+  return a === document.body ? "body" : a.className + (a.dataset.fips ? " " + a.dataset.fips : "");'''
+
+
+def check_focus(c, page, size):
+    """The card is redrawn after each choice; keyboard focus must stay on the control used, not fall to <body>."""
+    page.focus('.change-quick-btn >> nth=1')
+    page.keyboard.press('Enter')
+    time.sleep(0.5)
+    focused = js(page, FOCUSED)
+    c.check(f'{size}: after Enter on a quick pick, focus stays on it', focused == 'change-quick-btn', focused)
+    smoke.wait_map_idle(page, 90)
+    page.focus('.change-picker')
+    before = page.locator('.change-picker').input_value()
+    page.keyboard.press('ArrowDown')                  # a closed select picks the next week and fires "change"
+    time.sleep(0.5)
+    focused = js(page, FOCUSED)
+    c.check(f'{size}: after a week is picked from the keyboard, focus stays on the picker',
+            focused == 'change-picker' and page.locator('.change-picker').input_value() != before, focused)
+    smoke.wait_map_idle(page, 90)
+
+
+def check_rank_focus(c, page, size, weekly):
+    """Run last: picking a county keeps a busy machine drawing for a while, so nothing loads a page after it."""
+    open_fresh(page, f'{DM}&change={weekly["weeks"][-5]}')
+    rank = page.locator('.change-lists .change-rank').first
+    fips = rank.get_attribute('data-fips')
+    page.focus('.change-lists .change-rank >> nth=0')
+    page.keyboard.press('Enter')
+    smoke.wait_until(page, f'return new URLSearchParams(location.hash.slice(1)).get("county") === "{fips}";', 30,
+                     'the ranked county to be picked')
+    time.sleep(0.5)
+    focused = js(page, FOCUSED)
+    c.check(f'{size}: after Enter on a ranked county, focus stays on that county\'s button',
+            focused == f'change-rank {fips}', focused)
+
+
 def run_size(c, page, size, out, weekly):
     last = len(weekly['weeks']) - 1
     open_fresh(page, DM)
@@ -266,6 +305,7 @@ def run_size(c, page, size, out, weekly):
     page.locator('.change-picker').select_option(weekly['weeks'][last - 20], timeout=120000)
     smoke.wait_map_idle(page, 90)
     check_state(c, page, size, 'picked week (20 weeks back)', weekly, last - 20)
+    check_focus(c, page, size)
 
     open_fresh(page, f'{DM}&change={weekly["weeks"][last - 12]}&county={HOWELL}')
     c.check(f'{size}: a shared link opens Better or worse on Howell County', mode_on(page)
@@ -275,6 +315,8 @@ def run_size(c, page, size, out, weekly):
     open_fresh(page, f'{DM}&change={weekly["weeks"][last - 4]}')
     check_county(c, page, size, weekly, last - 4, out)
     check_ways_out(c, page, size, weekly)
+    if size != 'phone':
+        check_rank_focus(c, page, size, weekly)
 
 
 smoke_base = ''

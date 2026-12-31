@@ -16,6 +16,7 @@ const STEPS_SHORT = ['Low', 'Normal', 'Top 20%', 'Top 10%', 'Top 5%', 'Top 2%'];
 const HIGH = 80;                               // where the map's "high" classes begin
 const MAP_WINDOW = '2 weeks';                  // the length of time the map shows
 const RECENT = 3;                              // the last beads (past 4 weeks, 2 weeks, week) the title speaks of
+const WIDE_PX = 1000;                          // a chart this wide has room for "Past 12 months" under every bead
 const STEP_MIN_PX = 11.5;                      // a step this tall holds its label
 const RANGE_COLOR = '#A9B4C0';
 
@@ -61,8 +62,8 @@ function countyRange(ranges) {
   };
 }
 
-// The number inside each bead, and on a phone "Past" in front of the short names of the lengths of time.
-function beadNumbers(pct, size, phone) {
+// The number inside each bead and, where the lengths of time are written without it (past), one "Past" before them all.
+function beadNumbers(pct, size, past) {
   return {
     id: 'eddiBeadNumbers',
     afterDatasetsDraw(c) {
@@ -75,7 +76,7 @@ function beadNumbers(pct, size, phone) {
         ctx.fillStyle = textOn(c.data.datasets[0].pointBackgroundColor[i]);
         ctx.fillText(String(Math.floor(pct[i])), bead.x, bead.y + 0.5);
       });
-      if (phone) {
+      if (past) {
         ctx.font = `${AXIS_FONT.size}px ${FONT_FAMILY}`;
         ctx.fillStyle = INK2;
         ctx.textAlign = 'right';
@@ -102,6 +103,9 @@ export function build(place, [eddi]) {
   const state = places[STATEWIDE].pct;
   const names = windows.map((w) => `Past ${w}`);
   const short = windows.map((w) => (w === 'week' ? '1 wk' : w.replace(' months', ' mo').replace(' weeks', ' wk')));
+  const wide = place.width >= WIDE_PX;
+  const labels = place.phone ? short
+    : (wide ? names : windows).map((name, i) => (windows[i] === MAP_WINDOW ? `${name} (map)` : name));
   const steps = place.phone ? STEPS_SHORT : STEPS;
   const recent = pct.length - RECENT;
   const radius = place.phone ? 9 : place.height < 110 ? 11 : 13;
@@ -118,7 +122,7 @@ export function build(place, [eddi]) {
     },
     config: chartConfig({
       type: 'line',
-      labels: place.phone ? short : names.map((name, i) => (windows[i] === MAP_WINDOW ? `${name} (the map)` : name)),
+      labels,
       datasets: [{
         data: pct.map(heightOf),
         borderColor: INK,
@@ -163,7 +167,7 @@ export function build(place, [eddi]) {
         },
       },
       plugins: [bands(colors.map((color, k) => ({ from: k, to: k + 1, color: `${color}40` }))),
-        ...(place.statewide ? [countyRange(ranges)] : []), beadNumbers(pct, radius, place.phone)],
+        ...(place.statewide ? [countyRange(ranges)] : []), beadNumbers(pct, radius, !wide)],
     }),
   };
 }

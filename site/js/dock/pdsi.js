@@ -4,7 +4,7 @@
 // counts its months in a row on one side of 0, so the one going on now can be held against the ones before it. (The
 // words are "on the dry side of normal", as some of those months are in the near-normal class.) Values, spells and the
 // count behind the title are the pipeline's (dock/pdsi.json, pipeline/features/g_palmer.py); statewide is the average
-// of the counties, the number in the view's headline. The map is another source and newer, which the note says.
+// of the counties, the number in the view's headline. The map is another source, which the note says.
 import { chartConfig, refLine, plural, fixed, INK, INK2, AXIS_FONT, FONT_FAMILY } from './tools.js';
 import { monthName } from '../text.js';
 
@@ -149,8 +149,7 @@ export function build(place, [data]) {
 
   return {
     title: titleOf(who, now, month, spells.find((s) => s.to === shown - 2)),
-    note: `${place.statewide ? 'County average by month (NOAA)' : 'NOAA, by month'}; the map is a newer, separate estimate. `
-      + 'Brackets: months in a row on one side of 0',
+    note: `NOAA ${place.statewide ? 'county average' : 'values'}; the map is another estimate. Brackets: same side of 0`,
     summary: `One column per month, ${label(0)} to ${label(shown - 1)}, down for drier than normal and up for wetter. Lowest `
       + `${signed(low)} in ${label(values.lastIndexOf(low))}, highest ${signed(high)} in ${label(values.lastIndexOf(high))}, latest `
       + `${signed(latest)}, ${wordsOf(classes, latest)}.`,

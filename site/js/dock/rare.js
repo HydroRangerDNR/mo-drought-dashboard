@@ -15,8 +15,8 @@ const SERIES = 'Palmer index';
 const [TAN, GREEN] = [3, 5];   // the view's map classes (meta.view_classes.rare) "20th-30th" and "Wetter than 70th"
 const AS_FAR = INK2;       // the spells that went as far as now
 const NAMES_PX = 16;       // the row of drought names at the foot of the plot
-const DEEPEST = 5;         // one of these many deepest droughts is named beside a neighbor's name rather than left out ...
-const NEIGHBOR_YEARS = 5;  // ... when no more than this many years lie between them
+const DEEPEST = 5;         // so many of the deepest droughts share a label with a neighbor rather than go unnamed ...
+const NEIGHBOR_YEARS = 5;  // ... when no more than this many years lie between the two
 // The scale's words, as in the Palmer index chart: "extreme" is -4 or lower there too.
 const SCALE_WORDS = { 4: 'Wet +4', 0: 'Normal 0', '-4': 'Extremely dry -4' };
 const SHORT_WORDS = { 4: 'Wet +4', 0: 'Normal', '-4': 'Extreme' };
@@ -71,8 +71,8 @@ function nowLine(value, phone) {
 }
 
 // The years of each drought in one row at the foot of the plot, under its lowest month and joined to it by a thin line.
-// Deepest first; a name that would run into another is left out, or, for one of the deepest just before or after the
-// other, joined with it ("1934, 1936"). marked(drought): it is one of the dark ones. short: "1953-57" on a phone.
+// Deepest first; a name that would run into another is left out, or, for one of the deepest a few years before or after
+// the other, joined with it ("1934, 1936"). marked(drought): it is one of the dark ones. short: "1953-57" on a phone.
 function droughtNames(droughts, indexOf, marked, short) {
   const yearOf = (drought) => Number(drought.low_month.slice(0, 4));
   return {
@@ -95,12 +95,12 @@ function droughtNames(droughts, indexOf, marked, short) {
       ctx.save();
       droughts.forEach((drought, rank) => {
         const own = labelOf([drought]);
-        const [other, ...more] = touching(own, labels);
-        if (!other) {
+        const near = touching(own, labels);
+        if (!near.length) {
           labels.push(own);
-        } else if (!more.length && rank < DEEPEST && other.list.some((d) => Math.abs(yearOf(d) - yearOf(drought)) <= NEIGHBOR_YEARS)) {
-          const joined = labelOf([...other.list, drought].sort((p, q) => indexOf(p.low_month) - indexOf(q.low_month)));
-          const rest = labels.filter((l) => l !== other);
+        } else if (rank < DEEPEST && near.every(({ list }) => list.some((d) => Math.abs(yearOf(d) - yearOf(drought)) <= NEIGHBOR_YEARS))) {
+          const joined = labelOf([...near.flatMap(({ list }) => list), drought].sort((p, q) => indexOf(p.low_month) - indexOf(q.low_month)));
+          const rest = labels.filter((l) => !near.includes(l));
           labels = touching(joined, rest).length ? labels : [...rest, joined];
         }
       });
@@ -153,12 +153,12 @@ export function build(place, [record, about]) {
   const isDark = (d) => facts.spells.some(([a, b]) => months[a].slice(0, 7) <= d.to && months[b].slice(0, 7) >= d.from);
   const area = { borderWidth: 0, pointRadius: 0, pointHoverRadius: 0 };
   const dot = { pointHoverRadius: 3.5, pointHoverBackgroundColor: INK, pointHoverBorderWidth: 0 };   // the month pointed at
-  const darkWords = { dry: 'As dry as now', wet: 'As wet as now', near: place.phone ? 'Got very dry' : 'Got very dry (-3 or lower)' };
+  const darkWords = { dry: 'As dry as now', wet: 'As wet as now', near: 'Got very dry (-3)' };
   const average = place.statewide && Number.isFinite(about.average)
     ? `; the Palmer index view averages counties (${signed(about.average)})` : '';
   return {
     title: titleOf(who, facts, MONTHS[Number(months[months.length - 1].slice(5, 7)) - 1]),
-    note: place.statewide ? `NOAA's statewide index${average}` : `NOAA. Named droughts: ${NAMED}`,
+    note: place.statewide ? `NOAA's state index${average}` : `NOAA. Named droughts: ${NAMED}`,
     key: [{ color: AS_FAR, text: darkWords[facts.side] }, { color: rare[TAN][0], text: 'Drier than normal' },
       { color: rare[GREEN][0], text: 'Wetter than normal' }],
     summary: `The Palmer index every month from ${label(months[0])} to ${label(months[months.length - 1])}. Lowest `

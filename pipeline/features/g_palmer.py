@@ -167,7 +167,8 @@ def map_sentence(place):
         return ""
     dry, wet = sum(shares[:4]), sum(shares[5:])      # VIEW_CLASSES["pdsi"]: four dry classes, near normal, two wet
     seen = "wetter" if wet >= 50 and v < PALMER_SPELL_SIZE else "drier" if dry >= 50 and v > -PALMER_SPELL_SIZE else ""
-    return (f"The map is a newer, separate estimate: by {day_text(PALMER_MAP_DATE)} it shows most of "
+    newer = "newer, " if str(PALMER_MAP_DATE)[:7] > PALMER_MONTH else ""
+    return (f"The map is a {newer}separate estimate: by {day_text(PALMER_MAP_DATE)} it shows most of "
             f"{place['county_name']} {seen} than normal.") if seen else ""
 
 
@@ -196,13 +197,14 @@ def palmer_value(v):
 
 
 def spell_rows(fips):
-    """Rows about the spell the chart shows: how long, and its lowest or highest month."""
+    """Rows about the spell the chart shows: how long, and its lowest or highest month (unknown when a month without a
+    value cuts it short)."""
     now = PALMER_NOW.get(fips)
     if not now:
         return []
     label = {"dry": "Dry side of normal", "wet": "Wet side of normal", "near": "Near normal"}[now["side"]]
     rows = [(label, count_months(now) + (" in a row" if now["months"] > 1 else ""), False)]
-    if now["side"] != "near":
+    if now["side"] != "near" and not now.get("open"):
         rows.append((f"{'Lowest' if now['side'] == 'dry' else 'Highest'} this spell",
                      f"{now['peak']:+.2f}, {short_month(now['peak_month'])}", False))
     return rows

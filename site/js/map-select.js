@@ -18,10 +18,12 @@
 // never covers what was clicked.
 import { state, setState, isStatewide, onStateChange } from './state.js';
 import {
-  openPopup, closePopup, popupFips, siteContent, countyContent, pointContent, sheetHeight,
+  openPopup, closePopup, popupFips, siteContent, pointContent, sheetHeight,
 } from './popup.js';
+import { countyLines } from './view-words.js';
 import { pointsAt, pickedKind } from './map-hover.js';
 import { pointFeature } from './map-views.js';
+import { loadJSON } from './data.js';
 import { mountHydrographs } from './hydrographs.js';
 import { maskAround, boundsOf, EMPTY } from './geo.js';
 import { isMissing } from './text.js';
@@ -40,6 +42,13 @@ let reducedMotion = false;
 let maskTimer = null;
 // Cards that feature modules add under a site's or point's pop-up text (features.js); none until setupSelection.
 let extraCards = { mount: () => () => {}, wide: () => false };
+
+// The county page of a site's pop-up says what the map view on screen says of the county (view-words.js).
+function countyContent(props) {
+  const body = document.createDocumentFragment();
+  body.append(...countyLines(props, null));
+  return body;
+}
 
 function countyItem(feature) {
   const props = feature.properties;
@@ -398,6 +407,41 @@ export function selectSite(feature, kind, options = {}) {
   openPopup([item, county && countyItem(county)], { focus: true, returnFocus: options.returnFocus, dock });
   ringSite(item.lngLat);
   setState({ ...(options.patch || {}), ...(county ? { fips: feature.properties.fips } : {}) });
+}
+
+// Opens a place the dock's chart stands for (map-link.js) as a click on the map would: a county is selected (a second
+// click returns to statewide), a streamgage, well or point of the view on screen opens its pop-up.
+export async function openPlace(place) {
+  const [kind, id] = Object.entries(place)[0];
+  if (kind === 'fips') {
+    ringSite(null);
+    closePopup();
+    setState({ fips: id === state.fips ? meta.statewide_fips : id });
+  } else if (kind === 'point') {
+    const feature = pointFeature(state.view, id);
+    if (feature) {
+      selectPoint(feature, state.view);
+    }
+  } else {
+    const file = await loadJSON(kind === 'gage' ? 'gages.geojson' : 'wells.geojson').catch(() => null);
+    const feature = file && file.features.find((f) => f.properties.site_no === id);
+    if (feature) {
+      selectSite(feature, kind);
+    }
+  }
+}
+
+// Opens a point's pop-up as a click on it would.
+function selectPoint(feature, view) {
+  const [x, y] = feature.geometry.coordinates;
+  const item = pointItem({ layer: { id: `view-${view}` }, properties: feature.properties, geometry: feature.geometry });
+  const county = isMissing(feature.properties.fips) ? null : countyFeature(String(feature.properties.fips));
+  const dock = bringIntoView([x, y, x, y], Boolean(item.wide));
+  openPopup([item, county && countyItem(county)], { focus: true, dock });
+  ringSite(item.lngLat, item.ringRadius);
+  if (county) {
+    setState({ fips: county.properties.fips });
+  }
 }
 
 // A pop-up page that a feature module asks for (features.js, ctx.popup.open): { title, content (an element or text),

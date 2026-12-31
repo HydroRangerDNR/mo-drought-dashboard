@@ -120,17 +120,6 @@ export function categoryLine(props, className) {
   return line;
 }
 
-// Pop-up body of a county: a swatch of its Drought Monitor color beside the bold category, and the map date in gray.
-export function countyContent(props) {
-  const body = document.createDocumentFragment();
-  const cat = categoryLine(props, 'popup-cat');
-  body.append(cat);
-  if (!isMissing(props.dm_date)) {
-    body.append(textDiv(props.dm_date, 'popup-date'));
-  }
-  return body;
-}
-
 function navBar() {
   const nav = document.createElement('div');
   nav.className = 'popup-nav';

@@ -13,6 +13,7 @@
 // sidebar's view buttons, else a fixed bar on the page; the card in #story-card, else a fixed card on the page; the
 // "changed most" lists in #data-extra, else at the end of the card.
 import { dayText } from '../text.js';
+import { setDockMode } from '../chart-panel.js';
 
 const VIEW = 'dm';
 const TOPIC = 'Drought';
@@ -426,6 +427,7 @@ function draw() {
   drawMap();
   drawCard();
   showButton();
+  setDockMode('change');   // the dock's chart is this mode's own (js/dock/change.js), from the picked start week
 }
 
 function indexOfDate(date) {
@@ -458,6 +460,7 @@ function turnOff() {
   }
   on = false;
   clearMap();
+  setDockMode(null);
   ctx.setHoverText(null);
   ctx.exclusive.release();
   if (ctx.state.param(PARAM) !== null) {

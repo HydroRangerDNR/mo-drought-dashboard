@@ -14,6 +14,7 @@ EXTRA_CHARTS = {}       # chart key -> chart (same shape as chart.json topics, p
 CHART_FILES = {}        # chart key -> file under site/data, for large charts the page loads only when their view opens
 EXTRA_LATEST = {}       # source key -> function returning (newest data date, usual days old, Latest column text)
 RAIL_LINES = {}         # fips ("29000" = statewide) -> [html line] shown under the takeaway
+HOVER_WORDS = {}        # view key -> {"what": "Rain, last 30 days, to Dec 31", "fips": {fips: [line, ...]}} (hover.json)
 VIEW_KINDS = ("polygons", "points", "counties")
 
 
@@ -51,6 +52,76 @@ def add_view_panels(key, numbers, chart_title=None, chart_note=None):
                           "nums_html": numbers(place),
                           "chart_title_html": chart_title(place) if chart_title else title,
                           "chart_note": chart_note(place) if chart_note else note})
+
+
+# ---------------------------------------------------------------- making every part of a page about its dataset
+# Dec 31, 2026 (Zack): "every aspect of the view, when looking at a specific dataset, [must serve] that purpose ...
+# otherwise we should cut it". The files pipeline/features/g_*.py, which run after the f_*.py that add views, give each
+# map view its own paragraph, numbers and hover words with tailor_view, and its own chart data with add_file
+# (dock/<view>.json, read by site/js/dock/<view>.js).
+def tailor_view(key, *, take=None, numbers=None, hover=None, hover_what=None):
+    """Replaces the parts of a view that were about its whole topic with parts about its own dataset, for every place
+    (place None = statewide, else a county record). Leave a part out to keep it as it is.
+    take(place) -> plain text: the story card's paragraph, one to three short sentences (escaped here).
+    numbers(place) -> HTML of the data card (panel_html, head_html, rows_html, shares_html ...).
+    hover(place) -> [plain text line, ...] (county only): what the map's hover box says about the county.
+    hover_what: the dataset and its date, the hover box's last line ("Rain, last 30 days, to Dec 31")."""
+    rows = {r["fips"]: r for r in VIEW_ROWS if r["view_key"] == key}
+    if not rows:
+        raise ValueError(f"unknown view {key}")
+    for place in [None] + COUNTIES:
+        row = rows[STATE_FIPS if place is None else place["fips"]]
+        if take:
+            row["take_html"] = f'<div style="font-size:12.5px;line-height:1.36;color:{INK}">{esc(take(place))}</div>'
+        if numbers:
+            row["nums_html"] = numbers(place)
+    if hover:
+        lines = {c["fips"]: [str(l) for l in (hover(c) or []) if l] for c in COUNTIES}
+        HOVER_WORDS[key] = {"what": hover_what or "", "fips": {f: l for f, l in lines.items() if l}}
+
+
+_VIEW_GRIDS = None
+_COUNTY_CELLS = None
+
+
+def view_grid(view):
+    """The class of each map cell of a gridded view (soil, pdsi, eddi, p30, r7, d120, qpf, the outlooks, haz) as a 2-D
+    array on GRID_LATS x GRID_LONS: an index into VIEW_CLASSES[view], -1 where the map shows nothing. None = no data."""
+    global _VIEW_GRIDS
+    if _VIEW_GRIDS is None:
+        _VIEW_GRIDS = {"soil": result("soil", "grid"), "pdsi": result("palmer_map", "grid"), "eddi": result("eddi", "grid"),
+                       "qpf": result("forecast", "grid"), "haz": result("hazards", "grid"),
+                       **(result("rain_maps", "grids") or {}), **(result("cpc", "grids") or {})}
+    grid = _VIEW_GRIDS.get(view)
+    return None if grid is None else np.asarray(grid)
+
+
+def grid_shares(view, place=None):
+    """Percent of the place's map area in each class of a gridded view, in the order of VIEW_CLASSES[view]; None when
+    the view has no data there. The cells of a county are those whose centers it contains, as for the soil numbers."""
+    global _COUNTY_CELLS
+    grid = view_grid(view)
+    if grid is None:
+        return None
+    if place is None:
+        cells = grid.ravel()
+    else:
+        if _COUNTY_CELLS is None:
+            _COUNTY_CELLS = cells_by_county(COUNTIES)
+        cells = grid.ravel()[_COUNTY_CELLS[place["fips"]]]
+    cells = cells[cells >= 0]
+    if not len(cells):
+        return None
+    return [round(100.0 * float(np.mean(cells == k)), 1) for k in range(len(VIEW_CLASSES[view]))]
+
+
+def shares_html(view, place=None):
+    """The bar and list of class shares of a gridded view, as the Drought Monitor's numbers have them. The page moves
+    the list into the story card's legend, so each class there gets its share of the place (js/story-legend.js)."""
+    shares = grid_shares(view, place)
+    if not shares:
+        return ""
+    return bar_html([(color, label, share) for (color, label), share in zip(VIEW_CLASSES[view], shares) if share >= 0.05])
 
 
 def legend_items_html(title, note, items):

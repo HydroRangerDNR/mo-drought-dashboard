@@ -154,7 +154,7 @@ function mapBox() {
 // The rail chart drawn again, larger and at print resolution, as a picture. Without chart data: the chart's "no data"
 // sentence as on screen.
 function chartPicture() {
-  const config = chartConfigNow();
+  const config = chartConfigNow(CHART_WIDTH);
   if (!config) {
     const sentence = div('pr-chart-empty');
     const empty = document.getElementById('chart-empty');
@@ -236,7 +236,7 @@ function build() {
   const main = div('pr-main');
   main.append(left, right);
   const chart = fitBox('pr-chart', [
-    div('pr-chart-title', panelHtml('chart-title')), chartPicture(), div('pr-chart-note', panelHtml('chart-note')),
+    div('pr-chart-title', panelHtml('chart-title')), div('pr-chart-key', panelHtml('chart-key')), chartPicture(), div('pr-chart-note', panelHtml('chart-note')),
   ]);
   const foot = fitBox('pr-footer', [footer()]);
   const page = div('pr-page');

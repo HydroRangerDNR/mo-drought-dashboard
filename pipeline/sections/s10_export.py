@@ -140,7 +140,8 @@ def panels_json():
     out = {}
     for row in VIEW_ROWS:
         out.setdefault(row["fips"], {})[row["view_key"]] = {
-            "nums_html": row["nums_html"], "chart_title_html": row["chart_title_html"], "chart_note": row["chart_note"]}
+            "nums_html": row["nums_html"], "chart_title_html": row["chart_title_html"], "chart_note": row["chart_note"],
+            **({"take_html": row["take_html"]} if row.get("take_html") else {})}      # the view's own (tailor_view, 9d)
     return out
 
 
@@ -214,6 +215,8 @@ def meta_json():
                                  "Groundwater": "Groundwater", "Outlook": "Drought"},
             "site_classes": [{"color": c, "label": l} for c, l in SITE_CLASSES],
             "trend_classes": [{"color": c, "label": l} for c, l in TREND_CLASSES],
+            # the map classes of each view, [[color, label], ...]: the charts of js/dock/ use the map's own colors
+            "view_classes": {view: [list(c) for c in classes] for view, classes in VIEW_CLASSES.items()},
             "map_title": MAP_TITLE_TEXT, "sidebar_note_html": SIDEBAR_NOTE, "no_data": NO_DATA,
             "sources_html": sources_html(), "sources": status_rows(),
             "view_info": VIEW_INFO, "chart_view_data": CHART_FOR_VIEW,      # section 9d: views added on GitHub
@@ -241,6 +244,7 @@ for _key, _fc in view_geojson_by_key().items():
     WRITTEN_FILES[f"views/{_key}.geojson"] = write_json(f"views/{_key}.geojson", _fc)
 for _name, _obj in {**HYDRO_FILES, **EXTRA_FILES}.items():  # sections 9c and 9d (hydrographs, feature files)
     WRITTEN_FILES[_name] = write_json(_name, _obj)
+WRITTEN_FILES["hover.json"] = write_json("hover.json", HOVER_WORDS)   # the map's hover words per view (section 9d)
 WRITTEN_FILES["rail_lines.json"] = write_json("rail_lines.json", RAIL_LINES)   # always written, {} when empty
 shutil.copy(os.path.join(REPO_ROOT, "pipeline", "DATA_README.md"), os.path.join(SITE_DATA_DIR, "README.md"))
 shutil.rmtree(FINAL_DATA_DIR + ".old", ignore_errors=True)

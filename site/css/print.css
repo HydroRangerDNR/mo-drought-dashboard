@@ -168,6 +168,17 @@
   padding: 10px 0;
 }
 
+.pr-chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 12px;
+}
+
+.pr-chart-key:empty {
+  display: none;
+}
+
 .pr-chart-stage {
   position: fixed;
   left: -20000px;

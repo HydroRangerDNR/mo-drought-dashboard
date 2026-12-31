@@ -1,9 +1,13 @@
 // What the pointer is over on the map: a streamgage, well or other point (a "points" map view) shows a small tooltip
 // with its name and one line about it, and grows slightly; otherwise the county under the pointer gets a dark outline
-// and a tooltip with its name and Drought Monitor category. Both use feature states, so hovering never redraws the
-// map's data. The cursor is a pointer over anything that can be clicked.
-import { categoryLine } from './popup.js';
+// and a tooltip with its name and what the map view on screen shows there (view-words.js). A click keeps the tooltip,
+// so a tap on a phone shows it too. Both use feature states, so hovering never redraws the map's data. The cursor is a
+// pointer over anything that can be clicked. The chart in the dock can point at a county or site here, and hears what
+// the pointer is over (map-link.js).
 import { isMissing } from './text.js';
+import { state, onStateChange } from './state.js';
+import { countyLines } from './view-words.js';
+import { tellMapHover, samePlace } from './map-link.js';
 
 const GROW_MS = 120;
 
@@ -13,6 +17,7 @@ let reducedMotion = false;
 let hoveredCounty = null;
 let hoveredSite = null; // { source, id }
 let growFrame = 0;
+let told = null;        // the place the dock's chart was last told of (map-link.js)
 
 const SLACK = 3; // pixels around a symbol that still count, so small symbols are easy to hit by touch too
 
@@ -159,12 +164,38 @@ function placeTip(point) {
   tip.style.top = `${Math.max(4, point.y - tip.offsetHeight - 10)}px`;
 }
 
-function showTip(title, line, point) {
+// lines: elements shown under the title.
+function showTip(title, lines, point) {
   const name = document.createElement('b');
   name.textContent = title;
-  tip.replaceChildren(name, line);
+  tip.replaceChildren(name, ...lines);
   tip.hidden = false;
   placeTip(point);
+}
+
+// The current view's shape under a point of the map, or null (site, point and county views draw no such shapes).
+function spotAt(point) {
+  const layer = `view-${state.view}`;
+  const shown = map.getLayer(layer) && map.getLayer(layer).type === 'fill'
+    && map.getLayoutProperty(layer, 'visibility') === 'visible' && map.getSource(layer);
+  const hit = shown ? map.queryRenderedFeatures(point, { layers: [layer] })[0] : null;
+  return hit ? hit.properties : null;
+}
+
+// The hovered county, site or point as the dock's charts name it.
+function placeUnder(site, county) {
+  if (!site) {
+    return county ? { fips: county.properties.fips } : null;
+  }
+  const kind = pickedKind(site);
+  return { [kind]: String(kind === 'point' ? site.properties.id : site.properties.site_no) };
+}
+
+function tellPlace(place) {
+  if (!samePlace(place, told)) {
+    told = place;
+    tellMapHover(place);
+  }
 }
 
 function onMove(event) {
@@ -173,18 +204,19 @@ function onMove(event) {
   map.getCanvas().style.cursor = site || county ? 'pointer' : '';
   setSiteHover(site || null);
   setCountyHover(county ? county.properties.fips : null);
+  tellPlace(placeUnder(site, county));
   const custom = site || county ? customText(site ? pickedKind(site) : 'county', (site || county).properties) : null;
   if (custom) {
     const line = document.createElement('div');
     line.textContent = custom.line || '';
     line.hidden = !custom.line;
-    showTip(custom.title || '', line, event.point);
+    showTip(custom.title || '', [line], event.point);
   } else if (site) {
     const line = document.createElement('div');
     line.textContent = pointLine(site);
-    showTip(site.properties.site_name || site.properties.name || '', line, event.point);
+    showTip(site.properties.site_name || site.properties.name || '', [line], event.point);
   } else if (county) {
-    showTip(county.properties.county_name || '', categoryLine(county.properties), event.point);
+    showTip(county.properties.county_name || '', countyLines(county.properties, spotAt(event.point)), event.point);
   } else {
     tip.hidden = true;
   }
@@ -196,6 +228,17 @@ function clearHover() {
   map.getCanvas().style.cursor = '';
   setCountyHover(null);
   setSiteHover(null);
+  tellPlace(null);
+}
+
+// Lights up the place the dock's chart points at (null: none), as the pointer on the map would, without the tooltip.
+const SITE_SOURCES = { gage: 'gages', well: 'wells' };
+
+export function hoverPlace(place) {
+  const [kind, id] = place ? Object.entries(place)[0] : [];
+  const source = SITE_SOURCES[kind] || (kind === 'point' ? `view-${state.view}` : null);
+  setCountyHover(kind === 'fips' ? id : null);
+  setSiteHover(source && map.getSource(source) ? { source, id } : null);
 }
 
 export function setupHover(theMap, tooltip, options) {
@@ -204,12 +247,22 @@ export function setupHover(theMap, tooltip, options) {
   reducedMotion = options.reducedMotion;
   map.on('mousemove', onMove);
   map.on('mouseout', clearHover);
-  // The tooltip would lag behind a moving map (a drag or a zoom), and after a click the pop-up says the same; it comes
-  // back with the next pointer move.
+  // The tooltip would lag behind a moving map (a drag or a zoom); it comes back with the next pointer move.
   map.on('movestart', () => {
     tip.hidden = true;
   });
-  map.on('click', () => {
-    tip.hidden = true;
+  // A click on a county keeps its tooltip (a tap shows it: a finger does not hover). A click on a site opens a pop-up
+  // that says the same, so its tooltip goes.
+  map.on('click', (event) => {
+    onMove(event);
+    if (pointsAt(event.point).length) {
+      tip.hidden = true;
+    }
+  });
+  // Another view: what the tooltip says is about the old one.
+  onStateChange((s, changed) => {
+    if (changed.view) {
+      tip.hidden = true;
+    }
   });
 }

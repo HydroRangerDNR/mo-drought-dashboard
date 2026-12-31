@@ -1,18 +1,20 @@
-// The chart in the bottom dock (Chart.js). Like the Dashboards serial chart it replaces: stacked bars, one color per
-// series, no legend, about five value ticks, month labels on the date axis ("2026" at January, then "Mar", "May",
-// ...), a tooltip with the series, week and value, and a vertical cursor line.
-// Which data: the current map view's chart when meta.chart_view_data names one, otherwise the topic's
-// (meta.chart_topic_data; the Outlook topic charts the Drought data). A chart is read from chart.json, or, when
-// meta.chart_files names a file of its own for it, from that file, loaded when first shown. A chart may also ask for
-// lines ("type": "line"), months or years in place of weeks ("x"), and shaded periods with a small label ("marks",
-// such as the 1954 and 2012 droughts). A long record (back to 1895) gets year or decade labels spaced to fit the
-// chart, and is drawn without animation and with Chart.js's line thinning, so it stays quick. A place with no values
-// at all shows the "no history" sentence instead of empty axes.
+// The chart in the bottom dock (Chart.js). Every map view has a chart made for its data, a module in js/dock/ (index.js
+// there lists them): this file asks for the current view's chart, draws it with its title, color key and note, and
+// links it to the map (map-link.js). The Drought Monitor's chart, the weekly share in each category, is drawn here,
+// because it is also the look-back's slider (chart-scrub.js); it is the fallback for a view whose own chart is missing.
+// That chart: stacked bars, one color per series, a few value ticks, month labels on the date axis, a tooltip with the
+// series, week and value, and a vertical cursor line. A chart may also ask for lines ("type": "line"), months or years
+// in place of weeks ("x"), and shaded periods with a small label ("marks"). A place with no values at all shows the "no
+// history" sentence instead of empty axes.
 import { state, onStateChange } from './state.js';
 import { dayText, parseDay, monthName, numberText } from './text.js';
 import { loadJSON, isConnectionError } from './data.js';
+import { dayNumber, periodEnd, markDay, isMultiYear, dateTicks, dateLabel } from './chart-time.js';
 import { NEEDS_CONNECTION } from './connection.js';
 import { scrubHandle, attachScrub, refreshScrub } from './chart-scrub.js';
+import { drawChartLine, setChartLine } from './panels.js';
+import { onMapHover } from './map-link.js';
+import { hasDockChart, loadDockChart, buildDockChart, preloadDockCharts, hideTip } from './dock/render.js';
 
 let meta = null;
 let chartData = null;
@@ -33,8 +35,6 @@ const SHORT_CHART_PX = 90;
 // and 100%, so a bar's height reads as a share at a glance. Only how it is drawn; the values are the chart's own.
 const SHARE_CHARTS = ['Drought'];
 const SHARE_STEP = 50;
-// A monthly date axis needs about this many pixels per month for its labels; narrower, it labels every other month.
-const MONTH_PX = 44;
 
 // The chart.json key of the chart for the current view and topic.
 function chartKey() {
@@ -160,28 +160,6 @@ function lineRange(series) {
   return { low: Math.floor(low / step) * step, high: Math.ceil(high / step) * step, step };
 }
 
-// ------------------------------------------------------------------ the date axis
-// The date axis counts days. A bar covers its period, from the period's first day to the next period's, as on the
-// Dashboards date axis, so labels sit at the true start of each month or year.
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function dayNumber(isoDay) {
-  const d = parseDay(isoDay);
-  return d ? Date.UTC(d.year, d.month, d.day) / DAY_MS : NaN;
-}
-
-// The first day after a period that starts on `day` (a day number).
-function periodEnd(day, x) {
-  if (x === 'week') {
-    return day + 7;
-  }
-  const d = new Date(day * DAY_MS);
-  const next = x === 'year'
-    ? Date.UTC(d.getUTCFullYear() + 1, 0, 1)
-    : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
-  return next / DAY_MS;
-}
-
 // "Week of Dec 1, 2026", "Dec 2026" or "2026" (tooltip titles, the chart's description).
 function periodText(isoDay, x) {
   const d = parseDay(isoDay);
@@ -192,94 +170,6 @@ function periodText(isoDay, x) {
     return String(d.year);
   }
   return x === 'month' ? `${monthName(d.month)} ${d.year}` : `Week of ${dayText(isoDay)}`;
-}
-
-// A mark's date as a day number: "1954", "1954-06" or "1954-06-15". An end date given as a year or a month means the
-// end of that year or month, so {"from": "1953", "to": "1956"} shades 1953 through 1956.
-function markDay(text, isEnd) {
-  const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec(String(text || ''));
-  if (!m) {
-    return NaN;
-  }
-  const year = Number(m[1]);
-  const month = m[2] ? Number(m[2]) - 1 : null;
-  const day = m[3] ? Number(m[3]) : null;
-  if (!isEnd) {
-    return Date.UTC(year, month ?? 0, day ?? 1) / DAY_MS;
-  }
-  if (day !== null) {
-    return Date.UTC(year, month, day) / DAY_MS + 1;
-  }
-  return (month !== null ? Date.UTC(year, month + 1, 1) : Date.UTC(year + 1, 0, 1)) / DAY_MS;
-}
-
-// Ticks at the first day of every month (step 1), or of every other month (step 2: Jan, Mar, May, ...), between first
-// and last (day numbers).
-function monthTicks(first, last, step) {
-  const ticks = [];
-  const start = new Date(first * DAY_MS);
-  let year = start.getUTCFullYear();
-  let month = start.getUTCMonth() + 1;
-  for (;;) {
-    if (month > 11) {
-      year += 1;
-      month -= 12;
-    }
-    const day = Date.UTC(year, month, 1) / DAY_MS;
-    if (day > last) {
-      return ticks;
-    }
-    if (month % step === 0) {
-      ticks.push({ value: day });
-    }
-    month += 1;
-  }
-}
-
-// Ticks on January 1 every `step` years (years divisible by the step: 1900, 1920, ...).
-function yearTicks(first, last, step) {
-  const ticks = [];
-  const firstYear = new Date(first * DAY_MS).getUTCFullYear();
-  for (let year = Math.ceil(firstYear / step) * step; ; year += step) {
-    const day = Date.UTC(year, 0, 1) / DAY_MS;
-    if (day > last) {
-      return ticks;
-    }
-    if (day >= first) {
-      ticks.push({ value: day });
-    }
-  }
-}
-
-// Up to about two and a half years: every month, or every other month where months are too narrow for a label. Longer: whole years, every 1, 2
-// or 5 years, or every decade or two for a record back to 1895, whichever leaves about 40 px per label.
-const YEAR_STEPS = [1, 2, 5, 10, 20, 50];
-const LABEL_PX = 40;
-
-function isMultiYear(first, last) {
-  return (last - first) / 365.25 > 2.5;
-}
-
-function dateTicks(first, last, width) {
-  if (!isMultiYear(first, last)) {
-    const months = (last - first) / 30.44;
-    return monthTicks(first, last, width / months >= MONTH_PX ? 1 : 2);
-  }
-  const years = (last - first) / 365.25;
-  const fit = Math.max(1, Math.floor(width / LABEL_PX));
-  const step = YEAR_STEPS.find((s) => years / s <= fit) || YEAR_STEPS[YEAR_STEPS.length - 1];
-  return yearTicks(first, last, step);
-}
-
-// "Jan 2026" at January and on the first label (so the axis always names its year), the short month name elsewhere;
-// just the year on a multi-year axis.
-function dateLabel(day, multiYear, isFirst) {
-  const date = new Date(day * DAY_MS);
-  if (multiYear) {
-    return String(date.getUTCFullYear());
-  }
-  const month = monthName(date.getUTCMonth());
-  return date.getUTCMonth() === 0 || isFirst ? `${month} ${date.getUTCFullYear()}` : month;
 }
 
 // ------------------------------------------------------------------ drawing helpers (Chart.js plugins)
@@ -502,11 +392,21 @@ function chartConfig(data) {
   };
 }
 
-// The rail chart as it is drawn now, as a new Chart.js config, for the printed page (features/print.js draws it again
-// at print resolution); null when the chart shows no data.
-export function chartConfigNow() {
+// The chart as it is drawn now, as a new Chart.js config, for the printed page (features/print.js draws it again at print
+// resolution, `width` px wide); null when the chart shows no data.
+export function chartConfigNow(width) {
+  if (shown) {
+    const spec = buildDockChart(shown.loaded, { ...shown.place, width: width || shown.place.width, print: true });
+    return spec && spec.config ? spec.config : null;
+  }
   const data = currentChartSeries();
   return data ? chartConfig(data) : null;
+}
+
+// The numbers behind the chart on screen, for the CSV download: { columns, rows }, or null for the Drought Monitor
+// chart (currentChartSeries) and for a view with no chart.
+export function currentChartTable() {
+  return (shown && shown.spec.table) || null;
 }
 
 // "Dec 1, 2026", "Dec 2026" or "2026": the first and last period in the chart's description.
@@ -514,9 +414,33 @@ function spanText(isoDay, x) {
   return x === 'week' ? dayText(isoDay) : periodText(isoDay, x);
 }
 
-function draw() {
-  const canvas = document.getElementById('chart');
+function clearChart() {
+  if (chart) {
+    chart.destroy();
+    chart = null;
+  }
+  shown = null;
+  hideTip();
+  attachScrub(null);
+}
+
+function showSentence(text) {
+  document.getElementById('chart').hidden = true;
   const empty = document.getElementById('chart-empty');
+  empty.hidden = false;
+  empty.textContent = text;
+}
+
+function showCanvas(description) {
+  const canvas = document.getElementById('chart');
+  canvas.hidden = false;
+  canvas.setAttribute('aria-label', description);
+  document.getElementById('chart-empty').hidden = true;
+  return canvas;
+}
+
+// The chart of a topic, or of a view named in meta.chart_view_data (the Drought Monitor's, and the fallback).
+function drawTopicChart() {
   const key = chartKey();
   // A chart in a file of its own: blank until the file is in (then this runs again).
   const loading = Boolean(chartFile(key)) && !fileCharts.has(key) && !failedFiles.has(key);
@@ -525,44 +449,155 @@ function draw() {
   }
   const data = loading ? null : currentChartSeries();
   drawnKey = key;
-  if (chart) {
-    chart.destroy();
-    chart = null;
-  }
-  attachScrub(null);
+  clearChart();
+  document.getElementById('dock').classList.remove('tailored');
+  drawChartLine();
   if (!data) {
-    canvas.hidden = true;
-    empty.hidden = false;
     // Offline, a chart file that was never stored on this device says so, not that there is no history.
     const noHistory = failedFiles.get(key) ? NEEDS_CONNECTION : (meta.no_data || {}).chart || '';
-    empty.textContent = chartData && !loading ? noHistory : '';
+    showSentence(chartData && !loading ? noHistory : '');
     return;
   }
-  canvas.hidden = false;
-  empty.hidden = true;
   const series = data.series.map((s) => s.name).join(', ');
   const from = spanText(data.weeks[0], data.x);
   const to = spanText(data.weeks[data.weeks.length - 1], data.x);
-  canvas.setAttribute('aria-label', `${PERIOD_ADJECTIVE[data.x]} chart: ${series}, ${from} to ${to}`);
+  const canvas = showCanvas(`${PERIOD_ADJECTIVE[data.x]} chart: ${series}, ${from} to ${to}`);
   chart = new window.Chart(canvas, chartConfig(data));
   attachScrub(chart);
+}
+
+// ------------------------------------------------------------------ the views' own charts (js/dock/)
+const PHONE = window.matchMedia('(max-width: 900px)');
+const REBUILD_PX = 60;     // a chart is laid out again (labels, bars per column) when its width changes this much
+const BLANK_AFTER_MS = 150; // while a new view's chart loads, the old view's chart goes away after this long
+
+let mode = null;           // a mode that takes the place of the view's chart ("change", features/change.js), or null
+let counties = new Map();  // fips -> the county's properties (counties.geojson)
+let shown = null;          // the view chart on screen: { loaded, place, spec }
+let draws = 0;             // counts draws, so a slow file never draws over a newer view
+
+function dockView() {
+  return mode || state.view;
+}
+
+// The place and room a chart is built for (js/dock/README.md).
+function placeNow() {
+  const box = document.getElementById('chart-box').getBoundingClientRect();
+  const statewide = state.fips === meta.statewide_fips;
+  const county = statewide ? null : counties.get(state.fips) || null;
+  return {
+    view: dockView(), fips: state.fips, statewide, county, counties, meta, phone: PHONE.matches, print: false,
+    name: county ? county.county_name : 'Missouri', width: box.width, height: box.height,
+  };
+}
+
+async function drawViewChart() {
+  const place = placeNow();
+  const mine = draws;
+  const blank = setTimeout(() => {
+    if (mine === draws) {
+      clearChart();
+      setChartLine({});
+      showSentence('');
+    }
+  }, BLANK_AFTER_MS);
+  let loaded = null;
+  let spec = null;
+  try {
+    loaded = await loadDockChart(place);
+    spec = mine === draws ? buildDockChart(loaded, place) : null;
+  } catch (error) {
+    console.warn(`The chart of the ${place.view} view could not be drawn.`, error);
+  }
+  clearTimeout(blank);
+  if (mine !== draws) {
+    return;   // the reader has moved on
+  }
+  if (!spec) {
+    drawTopicChart();
+    return;
+  }
+  clearChart();
+  drawnKey = null;
+  document.getElementById('dock').classList.add('tailored');
+  setChartLine(spec);
+  if (!spec.config) {
+    showSentence(loaded.offline ? NEEDS_CONNECTION : spec.empty || (meta.no_data || {}).chart || '');
+    return;
+  }
+  const canvas = showCanvas([spec.title, spec.summary].filter(Boolean).join('. '));
+  chart = new window.Chart(canvas, spec.config);
+  shown = { loaded, place, spec };
+  attachScrub(chart);
+}
+
+function draw() {
+  draws += 1;
+  if (hasDockChart(dockView())) {
+    drawViewChart();
+  } else {
+    drawTopicChart();
+  }
+}
+
+// Shows the chart of a mode in place of the view's (null: the view's again). Draws again also for the same mode, for a
+// mode whose chart follows a setting of its own (the start week of Better or worse).
+export function setDockMode(name) {
+  if (name || mode) {
+    mode = name;
+    draw();
+  }
+}
+
+// Draws the current view's chart again, for a setting that is not part of the page state (the forecast week).
+export function redrawChart() {
+  draw();
+}
+
+function followSize() {
+  const box = document.getElementById('chart-box');
+  if (!('ResizeObserver' in window)) {
+    return;
+  }
+  new ResizeObserver(() => {
+    if (shown && Math.abs(box.clientWidth - shown.place.width) > REBUILD_PX) {
+      draw();
+    }
+  }).observe(box);
+}
+
+// The place under the pointer on the map gets an outline in the chart (dock/render.js mapMark).
+function followMapHover(place) {
+  if (chart && shown && shown.spec.elementsOf) {
+    chart.$mapPlace = place;
+    chart.draw();
+  }
+}
+
+// Loads every view's chart in idle moments, so switching views later shows the chart at once (main.js).
+export function preloadCharts() {
+  return preloadDockCharts(placeNow());
 }
 
 export async function setupChart(metaData) {
   meta = metaData;
   window.Chart.defaults.font.family = AXIS_FONT.family;
-  try {
-    chartData = await loadJSON('chart.json');
-  } catch (error) {
-    console.warn('Chart data could not be loaded.', error);
-    chartData = {};
-  }
+  const [topics, shapes] = await Promise.all([
+    loadJSON('chart.json').catch((error) => {
+      console.warn('Chart data could not be loaded.', error);
+      return {};
+    }),
+    loadJSON('counties.geojson').catch(() => null),
+  ]);
+  chartData = topics;
+  counties = new Map(((shapes && shapes.features) || []).map((f) => [f.properties.fips, f.properties]));
   draw();
+  followSize();
+  onMapHover(followMapHover);
   onStateChange((s, changed) => {
-    // A new place always redraws; a new topic or view only when it charts other data.
-    if (changed.fips || chartKey() !== drawnKey) {
+    if (changed.fips || changed.view || hasDockChart(dockView()) || chartKey() !== drawnKey) {
       draw();
-    } else if (changed.view) {
+    } else {
       refreshScrub();   // the same chart, but the drag handle shows on some views only (chart-scrub.js)
     }
   });

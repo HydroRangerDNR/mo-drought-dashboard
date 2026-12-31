@@ -1,10 +1,12 @@
 // The text panels: the story card (headline, takeaway, legend), the data card (numbers) and the dock (the line above
-// the chart and the note beside it). Their HTML is written by the data pipeline (places.json, panels.json,
+// the chart, its color key and the note beside it; chart-panel.js says what they are). Each view has a takeaway and
+// numbers about its own dataset (panels.json); the Drought Monitor's takeaway is the place's (places.json). Their HTML is written by the data pipeline (places.json, panels.json,
 // legend.json, and the optional rail_lines.json under the takeaway) and is inserted as HTML. A missing piece shows the
 // dashboard's own "no data" sentence (meta.no_data), never a blank.
 import { state, onStateChange } from './state.js';
 import { escapeHtml, isMissing } from './text.js';
 import { mergeShares } from './story-legend.js';
+import { hasDockChart } from './dock/render.js';
 
 const TRAILING_DATE = /\s(\S+ \d{1,2}(?:, \d{4})?)$/; // "... Monitor, Dec 22" -> "Dec 22"
 
@@ -53,8 +55,14 @@ function drawHero(place) {
   hero.replaceChildren(box);
 }
 
-// The place's extra lines (rail_lines.json), under a thin rule; nothing when the place has none.
+// The place's extra lines (rail_lines.json: the NWS drought statements), under a thin rule; nothing when the place has
+// none. They are about drought as a whole, so only the views about that show them.
+const RAIL_LINE_VIEWS = ['dm', 'plan', 'haz'];
+
 function railLinesHtml() {
+  if (!RAIL_LINE_VIEWS.includes(state.view)) {
+    return '';
+  }
   const lines = (data.railLines || {})[state.fips];
   if (!Array.isArray(lines)) {
     return '';
@@ -76,36 +84,64 @@ function shortenWeeks(take) {
 }
 
 function drawPlace() {
+  drawHero(data.places[state.fips]);
+}
+
+// The paragraph under the headline: the view's own, else the place's Drought Monitor takeaway.
+function drawTake(panel) {
   const place = data.places[state.fips];
-  drawHero(place);
   const take = document.getElementById('take');
   const lines = railLinesHtml();
-  take.innerHTML = htmlOr(place && place.take_html, 'take') + lines;
+  take.innerHTML = htmlOr(panel.take_html || (place && place.take_html), 'take') + lines;
   shortenWeeks(take);
   take.classList.toggle('has-lines', Boolean(lines));
 }
 
-// A view whose numbers are long (meta.view_info[view].rail = "tall") gives its numbers panel the space of the chart
-// line, chart and chart note, which are hidden for that view and come back on leaving it (layout.css .rail-tall).
+// A view whose numbers are long (meta.view_info[view].rail = "tall") marks its data card, whose tables then keep their
+// four columns (layout.css .rail-tall).
 function setRailHeight() {
   const info = (data.meta.view_info || {})[state.view] || {};
   document.querySelector('.rail').classList.toggle('rail-tall', info.rail === 'tall');
 }
 
-function drawView() {
-  setRailHeight();
+// The dock's line for a chart of the view's own (js/dock/README.md): its title, color key and note. An empty object
+// clears the line. (Plain text; the title gets the style of the pipeline's titles.)
+export function setChartLine({ title = '', note = '', key = [] }) {
+  const box = document.getElementById('chart-title');
+  box.innerHTML = title ? `<div>${escapeHtml(title)}</div>` : '';
+  box.title = [title, note].filter(Boolean).join('. ');
+  document.getElementById('chart-key').replaceChildren(...key.map(({ color, text, mark = 'box' }) => {
+    const item = document.createElement('span');
+    item.className = 'key-item';
+    const swatch = document.createElement('i');
+    swatch.className = `key-mark key-${mark}`;
+    swatch.style.setProperty('--key', color);
+    item.append(swatch, text);
+    return item;
+  }));
+  document.getElementById('chart-note').innerHTML = note ? `<div class="chart-note-text">${escapeHtml(note)}</div>` : '';
+}
+
+// The dock's line for the topic's chart, as the pipeline wrote it (as in mock-up v4); the tooltip holds the title
+// whole if it is cut off.
+export function drawChartLine() {
   const panel = ((data.panels[state.fips] || {})[state.view]) || {};
-  document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');
-  // The chart's line is shown as the pipeline wrote it (as in mock-up v4); the tooltip holds it whole if it is cut off.
+  document.getElementById('chart-key').replaceChildren();
   const chartTitle = document.getElementById('chart-title');
   chartTitle.innerHTML = htmlOr(panel.chart_title_html, 'chart');
   chartTitle.title = chartTitle.textContent.trim();
-  const note = document.getElementById('chart-note');
-  if (isMissing(panel.chart_note)) {
-    note.innerHTML = noData('chart');
-  } else {
-    // chart_note is plain text; it gets the note style of the dashboard (11.5 px, #4C5868).
-    note.innerHTML = `<div class="chart-note-text">${escapeHtml(panel.chart_note)}</div>`;
+  // chart_note is plain text; it gets the note style of the dashboard (11.5 px, #4C5868).
+  document.getElementById('chart-note').innerHTML = isMissing(panel.chart_note) ? noData('chart')
+    : `<div class="chart-note-text">${escapeHtml(panel.chart_note)}</div>`;
+}
+
+function drawView() {
+  setRailHeight();
+  const panel = ((data.panels[state.fips] || {})[state.view]) || {};
+  drawTake(panel);
+  document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');
+  if (!hasDockChart(state.view)) {
+    drawChartLine();
   }
   const legend = document.getElementById('legend');
   legend.classList.remove('has-shares');

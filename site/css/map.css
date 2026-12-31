@@ -456,11 +456,17 @@
   font-size: 13px;
   line-height: 1.35;
   color: var(--ink);
-  white-space: nowrap;
+  max-width: 260px;
 }
 
 .hover-tip b {
   font-weight: 600;
+}
+
+/* The dataset and its date, the last line of what the map says about a county (js/view-words.js). */
+.tip-what {
+  font-size: 12px;
+  color: var(--ink2);
 }
 
 .hover-tip .popup-swatch {

@@ -11,6 +11,7 @@
 import { chartConfigNow } from '../chart-panel.js';
 import { viewKind, viewFile } from '../map-views.js';
 import { mapPicture, siteFile } from './print-map.js';
+import { thisWeekHeadline } from './headline.js';
 
 const MAP_WIDTH = 420; // px; css/print.css gives the map box the same size
 const MAP_HEIGHT = 370;
@@ -78,10 +79,17 @@ function div(className, html) {
   return el;
 }
 
-// The HTML of a panel on screen (written by the data pipeline, or the panel's "no data" sentence).
+// The HTML of a panel on screen (written by the data pipeline, or the panel's "no data" sentence). The printed map is
+// always this week's, so the look-back's marks for a past week (playback.js: the "Showing <date>" badge, the dashed
+// line note and the past week's shares) are left out, and the legend prints this week's shares.
 function panelHtml(id) {
   const el = document.getElementById(id);
-  return el ? el.innerHTML : '';
+  if (!el) {
+    return '';
+  }
+  const copy = el.cloneNode(true);
+  copy.querySelectorAll('.lookback-badge, .lookback-note, .lookback-share').forEach((mark) => mark.remove());
+  return copy.innerHTML;
 }
 
 function placeName(counties) {
@@ -220,8 +228,10 @@ function build() {
   const legend = fitBox('pr-legend-box', [div('pr-legend', panelHtml('legend'))]);
   const left = div('pr-left');
   left.append(mapBox(), legend);
+  // While the look-back shows a past week, the headline on screen is that week's; the printed map is this week's.
+  const hero = thisWeekHeadline() || panelHtml('hero');
   const right = fitBox('pr-right', [
-    div('pr-hero', panelHtml('hero')), div('pr-take', panelHtml('take')), div('pr-nums', panelHtml('nums')),
+    div('pr-hero', hero), div('pr-take', panelHtml('take')), div('pr-nums', panelHtml('nums')),
   ]);
   const main = div('pr-main');
   main.append(left, right);

@@ -569,6 +569,8 @@ PAST_EXTRAS = """const box = document.getElementById("legend"), badge = box.quer
            dateText: (document.querySelector(".playback-label b") || {}).textContent,
            nowLine: has ? m.getLayoutProperty("lookback-now", "visibility") : null,
            dash: has && Array.isArray(m.getPaintProperty("lookback-now", "line-dasharray")) };"""
+HERO = '''const box = document.querySelector("#hero .hero-box") || { dataset: {}, querySelectorAll: () => [] };
+  return { view: box.dataset.headline || "", lines: [...box.querySelectorAll(":scope > div > div")].map((d) => d.textContent.trim()) };'''
 PLAY_RUNNING = 'return document.querySelector(".playback button").getAttribute("aria-label") === "Pause";'
 
 
@@ -632,9 +634,16 @@ def test_lookback(c, page, base, size, out, phone):
             past['shares'] == past['expected'], [past['shares'], past['expected']])
     c.check(f'{size}: round 3 f: this week\'s D2-or-worse areas stay on the map as a dashed line',
             past['nowLine'] == 'visible' and past['dash'])
+    # r2 lookback: the story card's headline follows the week shown (v4 mockup: "23% of Missouri was in drought").
+    hero = js(page, HERO)
+    c.check(f'{size}: r2: the headline gives the past week\'s share of Missouri in drought and its date',
+            hero['view'] == 'dm-past' and re.fullmatch(r'\d+% of Missouri was in drought', hero['lines'][1])
+            and hero['lines'][2].startswith(f'Week of {past["dateText"]}.'), hero)
     page.click('.playback-stop')
     time.sleep(0.5)
     back = js(page, PAST_EXTRAS)
+    c.check(f'{size}: r2: "Back to current" brings back the pipeline\'s headline for this week',
+            js(page, HERO)['view'] == 'pipeline', js(page, HERO))
     events = js(page, 'return window.__ddWeeks;')
     c.check(f'{size}: round 3 f: "Back to current" takes the badge, the shares and the dashed line away',
             back['badge'] is None and not back['shares'] and back['nowLine'] in (None, 'none'), back)
@@ -648,6 +657,10 @@ def test_lookback(c, page, base, size, out, phone):
     page.locator('.playback-range').fill('20')
     time.sleep(0.6)
     county = js(page, PAST_EXTRAS)
+    hero = js(page, HERO)
+    c.check(f'{size}: r2: with Howell County picked, a past week\'s headline is Howell\'s category that week',
+            hero['view'] == 'dm-past' and hero['lines'][0].startswith('Howell County')
+            and re.fullmatch(r'D\d [A-Z][a-z]+ (dry|drought)|No drought', hero['lines'][1]), hero)
     c.check(f'{size}: round 3 e: a past week\'s words and legend shares are Howell County\'s, from its chart',
             'Howell' in (js(page, LOOKBACK)['label'] or '') and county['shares'] == county['expected'],
             [js(page, LOOKBACK)['label'], county['shares'], county['expected']])

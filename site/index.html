@@ -30,14 +30,11 @@
   <!-- Layout "1A floating cards" (approved mockup v4): the map runs edge to edge behind everything; a thin top bar, one
        centered row of map view buttons, a story card on the left, a data card on the right and the chart dock at the
        bottom float over it. On a phone the same parts stack as floating cards with the map showing between them. -->
+  <!-- Keyboard users can jump past the top bar and the map view buttons to the summary (keyboard.js). -->
+  <a class="skip-link" id="skip-link" href="#story-card">Skip to the summary</a>
+  <!-- The parts come in reading order (top bar, map view buttons, story card, map, data card, chart dock), so Tab
+       follows what is on screen; the CSS places each one, so this order does not change the look. -->
   <div class="app">
-    <div class="map-wrap" id="map-wrap">
-      <div id="map" class="map" role="region"
-           aria-label="Map of Missouri counties. Click a county to show it in the cards; the legend in the summary card lists the classes of the view in words."></div>
-    </div>
-    <!-- The part of the window the cards leave open: the map fits Missouri into it (map-setup.js). -->
-    <div class="map-open" id="map-open" aria-hidden="true"></div>
-
     <header class="hdr" id="topbar">
       <div class="hdr-titles">
         <h1 class="hdr-title" id="page-title">Missouri Drought Dashboard</h1>
@@ -79,42 +76,54 @@
 
     <p class="offline-banner" id="offline-banner" role="status" hidden></p>
 
-    <section class="story-card card" id="story-card" aria-label="Summary">
-      <div class="rail-panel rail-hero" id="hero" aria-live="polite"></div>
-      <div class="story-actions" id="story-actions"></div>
-      <div class="legend-panel" id="legend"></div>
-      <div class="rail-panel rail-take" id="take"></div>
-      <p class="map-title" id="map-title"></p>
-    </section>
+    <!-- The main landmark holds the story card, the map, the data card and the chart dock; it draws no box of its own
+         (display: contents), so the cards keep their places. -->
+    <main class="main" id="main">
+      <section class="story-card card" id="story-card" aria-label="Summary">
+        <div class="rail-panel rail-hero" id="hero" aria-live="polite"></div>
+        <div class="story-actions" id="story-actions"></div>
+        <div class="legend-panel" id="legend"></div>
+        <div class="rail-panel rail-take" id="take"></div>
+        <p class="map-title" id="map-title"></p>
+      </section>
 
-    <aside class="data-card card rail" id="data-card" aria-label="Details for the selected place">
-      <div class="data-head">
-        <button type="button" class="data-close" id="data-close" aria-label="Close the numbers">Close</button>
+      <!-- The map is drawn behind the cards; it comes after the story card here only for the Tab order. -->
+      <div class="map-wrap" id="map-wrap">
+        <div id="map" class="map" role="region"
+             aria-label="Map of Missouri counties. Click a county to show it in the cards; the legend in the summary card lists the classes of the view in words."></div>
       </div>
-      <div class="rail-panel rail-nums" id="nums"></div>
-      <div class="data-extra" id="data-extra"></div>
-      <details class="sb-about" id="sidebar-about">
-        <summary>About this map</summary>
-        <div class="sb-note" id="sidebar-note"></div>
-      </details>
-    </aside>
+      <!-- The part of the window the cards leave open: the map fits Missouri into it (map-setup.js). -->
+      <div class="map-open" id="map-open" aria-hidden="true"></div>
 
-    <!-- On a phone the data card waits behind this button (shell.js). -->
-    <button type="button" class="numbers-btn" id="numbers-btn" aria-controls="data-card" aria-expanded="false">Numbers</button>
-
-    <section class="dock card" id="dock" aria-label="Chart">
-      <div class="dock-bar">
-        <div class="dock-modes" id="dock-modes"></div>
-        <div class="rail-panel rail-ctitle" id="chart-title"></div>
-        <div class="rail-panel rail-note" id="chart-note"></div>
-      </div>
-      <div class="dock-chart" id="dock-chart">
-        <div class="rail-chart" id="chart-box">
-          <canvas id="chart" role="img"></canvas>
-          <div class="chart-empty" id="chart-empty" hidden></div>
+      <aside class="data-card card rail" id="data-card" aria-label="Details for the selected place">
+        <div class="data-head">
+          <button type="button" class="data-close" id="data-close" aria-label="Close the numbers">Close</button>
         </div>
-      </div>
-    </section>
+        <div class="rail-panel rail-nums" id="nums"></div>
+        <div class="data-extra" id="data-extra"></div>
+        <details class="sb-about" id="sidebar-about">
+          <summary>About this map</summary>
+          <div class="sb-note" id="sidebar-note"></div>
+        </details>
+      </aside>
+
+      <!-- On a phone the data card waits behind this button (shell.js). -->
+      <button type="button" class="numbers-btn" id="numbers-btn" aria-controls="data-card" aria-expanded="false">Numbers</button>
+
+      <section class="dock card" id="dock" aria-label="Chart">
+        <div class="dock-bar">
+          <div class="dock-modes" id="dock-modes"></div>
+          <div class="rail-panel rail-ctitle" id="chart-title"></div>
+          <div class="rail-panel rail-note" id="chart-note"></div>
+        </div>
+        <div class="dock-chart" id="dock-chart">
+          <div class="rail-chart" id="chart-box">
+            <canvas id="chart" role="img"></canvas>
+            <div class="chart-empty" id="chart-empty" hidden></div>
+          </div>
+        </div>
+      </section>
+    </main>
   </div>
 
   <!-- Shown when a new version of the site has been installed in the background (pwa.js). -->

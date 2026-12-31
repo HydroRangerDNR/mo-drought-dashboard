@@ -81,7 +81,7 @@
 
   .topbar-search {
     grid-area: find;
-    z-index: 3;
+    z-index: 4; /* above the map's buttons (z-index 3), which now come after it in the page: its list drops over them */
     align-self: center;
     margin: 12px 0 0 8px;
   }

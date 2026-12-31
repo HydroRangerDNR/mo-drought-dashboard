@@ -5,7 +5,7 @@ days, built by pipeline/features/f_reports.py. Runs on the real data in site/dat
 It checks what the owner asked for: one point per report (circles CMOR, squares CoCoRaHS, colored dry to wet), the
 newest of a station's stacked reports drawn on top and named on hover, a click that pages through every report at the
 spot newest first and then the county, the pop-up lines and the CoCoRaHS "Full report" link (a new tab), the rail
-(counts, condition bar, most recent reports), the legend with both shapes, keyboard access, no camera moves on clicks,
+(counts, condition bar, most recent reports), the legend with both shapes, keyboard access (Tab order, skip link, focus ring), no camera moves on clicks,
 pop-ups docked clear of the clicked point, no NaN, null or undefined on screen, and no console errors.
 
 Usage (from the repository root, with the site served locally):
@@ -323,6 +323,66 @@ def check_keyboard(c, page, base, name):
             and u.js(page, 'return document.activeElement.getAttribute("aria-label");') == 'Search')
 
 
+# Where the focus is: which part of the page holds it ("topbar", "views-row", "story-card", "map-wrap", ...).
+FOCUS_PART = '''const a = document.activeElement;
+  if (a.id === "skip-link") return "skip-link";
+  const part = a.closest("#topbar, #views-row, #story-card, #map-wrap, #data-card, #dock");
+  return part ? part.id : (a.id || a.tagName);'''
+
+# The focused control's ring colors (outline and any box-shadow ring) and its own fill, as [r, g, b] lists.
+FOCUS_COLORS = '''const s = getComputedStyle(document.activeElement);
+  const rgb = (text) => (text.match(/rgba?\\([^)]*\\)/g) || []).map((c) => c.match(/[\\d.]+/g).slice(0, 3).map(Number));
+  return { label: document.activeElement.textContent.trim(), checked: document.activeElement.getAttribute("aria-checked"),
+           rings: [...rgb(s.outlineColor), ...rgb(s.boxShadow)], fill: rgb(s.backgroundColor)[0] };'''
+
+
+def contrast(a, b):
+    """WCAG contrast ratio of two [r, g, b] colors."""
+    def luminance(color):
+        c = [v / 255 for v in color]
+        c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    high, low = sorted([luminance(a), luminance(b)], reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def check_tab_order_and_focus(c, page, base, name):
+    """Keyboard order follows the screen: the skip link, then the top bar, the map view buttons and the story card
+    before the map's own buttons. The focus ring on the picked (navy) map view button shows against both the navy and
+    the white card (3:1 or more). The skip link reaches the summary without changing the address."""
+    page.goto('about:blank')  # a fresh load each time: going to the same address again would not reload the page
+    open_view(page, base)
+    parts = []
+    ring = None
+    for _ in range(40):
+        page.keyboard.press('Tab')
+        part = u.js(page, FOCUS_PART)
+        if part == 'views-row' and ring is None:
+            ring = u.js(page, FOCUS_COLORS)  # the first stop in the row is the picked button (roving focus)
+        if not parts or parts[-1] != part:
+            parts.append(part)
+        if part == 'map-wrap':
+            break
+    # The story card has no control to stop at when it shows no link, so it may be missing from the list.
+    in_order = [p for p in ['skip-link', 'topbar', 'views-row', 'story-card', 'map-wrap'] if p in parts]
+    c.check(f'{name}: keyboard: Tab goes skip link, top bar, map view buttons, story card, then the map',
+            parts == in_order and len(in_order) >= 4, parts)
+    if ring is None:  # the ring is checked on its own, also when the Tab order is wrong
+        page.focus('#menu-btn')
+        page.keyboard.press('Tab')
+        ring = u.js(page, FOCUS_COLORS)
+    white = [255, 255, 255]
+    navy = ring and ring['checked'] == 'true' and contrast(ring['fill'], white) > 3
+    c.check(f'{name}: keyboard: the focus ring on the picked map view button shows on the navy and on the white card',
+            navy and any(contrast(r, ring['fill']) >= 3 for r in ring['rings'])
+            and any(contrast(r, white) >= 3 for r in ring['rings']), ring)
+    page.goto('about:blank')
+    open_view(page, base)
+    page.keyboard.press('Tab')
+    page.keyboard.press('Enter')
+    c.check(f'{name}: keyboard: "Skip to the summary" moves the focus to the story card and keeps the map view',
+            u.js(page, FOCUS_PART) == 'story-card' and 'view=reports' in u.current_hash(page), u.current_hash(page))
+
 def show_numbers(page, phone, shown):
     """Layout 1A (Dec 30): on a phone the data card (the rail) waits behind the "Numbers" button; open or close it."""
     if phone and u.js(page, 'return document.getElementById("data-card").classList.contains("is-open");') != shown:
@@ -380,6 +440,8 @@ def run_viewport(c, browser, base, out, errors, name, viewport):
     c.check(f'{name}: no NaN, null, undefined or None on screen (county selected)', not bad, bad)
     if name == 'laptop':
         check_keyboard(c, page, base, name)
+    if name in ('laptop', 'phone'):
+        check_tab_order_and_focus(c, page, base, name)
     page.context.close()
 
 

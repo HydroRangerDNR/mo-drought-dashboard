@@ -3,9 +3,11 @@
 // years in 100 that were less thirsty at this time of year, in the map's own class color, and stands on that class's
 // step. A line that climbs to the right means the air is drying things faster than before, which is how a fast-forming
 // (flash) drought begins; one that falls means it is easing.
-// Behind the beads: statewide, the range from the lowest county to the highest; for a county, the Missouri average.
+// The eight periods overlap, so only the step from the past 4 weeks to the past week is drawn as a trend (a heavy line);
+// the longer ones are joined by a thin, light line. The date they all end on is in the note, on a phone in the key.
+// With the beads: statewide, a bar beside each from the lowest county to the highest; for a county, the Missouri average.
 // Values: pipeline/features/g_soil.py (dock/eddi.json), NOAA's index for each length of time; the map is the 2-week one.
-import { chartConfig, bands, textOn, INK, INK2, AXIS_FONT, FONT_FAMILY } from './tools.js';
+import { chartConfig, bands, shortDay, textOn, INK, INK2, AXIS_FONT, FONT_FAMILY } from './tools.js';
 
 export const files = ['dock/eddi.json'];
 
@@ -15,10 +17,19 @@ const STEPS = ['Low', 'Near normal', 'Top 20%', 'Top 10%', 'Top 5%', 'Top 2% of 
 const STEPS_SHORT = ['Low', 'Normal', 'Top 20%', 'Top 10%', 'Top 5%', 'Top 2%'];
 const HIGH = 80;                               // where the map's "high" classes begin
 const MAP_WINDOW = '2 weeks';                  // the length of time the map shows
-const RECENT = 3;                              // the last beads (past 4 weeks, 2 weeks, week) the title speaks of
+const RECENT = 3;                              // the last beads (past 4 weeks, 2 weeks, week), the trend the title names
 const WIDE_PX = 1000;                          // a chart this wide has room for "Past 12 months" under every bead
 const STEP_MIN_PX = 11.5;                      // a step this tall holds its label
-const RANGE_COLOR = '#A9B4C0';
+const LIGHT = '#8292A3';                       // the line between the longer periods
+const RANGE = { gap: 6, cap: 3 };              // px: from a bead to the bar of its county range, half its end caps
+
+// What the title says of the air: by the turn from the past 4 weeks to the past week (rows), and by the past week's
+// class on the map, high, near normal or low (columns). Short, because the longest county names follow "Air over".
+const SAID = {
+  up: ['is getting thirstier', 'is thirstier lately', 'is thirstier but still low'],
+  steady: ['has stayed thirsty', 'is as thirsty as usual', 'is less thirsty than usual'],
+  down: ['is thirsty but easing', 'is less thirsty lately', 'is getting less thirsty'],
+};
 
 // Every class is one step of the scale, so the narrow top classes (the top 2% of years) are as easy to see as the wide
 // middle one. A value sits inside its step in proportion to its percentile.
@@ -27,34 +38,40 @@ const heightOf = (pct) => {
   const k = stepOf(pct);
   return k + (pct - LIMITS[k]) / (LIMITS[k + 1] - LIMITS[k]);
 };
-const years = (pct) => `${Math.floor(pct)} of 100 years`;
+// "Thirstier than 98 of 100 years"; in the lowest class the other way round, "Less thirsty than 93 of 100 years", as the
+// cards say it.
+const isLow = (pct) => pct < LIMITS[1];
+const yearsAbove = (pct) => `${Math.floor(pct)} of 100 years`;
+const yearsBelow = (pct) => `${Math.floor(100 - pct)} of 100 years`;
+const compared = (pct) => (isLow(pct) ? `Less thirsty than ${yearsBelow(pct)}` : `Thirstier than ${yearsAbove(pct)}`);
 
 function titleOf(who, { pct, turn }) {
   const week = pct[pct.length - 1];
-  const high = week >= HIGH;
-  const said = {
-    up: high ? 'is getting thirstier' : 'is thirstier lately but near normal',
-    down: high ? 'is easing but still thirsty' : 'is less thirsty lately',
-    steady: high ? 'has stayed thirsty' : 'is about as thirsty as usual',
-  }[turn];
-  return `Air over ${who} ${said}: past week ${week < LIMITS[1] ? `lower than ${years(100 - week)}` : `topped ${years(week)}`}`;
+  const level = week >= HIGH ? 0 : isLow(week) ? 2 : 1;
+  return `Air over ${who} ${SAID[turn][level]}: past week ${
+    isLow(week) ? `below ${yearsBelow(week)}` : `topped ${yearsAbove(week)}`}`;
 }
 
-// A soft bar behind each bead from the lowest county to the highest.
-function countyRange(ranges) {
+// A bar beside each bead from the lowest county to the highest. (Behind the bead it would be hidden in a low chart.)
+function countyRange(ranges, radius) {
   return {
     id: 'eddiCountyRange',
-    beforeDatasetsDraw(c) {
+    afterDatasetsDraw(c) {
       const { x, y } = c.scales;
       const { ctx } = c;
       ctx.save();
-      ctx.strokeStyle = RANGE_COLOR;
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
+      ctx.strokeStyle = INK2;
+      ctx.lineWidth = 2;
       ranges.forEach(([low, high], i) => {
+        const at = Math.round(x.getPixelForValue(i) + radius + RANGE.gap);
+        const [from, to] = [low, high].map((pct) => y.getPixelForValue(heightOf(pct)));
         ctx.beginPath();
-        ctx.moveTo(x.getPixelForValue(i), y.getPixelForValue(heightOf(low)));
-        ctx.lineTo(x.getPixelForValue(i), y.getPixelForValue(heightOf(high)));
+        ctx.moveTo(at, from);
+        ctx.lineTo(at, to);
+        [from, to].forEach((end) => {
+          ctx.moveTo(at - RANGE.cap, end);
+          ctx.lineTo(at + RANGE.cap, end);
+        });
         ctx.stroke();
       });
       ctx.restore();
@@ -104,18 +121,22 @@ export function build(place, [eddi]) {
   const names = windows.map((w) => `Past ${w}`);
   const short = windows.map((w) => (w === 'week' ? '1 wk' : w.replace(' months', ' mo').replace(' weeks', ' wk')));
   const wide = place.width >= WIDE_PX;
+  const end = shortDay(eddi.date);
+  const mapped = eddi.date === eddi.map_date;    // the two downloads can end on different days
   const labels = place.phone ? short
-    : (wide ? names : windows).map((name, i) => (windows[i] === MAP_WINDOW ? `${name} (map)` : name));
+    : (wide ? names : windows).map((name, i) => (mapped && windows[i] === MAP_WINDOW ? `${name} (map)` : name));
   const steps = place.phone ? STEPS_SHORT : STEPS;
   const recent = pct.length - RECENT;
   const radius = place.phone ? 9 : place.height < 110 ? 11 : 13;
   return {
     title: titleOf(place.name, own),
-    note: 'Each number: years in 100 that were less thirsty for the season',
-    key: place.statewide ? [{ color: RANGE_COLOR, text: 'Lowest to highest county', mark: 'band' }]
-      : [{ color: INK2, text: 'Missouri average', mark: 'dash' }],
-    summary: `How thirsty the air was for the time of year, over eight lengths of time that end on the same day. ${
-      names.map((name, i) => `${name}: above ${years(pct[i])}`).join('. ')}.`,
+    note: `All periods end ${end}. Number: years in 100 that were less thirsty`,
+    key: [place.statewide ? { color: INK2, text: 'Lowest to highest county', mark: 'line' }
+      : { color: INK2, text: 'Missouri average', mark: 'dash' },
+    // A phone has no room for the note, so its date goes here, with no color of its own.
+    ...(place.phone ? [{ color: 'transparent', text: `All periods end ${end}`, mark: 'dash' }] : [])],
+    summary: `How thirsty the air was for the time of year, over eight periods that all end ${end}. ${
+      names.map((name, i) => `${name}: ${compared(pct[i]).toLowerCase()}`).join('. ')}.`,
     table: {
       columns: ['length of time', 'percentile for the time of year', 'Missouri average', 'lowest county', 'highest county'],
       rows: names.map((name, i) => [name, pct[i], state[i], ...ranges[i]]),
@@ -125,9 +146,10 @@ export function build(place, [eddi]) {
       labels,
       datasets: [{
         data: pct.map(heightOf),
-        borderColor: INK,
-        borderWidth: 1.5,
-        segment: { borderWidth: ({ p0DataIndex }) => (p0DataIndex >= recent ? 4 : 1.5) },
+        segment: {
+          borderColor: ({ p0DataIndex }) => (p0DataIndex >= recent ? INK : LIGHT),
+          borderWidth: ({ p0DataIndex }) => (p0DataIndex >= recent ? 4 : 1),
+        },
         clip: false,
         pointRadius: radius,
         pointHoverRadius: radius,
@@ -160,14 +182,14 @@ export function build(place, [eddi]) {
       tooltip: {
         filter: (item) => item.datasetIndex === 0,
         callbacks: {
-          title: ([item]) => (item ? names[item.dataIndex] : ''),
-          label: ({ dataIndex: i }) => [`The air was thirstier than in ${years(pct[i])}`,
+          title: ([item]) => (item ? `${names[item.dataIndex]}, to ${end}` : ''),
+          label: ({ dataIndex: i }) => [compared(pct[i]),
             place.statewide ? `Counties: from ${Math.floor(ranges[i][0])} to ${Math.floor(ranges[i][1])}`
               : `Missouri average: ${Math.floor(state[i])}`],
         },
       },
       plugins: [bands(colors.map((color, k) => ({ from: k, to: k + 1, color: `${color}40` }))),
-        ...(place.statewide ? [countyRange(ranges)] : []), beadNumbers(pct, radius, !wide)],
+        ...(place.statewide ? [countyRange(ranges, radius)] : []), beadNumbers(pct, radius, !wide)],
     }),
   };
 }

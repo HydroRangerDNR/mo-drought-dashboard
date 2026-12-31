@@ -1,14 +1,14 @@
 """Browser test of the "Plan indices" map view: the drought plan trigger scorecard (pipeline/features/f_scorecard.py)
 and its page module (site/js/features/plan.js).
 
-At 1400 x 875, 1280 x 800 and 390 x 844 it checks: the button and the county colors (each county's color is its phase
-in data/views/plan.json), the legend (title on a line of its own, title and note never cut off, the five phases), the
-rail scorecard (summary line first, no row wider than the rail, every "Phase n" cell on its phase color, "Not
-available" rows across both value cells, no NaN, null, undefined or None; on a phone behind the Numbers button), a
-county click (selects, never moves the map, the pop-up does not cover the clicked spot), the hover tooltip (the
-indicated phase while the view is shown, the Drought Monitor category again after leaving it), the keyboard (arrow
-keys and the focused button reach the view) and a shared link to a county (never zoomed in to it, the whole state in
-view); and the "How does this work?" window: its button only on this view, three steps with the county's own numbers
+At 1400 x 875, 1280 x 800 and 390 x 844 it checks: the button and the county colors (each county's color is its phase in
+data/views/plan.json), the legend (title on a line of its own, on a phone run on with the note; title and note never cut
+off, the five phases), the rail scorecard (summary line first, no row wider than the rail, every "Phase n" cell on its
+phase color, "Not available" rows across both value cells, no NaN, null, undefined or None; on a phone behind the
+Numbers button), a county click (selects, never moves the map, the pop-up does not cover the clicked spot), the hover
+tooltip (the indicated phase while the view is shown, the Drought Monitor category again after leaving it), the keyboard
+(arrow keys and the focused button reach the view) and a shared link to a county (never zoomed in to it, the whole state
+in view); and the "How does this work?" window: its button only on this view, three steps with the county's own numbers
 (Howell County statewide), for all 115 counties the window's phase equals the county's phase in data/views/plan.json
 (its color on the map), each outlined trigger range holds the county's value, Tab stays in the window, Esc closes it and
 keeps the county, and on a phone it fits the screen. Screenshots go to --out.
@@ -154,11 +154,14 @@ def check_map_and_legend(c, page, size, plan):
             {f: str(v).upper() for f, v in drawn.items()} == expected,
             [f for f in expected if str(drawn.get(f, '')).upper() != expected[f]][:5])
     # Layout 1A (v4 mockup): the legend sits in the narrow story card, so the title has a line of its own and the
-    # note goes under it; a phone leaves the note out to keep the card short.
+    # note goes under it. A phone shows the note too (round 2 audit: the pipeline's words are not hidden), run on
+    # after the title as one wrapping line, so there title and note are the first line, joined by " · ".
     lines = text_of(page, '#legend').split('\n')
-    note_ok = size == 'phone' or (len(lines) > 1 and lines[1].lstrip('· ') == 'Middle phase of the primary indices')
+    head = [lines[0].strip(), lines[1].strip()] if size != 'phone' and len(lines) > 1 \
+        else [part.strip() for part in lines[0].split('·', 1)]
     c.check(f'{size}: legend names the plan and the five phases',
-            lines[0] == '2023 drought plan triggers' and note_ok
+            len(head) == 2 and head[0] == '2023 drought plan triggers'
+            and head[1].lstrip('· ') == 'Middle phase of the primary indices'
             and all(f'Phase {i} {n}' in lines for i, n in enumerate(PHASE_NAMES)), lines[:8])
     # The legend's title row: [its text width, its width, the title's height, how far the note reaches past it].
     row = js(page, '''const d = document.querySelector("#legend > div");

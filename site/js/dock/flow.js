@@ -310,8 +310,12 @@ function logTicks(min, max, height) {
     }
     return list.filter((v) => v >= min && v <= max);
   });
-  return lists.find((list) => list.length > 1 && list.every((v, i) => i === 0 || px(list[i - 1], v) >= TICK_PX))
-    || lists[lists.length - 1].filter((_, i) => i % 2 === 0);   // every other power of ten when even those are too close
+  const apart = (list) => list.every((v, i) => i === 0 || px(list[i - 1], v) >= TICK_PX);
+  const thinned = (list) => list
+    .reduce((kept, v) => (kept.length && px(kept[kept.length - 1], v) < TICK_PX ? kept : [...kept, v]), []);
+  return lists.find((list) => list.length > 1 && apart(list))
+    // A low chart: the plainest pattern that still gives two labels once those too near the one before are left out.
+    || [...lists].reverse().map(thinned).find((list) => list.length > 1) || lists[0].slice(0, 1);
 }
 
 // Chart.js finds what is pointed at with this: the nearest streamgage in the strip, else the day of the year.

@@ -92,10 +92,13 @@ def check_counties(c, lab, base, gages, points, counties):
             if not shown or shown[0]['pctl'] != lowest:
                 wrong_gage.append((county['county'], spec['title']))
                 continue
-            lab.draw('flow', fips)
-            ticks = lab.js(TICKS)
-            if len(ticks) < 2 or any(b['y'] - a['y'] < 12 for a, b in zip(ticks[1:], ticks)):
-                bad_scale.append((county['county'], ticks))
+            for height in ('', '76px'):      # as on a desktop and on a low laptop window
+                lab.js(f'document.getElementById("chart-box").style.height = "{height}";')
+                lab.draw('flow', fips)
+                ticks = lab.js(TICKS)
+                if len(ticks) < 2 or any(b['y'] - a['y'] < 12 for a, b in zip(ticks[1:], ticks)):
+                    bad_scale.append((county['county'], height, ticks))
+            lab.js('document.getElementById("chart-box").style.height = "";')
             year = years[shown[0]['site_no']]
             if not spec['title'].endswith(f'ran low on {low_days(year)}'):
                 wrong_year.append((spec['title'], low_days(year)))

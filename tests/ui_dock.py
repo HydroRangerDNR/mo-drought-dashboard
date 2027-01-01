@@ -10,9 +10,10 @@
    the page, however fast they change and however slow the files are; a mode's chart; the sentences; the CSV download;
    the printed chart; "About this map" and County at a glance on every view.
 5. The real page with its map: each map view's hover box speaks of that view's data and never of the Drought Monitor
-   (except in the Drought Monitor view), stays inside the open map and off its buttons, and a click keeps it; the
+   (except in the Drought Monitor view), ends with the name and date of the dataset, stays inside the open map and off its buttons, and a click keeps it; the
    paragraph and numbers of a view are about its own dataset; a bar of the chart and its county on the map light each
-   other up; Better or worse has its own chart; and on a phone, taps on the map and on the chart.
+   other up; Better or worse has its own chart, words and printed page; a picked county is never under a card or a
+   button; and on a phone, taps on the map and on the chart.
 
 Usage (from the repository root, with the site served locally):
     python3 -m http.server 8765 --directory site &
@@ -142,6 +143,7 @@ export const files = ['dock/stand-in.json'];
 export function build(place, [data]) {
   (window.builds = window.builds || []).push({ view: place.view, fips: place.fips, print: place.print, phone: place.phone,
     width: Math.round(place.width), height: Math.round(place.height) });
+  if (window.breakBuild === 'nothing') return null;
   if (window.breakBuild) throw new Error('deliberate: a chart that cannot be built');
   if (!data) return { title: `${place.view} ${place.fips}`, empty: 'No stand-in data.' };
   return { title: `${place.view} ${place.fips}`, summary: 'Stand-in.', key: [{ color: '#6B3D08', text: 'Stand-in' }],
@@ -160,9 +162,10 @@ DOCK_NOW = '''const box = document.getElementById("chart-box"); const empty = do
            scrub: document.getElementById("chart").classList.contains("scrubbable") };'''
 
 
-def open_without_map(browser, base, hash_, errors, viewport=None, stand_in=(), slow='', init=''):
+def open_without_map(browser, base, hash_, errors, viewport=None, stand_in=(), slow='', init='', missing=''):
     """The page in a browser without WebGL. stand_in: views whose chart module is replaced by STAND_IN. slow: a pattern of
-    data files that take long to arrive, the first asked for longest (so later ones overtake it)."""
+    data files that take long to arrive, the first asked for longest (so later ones overtake it). missing: a data file
+    that is not there (404)."""
     context = browser.new_context(viewport=viewport or {'width': 1440, 'height': 900}, service_workers='block',
                                   accept_downloads=True)
     page = context.new_page()
@@ -170,6 +173,8 @@ def open_without_map(browser, base, hash_, errors, viewport=None, stand_in=(), s
     for view in stand_in:
         page.route(f'**/js/dock/{view}.js', lambda r: r.fulfill(content_type='text/javascript', body=STAND_IN))
     page.route('**/data/dock/stand-in.json', lambda r: r.fulfill(content_type='application/json', body=json.dumps(list(range(52)))))
+    if missing:
+        page.route(f'**/data/{missing}', lambda r: r.fulfill(status=404, body='not found'))
     if slow:
         init += f"""
           const get = window.fetch.bind(window); let asked = 0;
@@ -284,6 +289,26 @@ def check_dock(c, browser, lab_browser, base, meta, only, out):
     now = js(page, DOCK_NOW)
     c.check('dock: a chart that fails says so, and no other chart takes its place',
             not now['chart'] and 'could not be drawn' in now['sentence'] and now['title'] == '', now)
+    js(page, 'window.breakBuild = "nothing"; return 1;')
+    show(page, fips=BOONE)
+    settle(page)
+    now = js(page, DOCK_NOW)
+    c.check('dock: so does one that gives nothing', not now['chart'] and 'could not be drawn' in now['sentence'] and now['title'] == '', now)
+    page.context.close()
+
+    # Without the county shapes (and so without a map) a county's chart still has the county's name, never "Missouri".
+    page = open_without_map(browser, base, f'#topic=Rain&view=p30&county={CALLAWAY}', errors, missing='counties.geojson')
+    misnamed = []
+    for b in buttons:
+        show(page, topic=b['topic'], view=b['key'], fips=CALLAWAY)
+        settle(page)
+        title = js(page, DOCK_NOW)['title']
+        if title != seen[(b['key'], CALLAWAY)]:
+            misnamed.append((b['key'], title))
+    js(page, 'window.dispatchEvent(new Event("beforeprint")); return 1;')
+    place = js(page, 'return document.querySelector("#print-report .pr-place").textContent;')
+    c.check('dock: without counties.geojson every chart and the printed page still name the county', not misnamed
+            and place == 'Callaway County', [misnamed[:4], place])
     page.context.close()
 
     # The CSV download is the chart on screen; a sentence has none (and none is printed).
@@ -392,8 +417,11 @@ BOXES = '''const box = (el) => { const r = el.getBoundingClientRect(); return [r
   return { tip: tip && !tip.hidden ? box(tip) : null, text: tip && !tip.hidden ? tip.innerText : "",
            open: shown("#map-open")[0], buttons: shown(".map-card, .numbers-btn"), cards: shown("#story-card, #data-card, #dock, #views-row"),
            window: [0, 0, innerWidth, innerHeight] };'''
+# The counties with a state of their own: lit up (hover), or marked with the strong outline because the chart points there.
 LIT = '''const m = window.droughtMap; return [...new Set(m.querySourceFeatures("counties").map((f) => f.properties.fips))]
   .filter((id) => m.getFeatureState({ source: "counties", id }).hover);'''
+MARKED = LIT.replace('.hover', '.pointed')
+RING = '''const ring = window.droughtMap.getSource("pointed-site").serialize().data; return ring.geometry ? ring.geometry.coordinates : null;'''
 DOCK_TIP = '''const t = document.querySelector(".dock-tip"); return t && !t.hidden ? t.innerText : "";'''
 EDGES = {'29005': 'Atchison', '29045': 'Clark', '29163': 'Pike', '29155': 'Pemiscot', '29119': 'McDonald', CALLAWAY: 'Callaway'}
 
@@ -427,6 +455,7 @@ def open_view(page, base, topic, view, extra=''):
 def check_page(c, browser, base, meta, only, out):
     errors = []
     page = new_page(browser, {'width': 1440, 'height': 900}, errors)
+    hover = fetch(base, 'hover.json')
     for button in meta['view_buttons']:
         view = button['key']
         if only and view not in only:
@@ -438,6 +467,9 @@ def check_page(c, browser, base, meta, only, out):
         c.check(f'{view}: pointing at Callaway County shows a hover box', bool(tip), tip)
         if view not in MAY_NAME_DM:
             c.check(f'{view}: the hover box is about this view, not the Drought Monitor', tip and not names_dm(tip), tip)
+        if view in hover:
+            c.check(f'{view}: the hover box ends with the dataset and its date', tip.splitlines()[-1:] == [hover[view]['what']],
+                    [tip, hover[view]['what']])
         page.screenshot(path=os.path.join(out, f'page-{view}.png'))
         if 'Callaway' in tip:
             page.mouse.click(at['x'], at['y'])
@@ -446,10 +478,13 @@ def check_page(c, browser, base, meta, only, out):
             c.check(f'{view}: a click on the county keeps what the map says there', 'Callaway' in after and after == tip, after)
         cards = js(page, CARDS)
         if view not in MAY_NAME_DM:
+            # An observer's own words may name a drought category; they are quoted in the newest report.
+            nums = cards['nums'].split('Most recent')[0] if view == 'reports' else cards['nums']
             c.check(f'{view}: the paragraph and the numbers are about this dataset, not the Drought Monitor',
-                    not names_dm(cards['take'] + ' ' + cards['nums']), (names_dm(cards['take']), names_dm(cards['nums'])))
-    for name, step in (('p30', check_hover_place), ('dm', check_look_back_hover), ('soil', check_chart_link),
-                       ('change', check_change_mode), ('soil', check_phone_taps)):
+                    not names_dm(cards['take'] + ' ' + nums), (names_dm(cards['take']), names_dm(nums)))
+    for name, step in (('p30', check_hover_place), ('p30', check_picked_in_sight), ('dm', check_look_back_hover),
+                       ('soil', check_chart_link), ('flow', check_chart_link_to_site), ('change', check_change_mode),
+                       ('soil', check_phone_taps)):
         if only and name not in only:
             continue
         try:
@@ -481,6 +516,40 @@ def check_hover_place(c, browser, page, base, out, errors):
     page.keyboard.press('Escape')
     page.wait_for_timeout(100)
     c.check('hover box: Esc takes it away', js(page, TIP) == '')
+
+
+COUNTY_BOX = '''const m = window.droughtMap; const [w, s, e, n] = %s;
+  const a = m.project([w, n]); const b = m.project([e, s]); const r = m.getContainer().getBoundingClientRect();
+  return [r.left + a.x, r.top + a.y, r.left + b.x, r.top + b.y];'''
+# Counties at the corners of the state, next to the phone's top card, the tool buttons and the "Numbers" button.
+AT_RISK = {'29189': 'St. Louis County', '29510': 'St. Louis City', '29147': 'Nodaway', '29227': 'Worth', '29119': 'McDonald'}
+
+
+def covered(page, bbox):
+    """The cards and buttons that lie over a county's box, once the map has settled."""
+    page.wait_for_timeout(900)
+    wait_until(page, 'return !window.droughtMap.isMoving();', 10, 'the map to stop')
+    size, b = js(page, COUNTY_BOX % json.dumps(bbox)), js(page, BOXES)
+    return size, [box for box in b['cards'] + b['buttons'] if overlap(size, box)]
+
+
+def check_picked_in_sight(c, browser, page, base, out, errors):
+    """A picked county is clear of the cards and of the tool buttons (one more row once a county is picked); leaving it
+    brings the map back."""
+    boxes = {f['properties']['fips']: f['properties']['bbox'] for f in fetch(base, 'counties.geojson')['features']}
+    open_view(page, base, 'Rain', 'p30')
+    camera = 'const m = window.droughtMap; const c = m.getCenter(); return [c.lng, c.lat, m.getZoom()];'
+    home, bad = js(page, camera), []
+    for fips, name in {**AT_RISK, CALLAWAY: 'Callaway'}.items():
+        at = county_at(page, fips)
+        page.mouse.click(at['x'], at['y'])
+        size, over = covered(page, boxes[fips])
+        if over or f'county={fips}' not in js(page, 'return location.hash;'):
+            bad.append((name, size, over))
+        if fips == CALLAWAY:
+            moved = [abs(a - b) for a, b in zip(js(page, camera), home)]
+            c.check('a picked county in the open does not move the map, also after one that did', max(moved) < 1e-6, moved)
+    c.check('a picked county is clear of the cards and the tool buttons', not bad, bad[:3])
 
 
 def check_look_back_hover(c, browser, page, base, out, errors):
@@ -522,9 +591,13 @@ def check_chart_link(c, browser, page, base, out, errors):
         lit, tip = js(page, LIT), js(page, DOCK_TIP)
         c.check(f'chart to map: pointing at a column lights its county ({tip.splitlines()[0] if tip else "no tooltip"})',
                 len(lit) == 1 and names[lit[0]].replace(' County', '') in tip, [lit, tip])
+        marked = js(page, MARKED)
+        c.check('chart to map: with the strong outline of a picked county', marked == lit, [marked, lit])
     page.mouse.move(720, 40)
     page.wait_for_timeout(200)
-    c.check('chart to map: leaving the chart puts the county out and the tooltip away', not js(page, LIT) and not js(page, DOCK_TIP))
+    marked = js(page, MARKED)
+    c.check('chart to map: leaving the chart puts the county out and the tooltip away',
+            not js(page, LIT) and not js(page, DOCK_TIP) and not marked, marked)
     point_at(page, county_at(page, CALLAWAY))
     place = js(page, 'return window.Chart.getChart(document.getElementById("chart")).$mapPlace;')
     c.check('map to chart: pointing at a county marks its column', place == {'fips': CALLAWAY}, place)
@@ -537,12 +610,49 @@ def check_chart_link(c, browser, page, base, out, errors):
     c.check('chart to map: a click on a column picks its county', bool(lit) and f'county={lit[0]}' in js(page, 'return location.hash;'), lit)
 
 
+def check_chart_link_to_site(c, browser, page, base, out, errors):
+    """Pointing at a streamgage's dot rings it on the map, as a picked one is ringed."""
+    open_view(page, base, 'Streams', 'flow')
+    if not merged(page, 'flow', 'the ring around a streamgage'):
+        return
+    spots = {f['properties']['site_name']: f['geometry']['coordinates'] for f in fetch(base, 'gages.geojson')['features']}
+    dot = js(page, '''const c = window.Chart.getChart(document.getElementById("chart")); const r = c.canvas.getBoundingClientRect();
+      const set = c.data.datasets.findIndex((d, i) => c.getDatasetMeta(i).data.length > 20); const marks = c.getDatasetMeta(set).data;
+      const p = marks[Math.floor(marks.length / 3)]; return [r.left + p.x, r.top + p.y];''')
+    page.mouse.move(dot[0] - 2, dot[1])
+    page.mouse.move(*dot, steps=2)
+    page.wait_for_timeout(300)
+    tip, ring = js(page, DOCK_TIP), js(page, RING)
+    page.screenshot(path=os.path.join(out, 'chart-points-at-gage.png'))
+    want = next((at for name, at in spots.items() if name in tip), None)
+    c.check(f'chart to map: pointing at a dot rings its streamgage ({tip.splitlines()[0] if tip else "no tooltip"})',
+            bool(ring and want) and max(abs(a - b) for a, b in zip(ring, want)) < 0.01, [tip, ring, want])
+    page.mouse.move(720, 40)
+    page.wait_for_timeout(200)
+    c.check('chart to map: leaving the chart takes the ring away', not js(page, RING))
+
+
+PRINTED = '''const p = document.getElementById("print-report"); const t = (s) => [...p.querySelectorAll(s)].map((e) => e.textContent.trim()).join(" | ");
+  return { view: t(".pr-view"), legend: t(".pr-legend"), hero: t(".pr-hero"), note: t(".pr-chart-note"), nums: t(".pr-nums"), chart: t(".pr-chart-title"),
+           fills: [...new Set([...p.querySelectorAll(".pr-map-svg path")].map((e) => e.getAttribute("fill")).filter((f) => /^#/.test(f || "")))] };'''
+
+
 def check_change_mode(c, browser, page, base, out, errors):
     """Better or worse puts its own chart in the dock, and takes it away again however it ends."""
     week = fetch(base, 'dm_weekly.json')['weeks'][-5]
     open_view(page, base, 'Drought', 'dm', f'&change={week}')
     view = "async () => (await import('./js/chart-panel.js')).currentChartView()"
     c.check('Better or worse: the dock follows the mode', page.evaluate(view) == 'change')
+    about = 'return document.getElementById("sidebar-note").textContent;'
+    c.check('Better or worse: "About this map" is about its map', 'A step is one category' in js(page, about), js(page, about)[:160])
+    page.wait_for_timeout(600)          # the print module reads its files
+    js(page, 'window.dispatchEvent(new Event("beforeprint")); return 1;')
+    paper = js(page, PRINTED)
+    c.check('Better or worse: the printed page is all about the change: map colors, legend, words, numbers and chart',
+            'Better or worse' in paper['view'] and paper['legend'].startswith('Better or worse') and 'D4' not in paper['legend']
+            and 'last 4 weeks' in paper['hero'] and not {'#FFFF00', '#FCD37F', '#FFAA00', '#E60000', '#730000'} & set(paper['fills'])
+            and {'#80CDC1', '#01665E', '#D9D9D9', '#DFC27D', '#A6611A'} & set(paper['fills'])
+            and paper['chart'] == js(page, DOCK_NOW)['title'] and 'lick' not in paper['note'], paper)
     if merged(page, 'Better or worse', 'its chart'):
         now = js(page, DOCK_NOW)
         c.check('Better or worse: its own chart, without the look-back, Compare and their handle',
@@ -551,7 +661,8 @@ def check_change_mode(c, browser, page, base, out, errors):
     settle(page)
     now = js(page, DOCK_NOW)
     c.check('Better or worse: ending it brings the Drought Monitor chart and its handle back',
-            page.evaluate(view) == 'dm' and not now['tailored'] and now['modes'] and now['scrub'], now)
+            page.evaluate(view) == 'dm' and not now['tailored'] and now['modes'] and now['scrub']
+            and 'A step is one category' not in js(page, about), now)
     page.click('#views-row .change-toggle')
     page.click('#topic-pills .pill[data-key="Rain"]')
     settle(page)
@@ -562,25 +673,30 @@ def check_change_mode(c, browser, page, base, out, errors):
 
 
 def check_phone_taps(c, browser, _, base, out, errors):
-    """On a phone: a tap shows what the map says beside the county, never over it or a card, and the next tap elsewhere
-    takes it away; the first tap on a chart's bar points, the second picks."""
+    """On a phone: a tap shows what the map says beside the county, never over it or a card, and the county itself is clear
+    of them too; the next tap elsewhere takes the box away; the first tap on a chart's bar points, the second picks."""
     page = new_page(browser, {'width': 390, 'height': 844}, errors, has_touch=True, is_mobile=True, device_scale_factor=2)
     open_view(page, base, 'Rain', 'p30')
     boxes = {f['properties']['fips']: f['properties']['bbox'] for f in fetch(base, 'counties.geojson')['features']}
     bad = []
-    for fips in (CALLAWAY, '29091', '29119', '29163'):
+    hidden = []
+    tools = js(page, 'return document.querySelector(".map-card").getBoundingClientRect().height;')
+    for fips in (CALLAWAY, '29091', '29163', *AT_RISK):
         at = county_at(page, fips)
         page.touchscreen.tap(at['x'], at['y'])
-        page.wait_for_timeout(700)
+        size, over = covered(page, boxes[fips])
         b = js(page, BOXES)
         page.screenshot(path=os.path.join(out, f'phone-tap-{fips}.png'))
-        size = js(page, f'''const m = window.droughtMap; const [w, s, e, n] = {json.dumps(boxes[fips])};
-          const a = m.project([w, n]); const b = m.project([e, s]); const r = m.getContainer().getBoundingClientRect();
-          return [r.left + a.x, r.top + a.y, r.left + b.x, r.top + b.y];''')
+        if over:
+            hidden.append((fips, size, over))
         if not b['tip'] or not inside(b['tip'], b['window']) or overlap(b['tip'], size) \
                 or any(overlap(b['tip'], box) for box in b['cards'] + b['buttons']):
             bad.append((fips, b, size))
     c.check('phone: a tap shows the hover box beside the county, clear of it, of the cards and of the buttons', not bad, bad[:2])
+    c.check('phone: the tapped county is clear of the cards and the buttons', not hidden, hidden[:3])
+    c.check('phone: the tool buttons take no more room once a county is picked',
+            js(page, 'return document.querySelector(".map-card").getBoundingClientRect().height;') == tools, tools)
+    at = county_at(page, fips)
     page.touchscreen.tap(at['x'], at['y'])
     page.wait_for_timeout(500)
     c.check('phone: a second tap returns to statewide and takes the box away',

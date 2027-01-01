@@ -355,12 +355,17 @@ function clearHover() {
 // Kind of site -> its map source and the property that holds its id (map-setup.js; map-views.js for a points view).
 const siteSource = (kind) => ({ gage: ['gages', 'site_no'], well: ['wells', 'site_no'], point: [`view-${state.view}`, 'id'] }[kind]);
 const RING = 9;          // px around a streamgage's symbol, as map-select.js rings a picked one
+let pointedCounty = null;
 
-// The marks, over everything else on the map (map-setup.js draws a picked county and site the same way).
+// The marks, over everything else on the map (map-setup.js draws a picked county and site the same way). The county's is
+// a feature state, as its hover outline is: a filter would read the whole county file again at every move.
 function addPointedLayers() {
-  const none = ['==', ['get', 'fips'], ''];
   const outline = (id, color, width) => map.addLayer({
-    id, type: 'line', source: 'counties', filter: none, layout: { 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width },
+    id,
+    type: 'line',
+    source: 'counties',
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': color, 'line-width': width, 'line-opacity': ['case', ['boolean', ['feature-state', 'pointed'], false], 1, 0] },
   });
   outline('pointed-halo', '#FFFFFF', 5);
   outline('pointed-line', '#1E3A62', 3);
@@ -392,9 +397,13 @@ export function hoverPlace(place) {
   const onMap = source && map.getSource(source);
   setCountyHover(kind === 'fips' ? id : null);
   setSiteHover(onMap ? { source, id } : null);
-  const county = ['==', ['get', 'fips'], kind === 'fips' ? id : ''];
-  map.setFilter('pointed-halo', county);
-  map.setFilter('pointed-line', county);
+  if (pointedCounty) {
+    map.setFeatureState({ source: 'counties', id: pointedCounty }, { pointed: false });
+  }
+  pointedCounty = kind === 'fips' ? id : null;
+  if (pointedCounty) {
+    map.setFeatureState({ source: 'counties', id: pointedCounty }, { pointed: true });
+  }
   map.getSource('pointed-site').setData(onMap ? ringAround(source, key, id) : EMPTY);
 }
 

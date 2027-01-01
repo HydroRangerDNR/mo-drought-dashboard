@@ -23,6 +23,7 @@ import { countyLines } from './view-words.js';
 import { pointsAt, pickedKind, openMap } from './map-hover.js';
 import { chartSettled } from './chart-panel.js';
 import { pointFeature } from './map-views.js';
+import { refitHomeIfUnmoved } from './map-setup.js';
 import { loadJSON } from './data.js';
 import { mountHydrographs } from './hydrographs.js';
 import { maskAround, boundsOf, EMPTY } from './geo.js';
@@ -333,8 +334,30 @@ async function keepPickedClear() {
   if (x === was.x && y === was.y) {
     return;
   }
-  map.once('moveend', () => { nudge = { x, y, center: map.getCenter() }; });
+  map.once('moveend', () => {
+    nudge = { x, y, center: map.getCenter() };
+    if (isStatewide()) {
+      refitHomeIfUnmoved(map, meta.bbox);   // back where it was: the open map may have another height by now
+    }
+  });
   map.panBy([was.x - x, was.y - y], { duration: duration(SHEET_PAN_MS) }, { showsPicked: true });
+}
+
+// The open map changes height with the words in the cards (a longer headline, a chart's key), most of all on a phone.
+// While the map shows the opening view and no county has been picked on it, Missouri is fitted into the new space, so no
+// card lies over the state's edge. (Once a county is picked the map stays, but for keepPickedClear.)
+let pickedHere = false;
+
+function followOpenMap() {
+  const open = document.getElementById('map-open');
+  if (!open || !('ResizeObserver' in window)) {
+    return;
+  }
+  let wait = null;
+  new ResizeObserver(() => {
+    clearTimeout(wait);
+    wait = setTimeout(() => pickedHere || refitHomeIfUnmoved(map, meta.bbox), SETTLE_MS);
+  }).observe(open);
 }
 
 // ------------------------------------------------------------------ "All of Missouri" link
@@ -591,9 +614,11 @@ export function setupSelection(theMap, metaData, counties, options) {
   onStateChange((s, changed) => {
     followSelection(s, changed);
     if (changed.fips) {
+      pickedHere = !isStatewide();
       keepPickedClear();
     }
   });
+  followOpenMap();
   // Draw the starting selection of a shared link or a reload (the map opens at the statewide view).
   followSelection(state, { fips: !isStatewide() });
 }

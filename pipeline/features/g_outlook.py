@@ -364,7 +364,8 @@ def odds(step):
 def tilt_sentence(place, view):
     """How strong the signal is and where: "The tilt toward wet weather is small (33% means no tilt) and strongest in
     southeast Missouri (40-50%)." or, when most counties have the strongest signal, "... is very strong in northern
-    Missouri (70-80%) and strong in southern Missouri (60-70%)." Then the counties that lean another way."""
+    Missouri (70-80%) and strong in southern Missouri (60-70%)."; when both have the same middle, "... is strong to very strong
+    in central Missouri (60-80%)." Then the counties that lean another way."""
     step, kind = step_at(place, view), view[-1]
     split = place is None and is_split(view)
     groups = step_groups(view) if place is None else []
@@ -377,8 +378,13 @@ def tilt_sentence(place, view):
         if same_way and all(s["lo"] < step["lo"] for s, _ in same_way):
             weaker, there = same_way[0]
             here = next(fips for s, fips in groups if step_key(s) == step_key(step))
-            text += (f" in {'most of Missouri' if len(here) > 0.6 * len(STEPS[view]) else area_name(here)} ({odds(step)}) and "
-                     f"{'less so' if strength(weaker) == strength(step) else strength(weaker)} in {area_name(there)} ({odds(weaker)})")
+            most = len(here) > 0.6 * len(STEPS[view])
+            if not most and area_name(here) == area_name(there):
+                between = strength(step) if strength(weaker) == strength(step) else f"{strength(weaker)} to {strength(step)}"
+                text = f"The tilt toward {TILT[kind][step['side']]} is {between} in {area_name(here)} ({weaker['lo']}-{step['hi']}%)"
+            else:
+                text += (f" in {'most of Missouri' if most else area_name(here)} ({odds(step)}) and "
+                         f"{'less so' if strength(weaker) == strength(step) else strength(weaker)} in {area_name(there)} ({odds(weaker)})")
         else:
             text += f" ({EQUAL_CHANCES}% means no tilt)"
             if same_way:
@@ -438,12 +444,16 @@ def meaning_sentence(place, view):
     return "Watch for dryness to develop." if side < 0 else ""
 
 
+TAKE_LETTERS = 320      # a longer paragraph, as when some counties lean the other way and others neither, ends before its last sentence
+
+
 def outlook_take(place, view):
     if step_at(place, view) is None:
         return "This outlook could not be downloaded today. See Sources."
     if passed((CPC_DATES.get(view) or {}).get("end")):
         return f"The newest outlook is for {outlook_when(view)}, which has passed. See Sources."
-    return " ".join(s for s in (tilt_sentence(place, view), normal_sentence(place, view), meaning_sentence(place, view)) if s)
+    said = [s for s in (tilt_sentence(place, view), normal_sentence(place, view), meaning_sentence(place, view)) if s]
+    return " ".join(said if len(" ".join(said)) <= TAKE_LETTERS else said[:-1])
 
 
 # ---------------------------------------------------------------- the numbers

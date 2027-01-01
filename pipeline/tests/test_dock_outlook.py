@@ -128,6 +128,43 @@ def plain(html):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
 
 
+class StatewideWords(unittest.TestCase):
+    """The state's paragraph on days when the counties do not agree, with made-up outlooks."""
+    def words(self, *groups, normal="Normal.", meaning="Meaning."):
+        """groups: (counties, side, lo, hi, where they are)."""
+        steps, areas = {}, {}
+        for n, side, lo, hi, where in groups:
+            for _ in range(n):
+                fips = str(len(steps))
+                steps[fips], areas[fips] = {"side": side, "lo": lo, "hi": hi, "words": f"{side} {lo}", "cls": side}, where
+        names = {"STEPS": {"c610t": steps}, "EQUAL_CHANCES": 33, "area_name": lambda there: areas[there[0]], "passed": lambda day: False,
+                 "CPC_DATES": {}, "normal_sentence": lambda *a: normal, "meaning_sentence": lambda *a: meaning}
+        wanted = {"TILT", "TAKE_LETTERS", "step_key", "step_groups", "kind_of", "kind_counts", "main_step", "is_split", "step_at",
+                  "strength", "odds", "tilt_sentence", "outlook_take"}
+        with open(FEATURE, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        tree.body = [n for n in tree.body if getattr(n, "name", None) in wanted
+                     or isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in wanted]
+        exec(compile(tree, FEATURE, "exec"), names)
+        return names["outlook_take"](None, "c610t")
+
+    def test_two_strengths_in_one_part_of_the_state(self):
+        west = "western Missouri"
+        self.assertEqual(self.words((60, 1, 60, 70, west), (55, 1, 50, 60, west)),
+                         "The tilt toward warmth is strong in western Missouri (50-70%). Normal. Meaning.")
+        self.assertIn("is clear to strong in western Missouri (40-60%).", self.words((60, 1, 50, 60, west), (55, 1, 40, 50, west)))
+        self.assertIn("is strong in western Missouri (60-70%) and less so in eastern Missouri (50-60%).",
+                      self.words((60, 1, 60, 70, west), (55, 1, 50, 60, "eastern Missouri")))
+
+    def test_a_long_paragraph_ends_before_its_last_sentence(self):
+        north, south = "north-central Missouri", "south-central Missouri"
+        said = self.words((35, 1, 70, 80, north), (30, 1, 60, 70, south), (30, -1, 33, 40, south), (20, 0, None, None, north),
+                          normal="Normal for those 7 days is about 0.35 in of rain and melted snow.", meaning="M" * 60 + ".")
+        self.assertIn("lean neither way. Normal for those 7 days", said)
+        self.assertNotIn("M" * 60, said)
+        self.assertLess(len(said), 330)
+
+
 @unittest.skipUnless(os.path.exists(os.path.join(DATA, "dock", "outlook.json")), "no site/data: run the pipeline first")
 class OutlookTab(unittest.TestCase):
     @classmethod

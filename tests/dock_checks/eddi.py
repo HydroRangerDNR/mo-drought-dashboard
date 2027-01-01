@@ -42,6 +42,11 @@ def title_of(name, turn, week, period='past week'):
         (f'below {int(100 - week)} of 100 years' if level == 'low' else f'topped {int(week)} of 100 years')
 
 
+def z_range(percentile):
+    """The z-scores a percentile of the chart can stand for: it is cut down to 0.1, which is a wide range near 0 and 100."""
+    return tuple(NormalDist().inv_cdf(min(max(p, 0.001), 99.999) / 100) for p in (percentile, percentile + 0.1))
+
+
 def rings_of(geometry):
     parts = geometry['coordinates'] if geometry['type'] == 'MultiPolygon' else [geometry['coordinates']]
     return [ring for part in parts for ring in part]
@@ -135,20 +140,19 @@ def check(c, lab, base):
         c.check('eddi: the past 2 weeks agree with the map', len(on_map) >= 100 and not far, (len(on_map), far[:3]))
 
     state = lab.build('eddi')
-    z = {fips: [NormalDist().inv_cdf(min(max(v, 0.05), 99.95) / 100) for v in values] for fips, values in pct.items()}
     for i, row in enumerate(state['table']['rows']):
-        average = 100 * NormalDist().cdf(sum(v[i] for v in z.values()) / len(z))
+        ends = list(zip(*(z_range(values[i]) for values in pct.values())))     # the counties' lower ends, and their upper ends
+        average = [100 * NormalDist().cdf(sum(z) / len(z)) for z in ends]
         column = [v[i] for v in pct.values()]
         c.check(f'eddi: {row[0]}: the Missouri average and the range are those of the counties',
-                abs(row[1] - average) <= 0.3 and row[1] == row[2] and row[3:] == [min(column), max(column)], (row, average))
+                average[0] - 0.3 <= row[1] <= average[1] + 0.3 and row[1] == row[2] and row[3:] == [min(column), max(column)], (row, average))
 
     wrong, period = [], 'past week' if ladder['date'] == ladder['map_date'] else f'week to {day}'
     for fips, chart in {**drawn, '29000': state}.items():
         values = [r[1] for r in chart['table']['rows']]
-        change = NormalDist().inv_cdf(values[7] / 100) - NormalDist().inv_cdf(values[5] / 100)
-        turns = {'up' if change > STEP else 'down' if change < -STEP else 'steady'}
-        if abs(abs(change) - STEP) <= 0.03:      # percentiles are cut to 0.1, so an exact tie may fall on either side
-            turns = {'steady', 'up' if change > 0 else 'down'}
+        (week, week_most), (before, before_most) = z_range(values[7]), z_range(values[5])
+        least, most = week - before_most - 0.01, week_most - before + 0.01      # the change, as far as the percentiles tell
+        turns = [turn for turn, can_be in (('up', most >= STEP), ('down', least <= -STEP), ('steady', least < STEP and most > -STEP)) if can_be]
         if chart['title'] not in [title_of(names.get(fips, 'Missouri'), turn, values[7], period) for turn in turns]:
-            wrong.append((chart['title'], round(change, 2), values[7]))
+            wrong.append((chart['title'], round(least, 2), round(most, 2), values[7]))
     c.check('eddi: every title says the direction and the level of its own numbers', not wrong, wrong[:3])

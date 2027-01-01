@@ -109,3 +109,56 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
   sheet. The font is Figtree (self-hosted, SIL Open Font License), the mockup's font; Nunito Sans stays as the
   fallback. Feature modules mount into the slots #story-actions, #data-extra, #dock-modes, #topbar-actions, because
   the owner asked to "run the changes onto the site".
+* Dec 31 2026: every map view, and Better or worse, has a bottom chart made for its own data (`site/js/dock/`),
+  because Zack said of the old one: "It's just the same blue bars ... it's not personalized to every dataset". This
+  replaces the Dec 21 entry on the chart rows for every view but the Drought Monitor, whose chart is also the
+  look-back's slider. A chart that cannot be drawn says so in a sentence; another dataset's chart never takes its
+  place.
+* Dec 31 2026: the paragraph, numbers, hover box, "About this map", CSV download and printed chart of a view are about
+  its own dataset only, because Zack said "Nothing should exist that does not serve a purpose when I'm looking at some
+  dataset". So the Drought Monitor's paragraph and its four then-and-now numbers show only in its own view, County at
+  a glance is folded everywhere else, and How rare is this no longer counts Drought Monitor weeks. The NWS drought
+  statement line (Dec 22) now shows only in the Drought Monitor, Plan indices and Hazards views.
+* Dec 31 2026: the chart dock shows on Plan indices and Reservoirs too, because both now have a chart of their own.
+  This replaces the Dec 23 entry that gave its space to the numbers; a long numbers card scrolls.
+* Dec 31 2026: Plan indices says first that its phase is this dashboard's judgment, not a State declaration: the "How
+  does this work?" window opens with what the plan says, why the middle phase is used, what the highest or lowest
+  would give, and what a missing streamgage can do. The reason is that the plan gives trigger values for each index
+  and says they are "generally intended to be used in concert with each other", but gives no formula. Phase 0 is
+  labeled "no drought" in the chart, because the plan says it "represents the lack of drought conditions".
+* Dec 31 2026: the Plan indices card for Missouri names the counties at the highest phases and shows no statewide
+  index values, because the chart now has the count of every phase and the map goes by county; NOAA's statewide SPI
+  and Palmer files are no longer downloaded for it. The Crop Moisture Index row now reads "Not available: NOAA stopped
+  publishing it" (shorter than the Dec 23 wording), and QuickDRI has no row.
+* Dec 31 2026: the rain charts use the National Weather Service's daily files, not PRISM, because the map and the
+  cards show NWS rain and the daily files add up to the same 7-, 30- and 120-day numbers (`test_dock_rain.py`).
+  PRISM's weekly history can be more than 50 percentage points off the map in a county. It is still in `chart.json`,
+  but no view draws it. A rain day is named after the day it starts (6 AM to 6 AM Central standard time), because most
+  of its hours fall on that date.
+* Dec 31 2026: the four CPC outlooks and the hazards outlook are read from NOAA's exact shapes, not from its map
+  pictures as in the notebook, because the picture reader took the outlines for another class: it lost cells along the
+  edge of the risk area and drew a line of "near normal" between two wetter areas. If the shapes cannot be downloaded,
+  the notebook's reading stays. The hazards area is now called "Drought risk area (D2 or worse)", because that is the
+  rule forecasters draw it by; it does not say that drought will spread.
+* Dec 31 2026: bug fix in the notebook's streamflow statistics (section 5, listed in the parity test): all statistics
+  are asked for, because the USGS service leaves the 90th percentile blank when it is asked for by name. Flows above
+  the 75th percentile were ranked without it, and on Dec 31 data 7 of 226 streamgages changed class. The 10th-90th
+  percentile band of the year-long hydrographs was missing for the same reason. The ArcGIS notebook has the same bug.
+* Dec 31 2026: the Drought forecast gives its categories as "lowest 5%", "lowest 10%" and "lowest 20%" for the date,
+  not as percentiles, because few readers know what a percentile is. The breaks are the same as in the Dec 22 entry.
+  The forecasts now come from the USGS file of each streamgage, which is not rounded, because the map's file turned
+  19.97 (moderate drought) into 20 (no drought).
+* Dec 31 2026: a lake counts for every county its water lies in, not only the county of its dam, because the dam can
+  be in the next county (Table Rock Lake is mostly in Stone County, its dam is in Taney County).
+* Dec 31 2026: no two pipeline files may define the same name (`pipeline/tests/test_shared_names.py`), because they
+  all run in one shared namespace, where a second definition changes the functions of the first file without an error.
+  The test lists the few names replaced on purpose.
+* Dec 31 2026: on a desktop a click never moves the map (Dec 22 entry, unchanged). On a phone, a picked county that
+  the cards now cover is moved just clear of them, in one short pan without a zoom, because otherwise the reader
+  cannot see what was picked. This is a second exception beside the Dec 23 one for the pop-up sheet.
+* Dec 31 2026: on a touch screen, the first tap on a chart's bar or dot shows its tooltip and lights its place on the
+  map, and a second tap there opens it, because a finger cannot point first and a county's column can be 3 px wide. A
+  mouse click still opens it at once.
+* Dec 31 2026: the Drought Monitor card counts "better" and "worse" counties as Better or worse does (a county moved
+  when its category did), because the notebook's finer score gave 80 better where the other view said 72 for the same
+  four weeks, which reads as a mistake. The page rewrites that one row; the notebook's code is unchanged.

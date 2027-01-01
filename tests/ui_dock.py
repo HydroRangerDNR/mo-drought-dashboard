@@ -23,6 +23,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -227,7 +228,9 @@ def check_dock(c, browser, lab_browser, base, meta, only, out):
     c.check(f'dock: every view shows its own chart, as tall as its room ({len(seen)} views and places)', not wrong, wrong[:3])
 
     check_about_and_glance(c, page, buttons)
+    check_cards(c, page, base, buttons)
     page.context.close()
+    check_view_row(c, browser, base, buttons, errors)
     check_low_window(c, browser, base, buttons, errors)
 
     # Fast changes of view, with files that arrive late and out of order.
@@ -359,6 +362,45 @@ def check_low_window(c, browser, base, buttons, errors):
             if not now['legend'] or now['shown'] < min(2, now['lines']):
                 hidden.append((b['key'], fips, now))
     c.check('1280 x 650: every view shows its whole legend and the start of its paragraph', not hidden, hidden[:5])
+    page.context.close()
+
+
+def check_cards(c, page, base, buttons):
+    """Every data card starts with its title, and the legend gives the share also of a county that is all one class."""
+    untitled = []
+    for fips in (STATEWIDE, CALLAWAY):
+        for b in buttons:
+            show(page, topic=b['topic'], view=b['key'], fips=fips)
+            first = js(page, 'const e = document.querySelector("#nums > div > :first-child"); return e && [e.tagName, e.textContent.trim()];')
+            if not first or first[0] != 'DIV' or not first[1]:
+                untitled.append((b['key'], fips, first))
+    c.check('every data card starts with its title', not untitled, untitled[:4])
+    panels = fetch(base, 'panels.json')
+    lost, seen = [], 0
+    for b in buttons:
+        # The card's list of class shares is one line, "0.5-1 in 100%".
+        whole = next((f for f, views in panels.items() if f != STATEWIDE
+                      and re.search(r'</span>[^<]+ 100%</td>', views.get(b['key'], {}).get('nums_html') or '')), None)
+        if whole:
+            seen += 1
+            show(page, topic=b['topic'], view=b['key'], fips=whole)
+            shares = js(page, 'return [...document.querySelectorAll("#legend .legend-share")].map((e) => e.textContent);')
+            if shares.count('100%') != 1 or set(shares) - {'100%', '0%'}:
+                lost.append((b['key'], whole, shares))
+    c.check(f'a county that is all one class has its 100% in the legend ({seen} views have one today)', not lost, lost[:4])
+
+
+def check_view_row(c, browser, base, buttons, errors):
+    """On a phone the row of views shows the pressed button, also when a link opens a view far along it."""
+    page = open_without_map(browser, base, '#topic=Drought&view=reports', errors, viewport={'width': 390, 'height': 844})
+    away = []
+    for b in [b for b in buttons if b['key'] in ('reports', 'haz', 'qpf', 'dm')]:
+        show(page, topic=b['topic'], view=b['key'])
+        page.wait_for_timeout(100)
+        at = js(page, '''const r = document.querySelector('#views-row [aria-checked="true"]').getBoundingClientRect(); return [r.left, r.right, innerWidth];''')
+        if at[0] < 0 or at[1] > at[2]:
+            away.append((b['key'], at))
+    c.check('phone: the button of the view on screen is in sight', not away, away)
     page.context.close()
 
 
@@ -568,6 +610,18 @@ def check_look_back_hover(c, browser, page, base, out, errors):
             all(w in tip for w in want), tip)
 
 
+def soon(page, expression, seconds=10):
+    """Waits until a condition on the page holds (a slow machine draws the map for seconds at a time). False if it never does."""
+    for _ in range(seconds * 5):
+        if js(page, f'return !!({expression});'):
+            return True
+        page.wait_for_timeout(200)
+    return False
+
+
+TIP_SHOWN = '(document.querySelector(".dock-tip") || { hidden: true }).hidden === false'
+
+
 def merged(page, view, what):
     """True when the view has its own chart; otherwise a note says what was not tested."""
     if js(page, DOCK_NOW)['tailored']:
@@ -587,6 +641,7 @@ def check_chart_link(c, browser, page, base, out, errors):
         x, y = box['x'] + share * box['width'], box['y'] + box['height'] * 0.5
         page.mouse.move(x - 2, y)
         page.mouse.move(x, y, steps=2)
+        soon(page, TIP_SHOWN)
         page.wait_for_timeout(200)
         lit, tip = js(page, LIT), js(page, DOCK_TIP)
         c.check(f'chart to map: pointing at a column lights its county ({tip.splitlines()[0] if tip else "no tooltip"})',
@@ -606,8 +661,7 @@ def check_chart_link(c, browser, page, base, out, errors):
     page.wait_for_timeout(200)
     lit = js(page, LIT)
     page.mouse.click(x, y)
-    page.wait_for_timeout(300)
-    c.check('chart to map: a click on a column picks its county', bool(lit) and f'county={lit[0]}' in js(page, 'return location.hash;'), lit)
+    c.check('chart to map: a click on a column picks its county', bool(lit) and soon(page, f'location.hash.includes("county={lit[0]}")'), lit)
 
 
 def check_chart_link_to_site(c, browser, page, base, out, errors):
@@ -621,6 +675,7 @@ def check_chart_link_to_site(c, browser, page, base, out, errors):
       const p = marks[Math.floor(marks.length / 3)]; return [r.left + p.x, r.top + p.y];''')
     page.mouse.move(dot[0] - 2, dot[1])
     page.mouse.move(*dot, steps=2)
+    soon(page, TIP_SHOWN)
     page.wait_for_timeout(300)
     tip, ring = js(page, DOCK_TIP), js(page, RING)
     page.screenshot(path=os.path.join(out, 'chart-points-at-gage.png'))
@@ -713,16 +768,14 @@ def check_phone_taps(c, browser, _, base, out, errors):
         box = page.locator('#chart').bounding_box()
         x, y = box['x'] + 0.45 * box['width'], box['y'] + box['height'] * 0.5
         page.touchscreen.tap(x, y)
+        soon(page, TIP_SHOWN)
         page.wait_for_timeout(500)
         first = [js(page, DOCK_TIP), js(page, LIT), js(page, 'return location.hash;')]
         page.screenshot(path=os.path.join(out, 'phone-tap-chart.png'))
         c.check('phone: the first tap on a column shows its tooltip and lights its county, and picks nothing',
                 'Tap again' in first[0] and len(first[1]) == 1 and 'county=' not in first[2], first)
         page.touchscreen.tap(x + 3, y)
-        for _ in range(20):
-            page.wait_for_timeout(200)
-            if 'county=' in js(page, 'return location.hash;'):
-                break
+        soon(page, 'location.hash.includes("county=")')
         c.check('phone: the second tap picks that county', bool(first[1]) and f'county={first[1][0]}' in js(page, 'return location.hash;'),
                 js(page, 'return location.hash;'))
     page.context.close()

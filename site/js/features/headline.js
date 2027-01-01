@@ -500,9 +500,10 @@ function outlook(kind) {
   };
 }
 
-// Hazards: statewide "29 counties: drought risk area, ..." or "No counties in a drought risk area"; a county "Drought risk area for ...", "Drought risk area in part
-// of the county ...", "Drought risk area at the edge of the county ..." or "Not in a drought risk area ...". The area marks
-// places the Drought Monitor shows in severe drought (D2) or worse (pipeline/features/g_outlook.py).
+// Hazards: statewide "29 counties: drought risk area, ..." or "No counties in a drought risk area"; a county "Drought risk
+// area for ...", "Drought risk area in part of the county ...", "Drought risk area at the edge of the county ..." or "Not
+// in a drought risk area ...". The area marks places the Drought Monitor shows in severe drought (D2) or worse
+// (pipeline/features/g_outlook.py).
 function haz(p) {
   const period = (legendHead(p.files, 'haz').title.match(SHORT_DATE) || [''])[0];
   const sub = `Risk area${period ? ` for ${period}` : ''}: severe drought (D2) or worse`;

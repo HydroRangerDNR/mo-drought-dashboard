@@ -139,7 +139,8 @@
     width: auto;
     max-height: 36dvh;
     margin: 0 8px;
-    padding: 4px var(--side) 12px;
+    padding: 4px var(--side) var(--card-pad);
+    --card-pad: 12px;
     background: none;
     border-radius: 0 0 14px 14px;
     box-shadow: none;
@@ -279,7 +280,8 @@
     width: auto;
     max-height: 78dvh;
     margin: 0 8px;
-    padding: 0 var(--side) 18px;
+    padding: 0 var(--side) var(--card-pad);
+    --card-pad: 18px;
     border-radius: 14px 14px 0 0;
     box-shadow: 0 -4px 26px rgba(20, 35, 50, 0.28);
     font-size: 14.5px;

@@ -417,7 +417,8 @@ html:not([data-features]):not([data-view="dm"]) #hero {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--edge) transparent;
-  padding: 16px 18px;
+  padding: var(--card-pad) 18px;
+  --card-pad: 16px;
 }
 
 .story-card {
@@ -435,7 +436,8 @@ html:not([data-features]):not([data-view="dm"]) #hero {
 @media (max-height: 760px) {
   .story-card,
   .data-card {
-    padding: 12px 16px;
+    padding: var(--card-pad) 16px;
+    --card-pad: 12px;
   }
 }
 
@@ -460,6 +462,12 @@ html:not([data-features]):not([data-view="dm"]) #hero {
   margin-top: -24px;
   background: linear-gradient(rgba(255, 255, 255, 0), #FFFFFF);
   pointer-events: none;
+}
+
+/* A card's space at the bottom is part of what scrolls, so the fade reaches down over it: no half line shows below. */
+.story-card.has-more::after,
+.data-card.has-more::after {
+  bottom: calc(-1 * var(--card-pad));
 }
 
 /* The panels inside the cards are as tall as their text; the card scrolls when it is longer than its space. */

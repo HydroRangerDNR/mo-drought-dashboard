@@ -120,17 +120,16 @@ class DataFiles(unittest.TestCase):
         self.assertGreater(sum(1 for s in gages if s["nws_lid"]), 10, "too few NWS forecast points matched")
 
     def test_chart(self):
+        """chart.json: the Drought Monitor's chart, and the chart data features add to it (add_chart, section 9d)."""
         chart = load("chart.json")
-        for topic in set(self.meta["chart_topic_data"].values()) | set(self.meta.get("chart_view_data", {}).values()):
-            if topic not in chart:
-                continue      # a source that failed with no earlier values; the page shows the no-data sentence
-            weeks = chart[topic]["weeks"]
+        for key, entry in chart.items():
+            weeks = entry["weeks"]
             self.assertEqual(weeks, sorted(weeks))
-            names = {s["name"] for s in chart[topic]["series"]}
-            for fips, series in chart[topic]["places"].items():
+            names = {s["name"] for s in entry["series"]}
+            for fips, series in entry["places"].items():
                 for name, values in series.items():
                     self.assertIn(name, names)
-                    self.assertEqual(len(values), len(weeks), f"{topic} {fips} {name}")
+                    self.assertEqual(len(values), len(weeks), f"{key} {fips} {name}")
                     for v in values:
                         self.assertTrue(v is None or (isinstance(v, (int, float)) and math.isfinite(v)))
         self.assertIn("Drought", chart)

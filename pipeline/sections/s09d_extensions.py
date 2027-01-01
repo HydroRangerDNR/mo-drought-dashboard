@@ -9,9 +9,9 @@
 
 EXTRA_FILES = {}        # path under site/data -> object, written by the export (section 10)
 VIEW_INFO = {}          # view key -> {"kind": "polygons" | "points" | "counties", "file": path, "module": page module}
-CHART_FOR_VIEW = {}     # view key -> chart key in chart.json, when a view has its own chart
-EXTRA_CHARTS = {}       # chart key -> chart (same shape as chart.json topics, plus optional "type", "x", "marks")
-CHART_FILES = {}        # chart key -> file under site/data, for large charts the page loads only when their view opens
+CHART_FOR_VIEW = {}     # view key -> chart key of add_chart
+EXTRA_CHARTS = {}       # chart key -> chart written to chart.json (add_chart)
+CHART_FILES = {}        # chart key -> file under site/data, for large ones (add_chart with own_file=True)
 EXTRA_LATEST = {}       # source key -> function returning (newest data date, usual days old, Latest column text)
 RAIL_LINES = {}         # fips ("29000" = statewide) -> [html line] shown under the takeaway
 HOVER_WORDS = {}        # view key -> {"what": "Rain, last 30 days, to Dec 31", "fips": {fips: [line, ...]}} (hover.json)
@@ -22,8 +22,9 @@ def add_view(topic, key, label, kind, *, file=None, module=None, classes=None, a
     """Adds a map view button to a topic (after `after`, else last in the topic). kind "polygons": the feature writes
     views/<key>.geojson (Polygon features with a `color`); "points": views/<key>.geojson (Point features, see
     pipeline/features/README.md); "counties": views/<key>.json ({"classes": [[color, label]], "fips": {fips: index}}).
-    classes, when given, are the legend classes [(color, label)] (as VIEW_CLASSES). rail="tall" gives the numbers
-    panel the chart's space too, for views whose numbers are long and whose topic chart is not about them."""
+    classes, when given, are the legend classes [(color, label)] (as VIEW_CLASSES). rail="tall" is for views whose
+    numbers are long tables: the data card keeps all their columns (layout.css .rail-tall).
+    The view's bottom chart is a module of its own in site/js/dock/ (README.md there)."""
     if kind not in VIEW_KINDS:
         raise ValueError(f"unknown view kind {kind}")
     if key in VIEW_TOPIC:
@@ -41,8 +42,9 @@ def add_view(topic, key, label, kind, *, file=None, module=None, classes=None, a
 
 def add_view_panels(key, numbers, chart_title=None, chart_note=None):
     """The right rail for a new view, for every place: numbers(place) -> HTML for the numbers panel (place None =
-    statewide, else a county record). chart_title(place) -> HTML and chart_note(place) -> text replace the topic's
-    line above the chart and note under it (default: the topic's, as for design K views)."""
+    statewide, else a county record). chart_title(place) -> HTML and chart_note(place) -> text go into panels.json in
+    place of the topic's line above the chart and note under it. The page no longer shows either: the view's chart
+    module writes its own title and note, and only the Drought Monitor's chart uses the lines of panels.json."""
     topic = VIEW_TOPIC[key]
     for place in [None] + COUNTIES:
         fips = STATE_FIPS if place is None else place["fips"]
@@ -174,10 +176,13 @@ def add_file(path, obj):
 
 
 def add_chart(chart_key, chart, views=(), own_file=False):
-    """A chart of its own for the given views: {"weeks": [dates], "series": [{"name", "color"}], "places": {fips:
+    """Chart data by date for the given views: {"weeks": [dates], "series": [{"name", "color"}], "places": {fips:
     {series name: [value or None per date]}}, optional "type": "bar" | "line", "x": "week" | "month" | "year",
-    "marks": [{"from", "to", "label"}]}. Small charts go in chart.json; own_file=True writes charts/<key>.json, which
-    the page loads only when one of the views opens (for long histories)."""
+    "marks": [{"from", "to", "label"}]}. It goes in chart.json; own_file=True writes charts/<key>.json instead (for
+    long histories). The views' chart modules (site/js/dock/) draw the charts, so a new view does not need this: it
+    writes dock/<view>.json with add_file. Two features still do, because the page reads their data: f_droughtcast.py
+    (the forecast's week dates, js/features/headline.js) and f_rare.py (the Palmer index since 1895, js/dock/rare.js
+    and js/features/rare.js)."""
     if own_file:
         CHART_FILES[chart_key] = f"charts/{chart_key}.json"
         add_file(CHART_FILES[chart_key], chart)

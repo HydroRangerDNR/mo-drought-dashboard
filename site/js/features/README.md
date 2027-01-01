@@ -27,7 +27,8 @@ A module exports any of these functions. All are optional.
 
 "The module's map views" are the views whose `meta.view_info[key].module` is the module's name. The page draws
 those views itself (kinds `polygons`, `points`, `counties`); `onView` is for anything extra the module shows with
-them.
+them. A view's chart in the bottom dock is not part of its feature module: it is a module of its own in `js/dock/` (see
+the README.md there).
 
 ### `popupCards(feature, ctx)`
 

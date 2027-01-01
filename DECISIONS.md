@@ -163,3 +163,10 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
 * Dec 31 2026: the Drought Monitor card counts "better" and "worse" counties as Better or worse does (a county moved
   when its category did), because the notebook's finer score gave 80 better where the other view said 72 for the same
   four weeks, which reads as a mistake. The page rewrites that one row; the notebook's code is unchanged.
+* Jan 1 2027: no download can hold up the daily run: no request starts later than 75 minutes into it, and a whole answer may
+  take at most four times its timeout (`s01b_time_limits.py`), because GitHub stops the job after 120 minutes and a drill
+  showed one hanging NOAA server alone could take 123. A source that meets a limit keeps its last good values.
+* Jan 1 2027: the pop-ups' live river readings stop waiting after 20 seconds and say so, because a slow USGS service left the
+  card turning forever, and stopped a publish at 1 AM.
+* Jan 1 2027: when the first part of the rain forecast by day starts later than the 7-day total, the chart shows the total
+  alone, because the weather service renews its parts one by one and the days cannot be told apart then.

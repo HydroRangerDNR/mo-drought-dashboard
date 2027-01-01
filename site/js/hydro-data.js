@@ -30,6 +30,9 @@ const SAY = {
   },
 };
 const cache = new Map();
+// A live service that has not answered by then counts as failed, so its card says so instead of turning forever; opening
+// the site again asks again.
+const LIVE_TIMEOUT_MS = 20000;
 
 function remember(key, load) {
   if (!cache.has(key)) {
@@ -47,7 +50,7 @@ async function getJSON(url, say) {
   }
   let response;
   try {
-    response = await fetch(url);
+    response = await fetch(url, { signal: AbortSignal.timeout(LIVE_TIMEOUT_MS) });
   } catch (error) {
     throw new HydroError(isOffline() ? OFFLINE : say.failed);
   }

@@ -157,9 +157,9 @@ def check_today(c, lab, period, reports, rated, names):
         c.check(f'reports {fips}: every mark stands on its day', not off, off[:2])
         c.check(f'reports {fips}: every mark is inside the plot', all(plot['top'] - 1 <= m['y'] - m['r'] * 0.9
                 and m['y'] + m['r'] * 0.9 <= plot['bottom'] + 1 for m in marks), plot)
-        half = min(m['r'] for m in marks)
+        half = {m['id']: m['r'] * (0.7072 if m['square'] else 1) for m in marks}     # a square's r reaches to its corners
         near = [(a['id'], b['id']) for i, a in enumerate(marks) for b in marks[i + 1:]
-                if abs(a['x'] - b['x']) < 2 * half and abs(a['y'] - b['y']) < 2 * half]
+                if max(abs(a['x'] - b['x']), abs(a['y'] - b['y'])) < half[a['id']] + half[b['id']] - 0.05]
         c.check(f'reports {fips}: no mark lies on another', not near, near[:2])
         if fips != '29000':
             c.check(f'reports {fips}: its own reports stand out and the others are faded',

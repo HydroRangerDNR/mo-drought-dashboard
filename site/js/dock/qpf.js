@@ -16,7 +16,7 @@ const TOTAL_GAP = 0.7;             // days between the last forecast day and the
 const TOTAL_ROOM = 2.5;            // days of width for the week's total and its words
 const NARROW_TOTAL_ROOM = 3.8;     // the same where a day is narrow: on a phone, a tablet and the printed page
 const AXIS_ROOM = 60;              // px beside the days, for the scale
-const DATE_GAP = 3;                // px between two dates under the columns
+const DATE_GAP = 1;                // px between two dates under the columns, at least (AXIS_ROOM leaves a few more)
 const WORDS_ROOM = 30;             // px above the tallest column for its amount and the headings
 const STRIPES = `repeating-linear-gradient(135deg, ${EDGE} 0 1.2px, #FFFFFF 1.2px 4px)`;     // for the key
 
@@ -32,19 +32,18 @@ function datesOf(part, short) {
   return short ? days : `${weekday(first)}${first === last ? '' : `-${weekday(last)}`}, ${days}`;
 }
 
-// The width of a date under a column, in px. Weekdays and dates differ ("Fri, Jan 1", "Wed-Thu, Jan 27-28"), so whether the
-// dates have room is measured for the days on screen.
+// Whether the dates under the columns keep clear of each other; dayPx: the width of a day. It is measured, because weekdays
+// and dates differ in width ("Fri, Jan 1", "Wed-Thu, Jan 27-28"): what has room on one day has none on another.
 const ruler = document.createElement('canvas').getContext('2d');
-function widthOf(text) {
+function datesClear(columns, dayPx) {
   ruler.font = `${AXIS_FONT.size}px ${FONT_FAMILY}`;
-  return ruler.measureText(text).width;
+  const dates = columns.filter((k) => k.label).map((k) => ({ at: ((k.from + k.to) / 2) * dayPx, half: ruler.measureText(k.label).width / 2 }))
+    .sort((a, b) => a.at - b.at);
+  return dates.every(({ at, half }, i) => !i || at - half >= dates[i - 1].at + dates[i - 1].half + DATE_GAP);
 }
-const daysWide = (k) => k.to - k.from + 2 * INSET;
-const hasRoom = (k, dayPx) => widthOf(k.label) + DATE_GAP <= daysWide(k) * dayPx;
 
 // Dates for days too narrow for "Wed, Dec 30": the month at the first day and where one starts, else the bare day. Pairs of
-// forecast days get their weekdays, which the title uses, "Sun-Mon 3-4", where all of them have room for it. dayPx: the
-// width of a day.
+// forecast days get their weekdays, which the title uses, "Sun-Mon 3-4", where there is room.
 function shortenDates(columns, dayPx) {
   let month = '';
   const pairs = [];
@@ -55,11 +54,12 @@ function shortenDates(columns, dayPx) {
     month = last.slice(0, 7);
     k.label = first === last ? named : `${named}-${first.slice(0, 7) === month ? Number(last.slice(8)) : shortDay(last)}`;
     if (first !== last) {
-      pairs.push({ ...k, k, label: `${weekday(first)}-${weekday(last)} ${k.label}` });
+      pairs.push({ k, dates: k.label, days: `${weekday(first)}-${weekday(last)}` });
     }
   });
-  if (pairs.every((pair) => hasRoom(pair, dayPx))) {
-    pairs.forEach(({ k, label }) => { k.label = label; });
+  pairs.forEach(({ k, dates, days }) => { k.label = `${days} ${dates}`; });
+  if (!datesClear(columns, dayPx)) {
+    pairs.forEach(({ k, dates }) => { k.label = dates; });
   }
 }
 
@@ -279,14 +279,13 @@ export function build(place, [file]) {
   const normal = week.normal[place.fips];
   const first = Math.min(...fell.map((k) => day(k.start)), day(weekStart));
   const dayPx = (room) => (place.width - AXIS_ROOM) / (last - first + TOTAL_GAP + room);
-  const narrow = phone || [...fell, ...coming, ...notByDay].some((k) => !hasRoom(k, dayPx(TOTAL_ROOM)));
+  const narrow = phone || !datesClear([...fell, ...coming, ...notByDay], dayPx(TOTAL_ROOM));
   if (phone) {     // room for a few dates only: the first day, the fourth, and the pairs of forecast days, one or both
     fell.forEach((k, i) => { k.label = { 0: shortDay(file.days[i]), 3: String(Number(file.days[i].slice(8))) }[i] || ''; });
     const pairs = coming.filter((k) => k.end - k.start > DAY_MS);
     coming.forEach((k) => { k.label = k === pairs[0] ? k.label : pairs.includes(k) ? k.label.replace(/^\w+ /, '') : ''; });
-    const [one, two] = pairs;
-    if (two && (widthOf(one.label) + widthOf(two.label)) / 2 + DATE_GAP > (two.from - one.from) * dayPx(NARROW_TOTAL_ROOM)) {
-      two.label = '';
+    if (!datesClear(coming, dayPx(NARROW_TOTAL_ROOM))) {
+      pairs[1].label = '';
     }
   } else if (narrow) {
     shortenDates([...fell, ...coming, ...notByDay], dayPx(NARROW_TOTAL_ROOM));

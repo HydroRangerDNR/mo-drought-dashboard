@@ -24,14 +24,15 @@ def miles(a, b):
 
 
 def low_days(name, year):
-    """The titles a year may have: the days below the 25th percentile for their date, of the days with a reading, and a
-    quarter of these as the usual number (for a long name only a part of it)."""
-    days = [v < q for v, q, top in zip(year['values'], year['p25'], year['p75']) if None not in (v, q, top)]
-    name, low, usual = name.split(',')[0], sum(days), f'(usually {math.floor(len(days) / 4 + 0.5)})'
+    """The titles a year may have: the days below the 25th percentile for their date, of the days with a reading, and as
+    the usual number a quarter of these (not of those whose 25th percentile is no flow: a creek cannot be lower)."""
+    edges = [(v, q) for v, q, top in zip(year['values'], year['p25'], year['p75']) if None not in (v, q, top)]
+    name, low, count = name.split(',')[0], sum(v < q for v, q in edges), len(edges)
+    usual = f'(usually {math.floor(sum(q > 0 for _, q in edges) / 4 + 0.5)})'
     if not low:
-        return [f'{name} was never low in {len(days)} days']
-    plain = f'{name} ran low on {low} of {len(days)} days'
-    return [f'{plain} {usual}', plain] + ([f'{name} ran low on {low} days {usual}'] if len(days) >= 350 else [])
+        return [f'{name} was never low in {count} days']
+    titles = [f'{name} ran low on {low} of {count} days {usual}'] + ([f'{name} ran low on {low} days {usual}'] if count >= 350 else [])
+    return titles if len(titles[-1]) <= 80 else [f'{name} ran low on {low} of {count} days']
 
 
 def on_day(year, key, gage):

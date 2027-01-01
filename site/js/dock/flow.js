@@ -502,19 +502,26 @@ function whichGage(gage, gages) {
   return `Of ${of}, ${tie ? 'among the lowest for their' : 'the lowest for its'} own past`;
 }
 
-const TITLE_FITS = 70;    // characters that stay on one line beside the key on most screens
-const WHOLE_YEAR = 350;   // days with a reading that count as the whole year
+const TITLE_FITS = 70;      // characters that stay on one line beside the key on most screens
+const TITLE_LONGEST = 80;   // and on a wide one; a smaller screen gives such a title two lines
+const WHOLE_YEAR = 350;     // days with a reading that count as the whole year
 
-// "Spring River near Waco ran low on 172 of 365 days (usually 91)": low is the lowest quarter for the date, so in the long
-// run a river is low on a quarter of its days. A long name first leaves out the days counted, then the usual number.
-function yearTitle(name, low, compared) {
+// How many days of a year would usually be low: low is the lowest quarter for the date, so in the long run a quarter of
+// them. Not counting the dates whose 25th percentile is no flow at all: on those a creek cannot be low.
+function usuallyLow({ p25 }, kinds) {
+  return Math.round(kinds.filter((k, i) => k !== null && p25[i] > 0).length / 4);
+}
+
+// "Spring River near Waco ran low on 172 of 365 days (usually 91)". A long name first leaves out the days counted, then
+// the usual number.
+function yearTitle(name, low, compared, usual) {
   if (!low) {
     return `${name} was never low in ${compared} days`;
   }
-  const usual = `(usually ${Math.round(compared / 4)})`;
   const plain = `${name} ran low on ${low} of ${compared} days`;
-  return [`${plain} ${usual}`, ...(compared >= WHOLE_YEAR ? [`${name} ran low on ${low} days ${usual}`] : [])]
-    .find((title) => title.length <= TITLE_FITS) || plain;
+  const titles = [`${plain} (usually ${usual})`, ...(compared >= WHOLE_YEAR ? [`${name} ran low on ${low} days (usually ${usual})`] : [])];
+  const shortest = titles[titles.length - 1];
+  return titles.find((title) => title.length <= TITLE_FITS) || (shortest.length <= TITLE_LONGEST ? shortest : plain);
 }
 
 function gageYear(place, county) {
@@ -527,6 +534,7 @@ function gageYear(place, county) {
   const compared = kinds.filter((k) => k !== null).length;
   const low = kinds.filter((k) => k === 0 || k === 1).length;
   const much = kinds.filter((k) => k === 0).length;
+  const usual = usuallyLow(county.year, kinds);
   const seen = values.filter(Number.isFinite);
   const known = values.flatMap((v, i) => (Number.isFinite(v) ? [i] : []));   // the days with a reading
   const dayWords = (i) => `${shortDay(isoOf(first + i))}, ${isoOf(first + i).slice(0, 4)}`;
@@ -618,16 +626,16 @@ function gageYear(place, county) {
     };
     config.options.scales.rank = { type: 'linear', display: false, min: 0, max: 100 };
   }
-  const title = compared ? yearTitle(gage.name.split(',')[0], low, compared)
+  const title = compared ? yearTitle(gage.name.split(',')[0], low, compared, usual)
     : `${gage.name.split(',')[0]} is too new to compare with normal`;
-  const usual = `Low on about ${Math.round(compared / 4)} days is usual`;
+  const yardstick = `Low on about ${usual} days is usual`;
   const note = compared ? whichGage(gage, county.gages)
     : `${county.gages.length > 1 ? `1 of ${county.gages.length} gages here` : "The county's only streamgage"}, with too short a record`;
   // As much of the note as fits in one line beside the title and the key, or none.
   const room = (place.width - KEY_PX - title.length * 7.5) / 6.3;
   const notes = [note];
   if (compared && !title.includes('(usually')) {
-    notes.unshift(`${note}. ${usual}`);
+    notes.unshift(`${note}. ${yardstick}`);
   }
   if (county.gages.length > 1) {
     notes.push(`1 of ${county.gages.length} gages here`);
@@ -646,7 +654,7 @@ function gageYear(place, county) {
     ],
     summary: `${gage.name}. Daily flow from ${dayWords(known[0])} to ${dayWords(known[known.length - 1])}: `
       + `lowest ${flowText(Math.min(...seen))}, highest ${flowText(Math.max(...seen))} cubic feet per second. `
-      + `${compared ? `Below normal on ${low} of ${compared} days, much below normal on ${much}. ${usual}. ` : ''}`
+      + `${compared ? `Below normal on ${low} of ${compared} days, much below normal on ${much}. ${yardstick}. ` : ''}`
       + `Now ${flowText(gage.flow)}. ${note}.`,
     table: {
       columns: ['day', `${gage.name}, cubic feet per second`, '10th percentile for the date', '25th percentile', 'median', '75th percentile', '90th percentile'],

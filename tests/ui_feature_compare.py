@@ -8,7 +8,7 @@ views); the picker changes the week and the page link (compare=YYYY-MM-DD); the 
 map and copies the selected county; on the left the tooltip names the county only; a click there selects the county
 without moving the map and opens no pop-up (1A v4: the cards and "All of Missouri" say it); Esc closes Compare and
 keeps the county; Compare and the Drought Monitor playback end each other, and neither moves the map, at its start or its
-end; a shared link opens Compare at its week.
+end; a shared link opens Compare at its week; a window that changes size meanwhile still shows the whole state.
 Round 4 fixes: the swipe follows a compare= link pasted into the open tab and Back/Forward; compare= is dropped
 whenever the swipe is not open; every picker choice reads whole; the playback button is hidden while comparing.
 Round 5 (1A v4): the button is a labeled "Compare" text button; going from Compare to every other map view (and every
@@ -389,6 +389,31 @@ def test_playback(c, page, base, size):
     c.check(f'{size}: closing Compare leaves the map where it was', camera(page) == before, [before, camera(page)])
 
 
+def state_in_open_map(page):
+    """True when all of Missouri shows in the part of the map the cards leave open."""
+    return js(page, '''return fetch("data/meta.json").then((r) => r.json()).then(({ bbox: [west, south, east, north] }) => {
+      const map = window.droughtMap, at = map.getContainer().getBoundingClientRect();
+      const open = document.getElementById("map-open").getBoundingClientRect();
+      const a = map.project([west, north]), b = map.project([east, south]);
+      return at.left + a.x >= open.left && at.left + b.x <= open.right && at.top + a.y >= open.top && at.top + b.y <= open.bottom;
+    });''')
+
+
+def test_window_size(c, page, base, size, viewport):
+    """A tablet turned, or a window made smaller, while Compare holds the map: the state is fitted into the new space."""
+    load_fresh(page, base, DM)
+    open_compare(page)
+    page.set_viewport_size({'width': 1024, 'height': 700})
+    time.sleep(1)
+    wait_map_idle(page, 60)
+    c.check(f'{size}: a smaller window shows the whole state while Compare is open', state_in_open_map(page), camera(page))
+    page.click('.compare-button')
+    time.sleep(1)
+    wait_map_idle(page, 60)
+    c.check(f'{size}: and after Compare is closed', not compare_open(page) and state_in_open_map(page), camera(page))
+    page.set_viewport_size(viewport)
+
+
 def test_link(c, page, base, size, out):
     load_fresh(page, base, DM + '&county=' + BOONE + '&compare=2012-08-21')
     wait_until(page, 'const o = document.querySelector(".compare-map"); return !!o && !o.hidden;', 20, 'Compare')
@@ -718,6 +743,7 @@ def test_compare(c, browser, base, size, viewport, out, errors, index):
                  lambda: c.check(f'{size}: no NaN, null or undefined on the page', not bad_text(page), bad_text(page)),
                  lambda: test_click_left(c, page, size, out, phone),
                  lambda: test_playback(c, page, base, size),
+                 lambda: test_window_size(c, page, base, size, viewport) if size == SIZES[0][0] else None,
                  lambda: test_link(c, page, base, size, out),
                  lambda: test_follow_address(c, page, base, size, index),
                  lambda: test_other_view_link(c, page, base, size),

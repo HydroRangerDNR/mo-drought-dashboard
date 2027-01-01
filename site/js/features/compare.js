@@ -17,6 +17,7 @@
 // here ever sets the view, so the page never jumps back to the Drought Monitor (a compare= link to another view just
 // loses its compare=).
 import { dayText, parseDay, monthName } from '../text.js';
+import { fitLinkedMode } from '../map-select.js';
 
 const VIEW = 'dm';
 const PARAM = 'compare';
@@ -508,7 +509,7 @@ export function mapControls(theCtx) {
   setButton();
   const linked = ctx.state.param(PARAM);
   if (linked && ctx.state.view === VIEW) {
-    openCompare(linked);
+    openCompare(linked).then(fitLinkedMode);
   } else {
     dropParam();
   }

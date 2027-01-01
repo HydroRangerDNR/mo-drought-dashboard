@@ -79,6 +79,9 @@ def check(c, lab, base):
     if late:                                 # the chart leaves out weeks without any county
         weekly = without(weekly, late)
         weeks, level = weekly['weeks'], weekly['county_worst']
+    if len(weeks) < 2:                       # no county statistics, and none saved
+        c.check('change: without county statistics the chart says so', bool(lab.build('change')['empty']))
+        return
     maps = [[level[f][i] for f in fips] for i in range(len(weeks))]      # each week: every county's category
 
     facts = lab.build('change')

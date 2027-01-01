@@ -242,6 +242,12 @@ def test_start(c, page, out):
     page.screenshot(path=f'{out}/01-drought-statewide.png')
 
 
+def nothing_to_draw(page, view):
+    """Whether the day's file of a map that can be empty has no shape: no dry area near Missouri (the Drought Monitor in a wet
+    spell), no condition report in 60 days, no drought risk area (most weeks without severe drought)."""
+    return view in ('dm', 'reports', 'haz') and js(page, f'return fetch("data/views/{view}.geojson").then((r) => r.json()).then((d) => d.features.length === 0);')
+
+
 def test_every_view(c, page, out, meta):
     """Each topic and each of its map views: shapes or points on the map, a legend, no bad text."""
     site_layers = {'flow': ['gages'], 'wlvl': ['wells-level'], 'wtr': ['wells-trend']}
@@ -262,7 +268,7 @@ def test_every_view(c, page, out, meta):
             layers = site_layers.get(key, [f'view-{key}'])
             count = rendered_count(page, layers)
             legend = text_of(page, '#legend')
-            c.check(f'{topic} / {key}: map draws shapes or points', count > 0, f'{count} rendered')
+            c.check(f'{topic} / {key}: map draws shapes or points', count > 0 or nothing_to_draw(page, key), f'{count} rendered')
             c.check(f'{topic} / {key}: legend shown', bool(legend) and legend != meta['no_data']['legend'])
             others = [k for k in ['gages', 'wells-level', 'wells-trend'] if k not in layers]
             c.check(f'{topic} / {key}: other site layers hidden', rendered_count(page, others) == 0)
@@ -1064,12 +1070,23 @@ def route_live(page, usgs_status=200, nws_status=200):
     page.route('https://api.water.noaa.gov/**', nwps)
 
 
+class SiteSilent(Exception):
+    """A streamgage or well the tests click is not in today's data: its gauge can be silent for days. Its steps are left out."""
+
+
+def site_coords(page, source, site_no):
+    """Where a streamgage ("gages") or well ("wells") stands, from the file the map draws."""
+    coords = js(page, f'''return fetch("data/{source}.geojson").then((r) => r.json()).then((d) => {{
+                             const f = d.features.find((x) => x.properties.site_no === "{site_no}"); return f ? f.geometry.coordinates : null; }});''')
+    if coords is None:
+        raise SiteSilent(f'{source}: {site_no} has no reading today')
+    return coords
+
+
 def open_site_popup(page, source, site_no):
     """Clicks a streamgage or well and waits until every chart card has finished loading."""
     wait_until(page, f'return window.droughtMap.querySourceFeatures("{source}").length > 0;', 20, source)
-    coords = js(page, f'''const f = window.droughtMap.querySourceFeatures("{source}")
-                           .find((x) => x.properties.site_no === "{site_no}"); return f ? f.geometry.coordinates : null;''')
-    p = screen_point(page, coords)
+    p = screen_point(page, site_coords(page, source, site_no))
     page.mouse.click(p['x'], p['y'])
     page.mouse.move(5, 870)
     wait_until(page, 'return document.querySelectorAll(".popup .hydro-card").length > 0'
@@ -1119,9 +1136,7 @@ def test_site_hover(c, page, base, out):
         open_site(page, base, f'#topic={topic}&view={view}')
         wait_until(page, f'return window.droughtMap.querySourceFeatures("{source}").length > 0;', 20, source)
         site = HINKSON if source == 'gages' else CARDWELL_WELL
-        coords = js(page, f'''return window.droughtMap.querySourceFeatures("{source}")
-                              .find((x) => x.properties.site_no === "{site}").geometry.coordinates;''')
-        p = screen_point(page, coords)
+        p = screen_point(page, site_coords(page, source, site))
         page.mouse.move(p['x'] - 40, p['y'] - 40)
         page.mouse.move(p['x'], p['y'])
         samples = []           # the grow animation must never go below 0 and must end at 1
@@ -1599,6 +1614,8 @@ def main():
         for step in steps:
             try:
                 step()
+            except SiteSilent as silent:
+                print(f'SKIP  {silent}')
             except Exception as error:  # a step that crashes counts as a failure; the others still run
                 c.check(f'step ran without crashing ({getattr(error, "__class__").__name__})', False, str(error)[:300])
         browser.close()

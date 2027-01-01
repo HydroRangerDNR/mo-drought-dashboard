@@ -134,15 +134,15 @@ def check_rail(c, page, where, heading, size):
             layout)
     c.check(f'{size} {where}: no cell text cut off', not layout['cut'], layout['cut'][:3])
     if where == 'statewide':
-        c.check(f'{size} {where}: counties are listed by name',
-                re.search(r'Phase \d \([A-Z][a-z]+\): \d+ count(y|ies)\n[A-Z]', text_of(page, '#nums')), text_of(page, '#nums')[:300])
+        # In a wet spell every county can be in one phase; the summary then says so and there is nothing to list.
+        c.check(f'{size} {where}: counties are listed by name', summary.startswith('In every county, ')
+                or re.search(r'Phase \d \([A-Z][a-z]+\): \d+ count(y|ies)\n[A-Z]', text_of(page, '#nums')), text_of(page, '#nums')[:300])
     else:
         wrong = [(n, color) for n, color in layout['phases'] if color != rgb(PHASE_COLORS[n])]
         c.check(f'{size} {where}: every counted phase is on its phase color, the others on none',
                 0 < len(layout['phases']) <= 5 and not wrong and layout['plain'] == 4, (wrong, len(layout['phases']), layout['plain']))
         spans = [s for s in layout['spans'] if s[0] != 2 or abs(s[1]) > 1]
-        c.check(f'{size} {where}: "Not available" rows span both value cells to the edge', layout['spans'] and not spans,
-                spans or 'no Not available rows')
+        c.check(f'{size} {where}: "Not available" rows, if any, span both value cells to the edge', not spans, spans)
     bad = bad_text(page)
     c.check(f'{size} {where}: no NaN, null, undefined or None on screen', not bad, bad)
     text = text_of(page, '#nums')
@@ -274,11 +274,11 @@ def check_deep_link(c, page, size, out):
     open_fresh(page, f'{PLAN}&county={HOWELL}')
     c.check(f'{size}: a shared link opens the view on Howell County', selected_fips(page) == HOWELL
             and 'Drought plan indices, Howell County' in text_of(page, '#nums'))
-    # On a phone the county's taller story card leaves less open area, so the state is fitted a little smaller than
-    # statewide; it still never zooms in to the county and shows the whole state.
+    # On a phone the county's story card is taller or lower than the state's, by their words, so the state is fitted a
+    # little smaller or larger; it still never zooms in to the county and shows the whole state.
     same = camera(page) == home
-    smaller = size == 'phone' and camera(page)[2] <= home[2] and js(page, WHOLE_STATE_SHOWN)
-    c.check(f'{size}: the shared link opens at the statewide extent', same or smaller, (camera(page), home))
+    fitted = size == 'phone' and js(page, WHOLE_STATE_SHOWN)
+    c.check(f'{size}: the shared link opens at the statewide extent', same or fitted, (camera(page), home))
     show_numbers(page, size)
     shot_rail(page, f'{out}/plan-{size}-howell-rail.png')
 

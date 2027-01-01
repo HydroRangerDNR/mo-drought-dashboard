@@ -283,7 +283,7 @@ def test_desktop(c, page, base, out, data):
     nums = text_of(page, '#nums')
     c.check('desktop: the rail shows the county\'s numbers',
             'How rare is this in Howell County' in nums and 'Palmer index, ' in nums
-            and 'Spells this dry, any month' in nums, nums)
+            and re.search(r'Driest \w+ since 1895', nums), nums)
     c.check('desktop: the chart line names the county', text_of(page, '#chart-title').startswith('Howell County'))
     page.mouse.move(5, 5)
     page.screenshot(path=f'{out}/rare-03-desktop-howell.png')
@@ -412,7 +412,7 @@ def expected_block(chart, fips):
             context = f'No other {full} since {first} was this {"dry" if dry_side else "wet"}.'
         else:
             context = (f'Counting this one, {len(alike)} of {n} {full}s were this '
-                       f'{"dry or drier" if dry_side else "wet or wetter"}: about 1 in {round(n / len(alike))}. '
+                       f'{"dry or drier" if dry_side else "wet or wetter"}: about 1 in {int(n / len(alike) + 0.5)}. '
                        f'The last before this was {last_before}.')
     steps = [sum(1 for v in values if step_of(v) == k) for k in range(7)]
     # Past droughts: labeled marks from 1950 on (with the unlabeled spells after them), worst first, the place's

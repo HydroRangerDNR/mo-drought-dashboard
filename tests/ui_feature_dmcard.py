@@ -169,7 +169,7 @@ def test_row(c, page, base, data):
     at = weekly['weeks'].index(then)
     steps = [w[-1] - w[at] for w in weekly['county_worst'].values() if None not in (w[-1], w[at])]
     better, worse = sum(s < 0 for s in steps), sum(s > 0 for s in steps)
-    want = [f'Counties since {m.group(1)} weeks ago', f'{better or "None"} better, {worse or "none"} worse']
+    want = [f'Counties since {m.group(1)} weeks ago', f'{better or "No county"} better, {worse or "none"} worse']
     c.check(f'row: counted by category, as Better or worse counts ("{want[0]} | {want[1]}")', want in rows, rows)
     # Only the Drought Monitor view has the row (each other view's numbers are about its own dataset); coming back to it
     # draws the numbers again.

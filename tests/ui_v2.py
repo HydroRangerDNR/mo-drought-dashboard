@@ -551,7 +551,7 @@ def test_installable_app(c, u, browser, base, out, errors):
                 notice == f"You're offline. Showing data from {when}.", notice)
         drawn = {name: u.rendered_count(page, [name]) for name in ('counties-fill', 'outline', 'view-dm')}
         c.check('v2 app: offline, the map draws the counties, the state outline and the view colors',
-                drawn['counties-fill'] > 100 and drawn['outline'] > 0 and drawn['view-dm'] > 0, drawn)
+                drawn['counties-fill'] > 100 and drawn['outline'] > 0 and (drawn['view-dm'] > 0 or u.nothing_to_draw(page, 'dm')), drawn)
         c.check('v2 app: offline, the panels have their text', 'Missouri' in u.text_of(page, '#hero'))
         page.screenshot(path=f'{out}/v2-offline.png')
         page.click('#topic-pills .pill[data-key="Streams"]')
@@ -941,6 +941,8 @@ def test_no_cover_laptop(c, u, browser, base, out, errors):
         covered, narrowest, squeezed = [], 1000, []
         for topic, view, layer in cases:
             u.open_site(page, base, f'#topic={topic}&view={view}')
+            if u.nothing_to_draw(page, view):
+                continue
             # The view layers come from the feature modules, which start after the page is ready (and after the
             # first map), so wait until this one has drawn its symbols before picking one.
             u.wait_until(page, f'''const m = window.droughtMap; return !!m.getLayer("{layer}")

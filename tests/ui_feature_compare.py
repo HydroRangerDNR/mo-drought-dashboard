@@ -313,8 +313,8 @@ def test_hover(c, page, size):
     page.mouse.move(right['x'], right['y'])
     time.sleep(0.4)
     tip = page.locator('.hover-tip').inner_text().strip().split('\n')
-    c.check(f'{size}: on the right the tooltip names the county and this week\'s category',
-            tip[0] == right['name'] and len(tip) == 2, tip)
+    c.check(f'{size}: on the right the tooltip names the county, this week\'s category and its date',
+            tip[0] == right['name'] and len(tip) == 3 and tip[2].startswith('U.S. Drought Monitor, '), tip)
     page.mouse.move(2, 2)
 
 

@@ -6,23 +6,25 @@
 // and otherwise shows the point alone; points stacked on one spot are all in the pop-up, newest first, before the
 // county. A click outside Missouri, the Clear selection button, the "All of Missouri" link, or a second click on the
 // selected county returns to statewide.
-// The map never moves on these clicks: it stays where the user left it. On a desktop the pop-up lies over the data
-// card (the right card), as wide as it, and ends above the chart dock, so it covers neither the map's open area nor the
-// chart; a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything outside
-// the selected county. Only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons, the Zoom to
-// selection button, and a gentle pan after a search or "Use my location" when the place is not on screen.
+// The map stays where the user left it on these clicks, with one exception: a picked county that lies under a card or a
+// button is moved just clear of it (keepPickedClear). On a desktop the pop-up lies over the data card (the right card),
+// as wide as it, and ends above the chart dock, so it covers neither the map's open area nor the chart; a cyan ring marks
+// the clicked site while its pop-up is open, and a light white veil fades everything outside the selected county.
+// Otherwise only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons, the Zoom to selection
+// button, and a gentle pan after a search or "Use my location" when the place is not on screen.
 // On a narrow map (a phone, under 600 px wide) the pop-up is a bottom sheet over the lower part of the map instead (at
-// most 45% of its height); so is it on a wider map when the data card's place would cover the clicked point. That
-// brings the one exception to "the map never moves": when the clicked point would be under the sheet, the map moves up
-// just far enough to show it above the sheet (a short, gentle pan, at once with reduced motion; never a zoom). A pop-up
-// never covers what was clicked.
+// most 45% of its height); so is it on a wider map when the data card's place would cover the clicked point. When the
+// clicked point would be under the sheet, the map moves up just far enough to show it above the sheet (a short, gentle
+// pan, at once with reduced motion; never a zoom). A pop-up never covers what was clicked.
 import { state, setState, isStatewide, onStateChange } from './state.js';
 import {
   openPopup, closePopup, popupFips, siteContent, pointContent, sheetHeight,
 } from './popup.js';
 import { countyLines } from './view-words.js';
-import { pointsAt, pickedKind } from './map-hover.js';
+import { pointsAt, pickedKind, openMap } from './map-hover.js';
+import { chartSettled } from './chart-panel.js';
 import { pointFeature } from './map-views.js';
+import { refitHomeIfUnmoved } from './map-setup.js';
 import { loadJSON } from './data.js';
 import { mountHydrographs } from './hydrographs.js';
 import { maskAround, boundsOf, EMPTY } from './geo.js';
@@ -46,7 +48,8 @@ let extraCards = { mount: () => () => {}, wide: () => false };
 // The county page of a site's pop-up says what the map view on screen says of the county (view-words.js).
 function countyContent(props) {
   const body = document.createDocumentFragment();
-  body.append(...countyLines(props, null));
+  const lines = countyLines(props, null);
+  body.append(...(lines.length ? lines : ['No county value in this map view.']));
   return body;
 }
 
@@ -281,6 +284,84 @@ function followSelection(s, changed) {
   }
 }
 
+// ------------------------------------------------------------------ the picked county stays in sight
+// Picking a county changes the cards: a longer headline makes the phone's top card taller, and the tool card gains a
+// row. When the county is then under one of them, the map moves just far enough to clear it, in one short pan without a
+// zoom; the county picked next starts from where the map was before.
+const CLEAR_PX = 6;      // px kept free around the county
+const SETTLE_MS = 120;   // the cards have their new heights by then (headline.js writes its lines a moment later)
+let nudge = { x: 0, y: 0, center: null };   // the pan now in effect, and the map's center with it
+
+// The shortest move [x, y] that brings a box into the open map, clear of the parts floating on it; [0, 0] when it is
+// clear already, or when nowhere is (a county larger than the open map, after a zoom).
+function clearingMove(box, { open, taken }) {
+  const shared = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
+  const fits = ([x, y]) => {
+    const moved = { left: box.left + x, right: box.right + x, top: box.top + y, bottom: box.bottom + y };
+    return moved.left >= open.left && moved.right <= open.right && moved.top >= open.top && moved.bottom <= open.bottom
+      && !taken.some((part) => shared(moved, part));
+  };
+  const xs = [0, open.left - box.left, open.right - box.right, ...taken.flatMap((t) => [t.left - box.right, t.right - box.left])];
+  const ys = [0, open.top - box.top, open.bottom - box.bottom, ...taken.flatMap((t) => [t.top - box.bottom, t.bottom - box.top])];
+  const moves = xs.flatMap((x) => ys.map((y) => [x, y])).filter(fits);
+  return moves.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] || [0, 0];
+}
+
+async function keepPickedClear() {
+  const { fips } = state;
+  await chartSettled();
+  await new Promise((resolve) => { setTimeout(resolve, SETTLE_MS); });
+  if (state.fips !== fips || popupFips().length) {
+    return;   // another place by now, or a site's pop-up, which has its own rule (keepAboveSheet)
+  }
+  if (map.isMoving()) {      // a search brings its county on screen first; a reader who drags the map decides alone
+    map.once('moveend', (event) => event.originalEvent || keepPickedClear());
+    return;
+  }
+  const center = map.getCenter();
+  const still = nudge.center && Math.abs(center.lng - nudge.center.lng) + Math.abs(center.lat - nudge.center.lat) < 1e-6;
+  const was = still ? nudge : { x: 0, y: 0 };
+  const county = countyFeature(fips);
+  let want = [0, 0];
+  if (county) {
+    const [west, south, east, north] = countyItem(county).bounds;
+    const a = map.project([west, north]);
+    const b = map.project([east, south]);
+    // Where the county would be without the pan in effect.
+    want = clearingMove({
+      left: a.x - was.x - CLEAR_PX, top: a.y - was.y - CLEAR_PX, right: b.x - was.x + CLEAR_PX, bottom: b.y - was.y + CLEAR_PX,
+    }, openMap());
+  }
+  const [x, y] = want;
+  if (x === was.x && y === was.y) {
+    return;
+  }
+  map.once('moveend', () => {
+    nudge = { x, y, center: map.getCenter() };
+    if (isStatewide()) {
+      refitHomeIfUnmoved(map, meta.bbox);   // back where it was: the open map may have another height by now
+    }
+  });
+  map.panBy([was.x - x, was.y - y], { duration: duration(SHEET_PAN_MS) }, { showsPicked: true });
+}
+
+// The open map changes height with the words in the cards (a longer headline, a chart's key), most of all on a phone.
+// While the map shows the opening view and no county has been picked on it, Missouri is fitted into the new space, so no
+// card lies over the state's edge. (Once a county is picked the map stays, but for keepPickedClear.)
+let pickedHere = false;
+
+function followOpenMap() {
+  const open = document.getElementById('map-open');
+  if (!open || !('ResizeObserver' in window)) {
+    return;
+  }
+  let wait = null;
+  new ResizeObserver(() => {
+    clearTimeout(wait);
+    wait = setTimeout(() => pickedHere || refitHomeIfUnmoved(map, meta.bbox), SETTLE_MS);
+  }).observe(open);
+}
+
 // ------------------------------------------------------------------ "All of Missouri" link
 // At the top of the story card while a county is selected; it returns to statewide, as the Clear selection button
 // does. Without a story card on the page (a layout without the cards) there is no link; Clear selection remains.
@@ -299,7 +380,12 @@ function setupBackLink() {
   const arrow = document.createElement('span');
   arrow.setAttribute('aria-hidden', 'true');
   arrow.textContent = '<';
-  backLink.append(arrow, 'All of Missouri');
+  const rest = document.createElement('span');
+  rest.className = 'back-link-rest';     // left out of view in a low window (layout.css), where the link is "< Missouri"
+  rest.textContent = 'All of ';
+  const words = document.createElement('span');
+  words.append(rest, 'Missouri');
+  backLink.append(arrow, words);
   backLink.addEventListener('click', () => {
     // Pressed on purpose: the focus goes on to the statewide headline under the link, not back to search.
     backLinkReturn = null;
@@ -527,7 +613,14 @@ export function setupSelection(theMap, metaData, counties, options) {
   countyByFips = new Map(counties.features.map((f) => [f.properties.fips, f]));
   setupBackLink();
   map.on('click', onMapClick);
-  onStateChange(followSelection);
+  onStateChange((s, changed) => {
+    followSelection(s, changed);
+    if (changed.fips) {
+      pickedHere = !isStatewide();
+      keepPickedClear();
+    }
+  });
+  followOpenMap();
   // Draw the starting selection of a shared link or a reload (the map opens at the statewide view).
   followSelection(state, { fips: !isStatewide() });
 }

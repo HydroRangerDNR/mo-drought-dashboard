@@ -176,8 +176,32 @@
 
   /* The legend's title and its note (" · Weekly map, released Dec 24") run on as one line of the pipeline's words,
      wrapping where the phone is narrow. */
-  .legend-panel > div:first-child > span:first-child {
+  .legend-panel > div:first-child > span:first-child,
+  .legend-dot {
     display: inline;
+  }
+
+  /* With a county picked, the "All of Missouri" link shares the line above the headline, which then names the county
+     alone (the legend's title has the dataset and its date), so picking a county takes no height from the map. */
+  .back-link {
+    position: absolute;
+    top: 0;
+    right: var(--side);
+    z-index: 1;
+    margin: 0;
+    padding: 4px 0 8px 14px;
+    font-size: 13px;
+  }
+
+  .back-link:not([hidden]) ~ .rail-hero .hero-box > div > div:nth-child(1) {
+    margin-right: 126px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .back-link:not([hidden]) ~ .rail-hero :is(.kicker-dot, .kicker-what) {
+    display: none;
   }
 
   /* Two classes per line: the pipeline's legend row, or the legend with shares (story-legend.js). */
@@ -215,9 +239,7 @@
   }
 
   .legend-label {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.15; /* "90-110% (near normal)" takes two lines beside its share */
   }
 
   /* ---------- the button for the numbers, in the open corner below the state ---------- */
@@ -323,8 +345,10 @@
     min-height: 0;
   }
 
-  .dock .rail-ctitle {
+  .dock .rail-ctitle,
+  .dock.tailored .rail-ctitle {
     flex: 1 1 100%;
+    max-width: none;
     order: 2;
   }
 
@@ -336,6 +360,20 @@
   .dock .rail-note,
   .dock.tailored .rail-note {
     display: none;
+  }
+
+  /* A chart with no color key has its note under the title, because nothing else says what a mark is ("One column for
+     each county"). */
+  .dock.tailored:has(.chart-key:empty) .rail-note {
+    display: block;
+    flex: 1 1 100%;
+    order: 3;
+  }
+
+  .dock.tailored .chart-note-text {
+    font-size: 11.5px;
+    text-align: left;
+    text-wrap: wrap;
   }
 
   .chart-key {
@@ -542,6 +580,13 @@
     display: contents;
   }
 
+  /* With a county picked the card keeps its size: "Zoom to" takes the place of "Whole state", and the "All of Missouri"
+     link that of "Clear selection". */
+  .map-card:has(.sel-tools:not([hidden])) .map-row-whole,
+  .map-card .sel-tools [aria-label="Clear selection"] {
+    display: none;
+  }
+
   .map-card .locate-msg {
     grid-column: 1 / -1;
   }
@@ -556,6 +601,18 @@
   .map-btn {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* The open map is small here: the hover box is tighter and leaves out its last line, the dataset and its date, which
+     the headline above the map gives. */
+  .hover-tip {
+    padding: 4px 8px;
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  .hover-tip .tip-what {
+    display: none;
   }
 
   .scale-bar {

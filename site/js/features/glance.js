@@ -3,6 +3,10 @@
 // small chip in the colors of that topic's own map, and each line a button that opens that map for the same county.
 // The reader sees the whole picture for their county without stepping through the views one by one.
 //
+// The block is about every dataset at once, so it is open only where that is the point: on the Drought Monitor view,
+// which draws on all of them. On every other view the card is about that view's own dataset, and the block is one
+// folded line, a click away. What the reader picks (open or folded) then holds for every view until the page is left.
+//
 // Every value is read from the files the page already shows: the right card's numbers (panels.json, the same words
 // the reader sees in each view), the legend colors (legend.json), the counties' Drought Monitor class
 // (counties.geojson) and the streamgages and wells (gages.geojson, wells.geojson). Nothing is computed that the data
@@ -181,7 +185,8 @@ function sitesLine(ctx, fips, { view, label, sites, classKey, noun }) {
   if (mine.length) {
     const ranked = mine.filter((f) => f.properties[classKey] && f.properties[classKey] !== NOT_RANKED);
     const low = ranked.filter((f) => BELOW_NORMAL.test(f.properties[classKey])).length;
-    const value = ranked.length ? `${low} of ${ranked.length} below normal` : NOT_RANKED;
+    // Counted over all the county's sites, as the view's headline counts them.
+    const value = ranked.length ? `${low} of ${mine.length} below normal` : NOT_RANKED;
     const detail = `${plural(mine.length, noun)} in the county${ranked.length < mine.length
       ? `, ${mine.length - ranked.length} not ranked` : ''}`;
     const names = mine.map((f) => `${f.properties.site_name}: ${f.properties[classKey] || NO_READING}`).join('; ');
@@ -208,9 +213,10 @@ function sitesLine(ctx, fips, { view, label, sites, classKey, noun }) {
 }
 
 function outlookLine(fips) {
-  // The first row under "Precipitation, chance vs normal" of the outlook card is the 6-10 day outlook.
+  // The first row under the "Precipitation, ..." heading of the outlook card is the 6-10 day outlook.
   const doc = panelDoc(fips, 'c610p');
-  const heading = doc ? [...doc.querySelectorAll('div')].find((d) => /^Precipitation, chance/i.test(cleanText(d))) : null;
+  const heading = doc ? [...doc.querySelectorAll('div')]
+    .find((d) => !d.children.length && /^Precipitation,/i.test(cleanText(d))) : null;
   let table = heading ? heading.nextElementSibling : null;
   while (table && table.tagName !== 'TABLE') {
     table = table.nextElementSibling;
@@ -324,18 +330,18 @@ function buildBlock(ctx, fips) {
   toggle.setAttribute('aria-controls', list.id);
   toggle.addEventListener('click', () => {
     openChoice = toggle.getAttribute('aria-expanded') !== 'true';
-    applyCompact();
+    applyFold(ctx);
   });
   const head = element('div', 'glance-head');
   head.append(element('h3', 'glance-title', `${name} at a glance`), toggle);
   const summary = summaryLine(lines);
-  summary.hidden = true;   // open until applyCompact says otherwise
+  summary.hidden = true;   // applyFold decides
   section.append(head, summary, list);
   return section;
 }
 
-// The one line shown while the block is folded: the six chips side by side and the Drought Monitor words, so the
-// county's whole picture is still there at a glance.
+// The Drought Monitor view's folded block has one more line: the six chips side by side and the Drought Monitor words.
+// (The other views' folded block is its title and toggle alone: these words are about another dataset there.)
 function summaryLine(lines) {
   const summary = element('div', 'glance-summary');
   const chips = element('span', 'glance-summary-chips');
@@ -345,56 +351,25 @@ function summaryLine(lines) {
 }
 
 // ---------------------------------------------------------------------------------------------- folding
-// While the right card shows a block of the view on screen (How rare is this, the Better or worse lists), County at
-// a glance folds to its one-line summary so that block keeps the room; the reader can open it again, and that choice
-// holds until the view changes.
-let openChoice = null;     // true or false once the reader used the toggle in this view, else null
-let folding = null;        // the MutationObserver on #data-extra
-let foldView = null;       // the view the choice was made in
+let openChoice = null;     // true or false once the reader has used the toggle, else null
 
-function viewBlockShown(extra) {
-  return [...extra.children].some((child) => child !== block && !child.hidden && child.childElementCount > 0);
-}
+// Better or worse (features/change.js) is a mode of the Drought Monitor view with a map and lists of its own.
+const changeOn = () => document.documentElement.classList.contains('change-on');
 
-function applyCompact() {
-  if (!block) {
-    return;
-  }
-  const extra = document.getElementById('data-extra');
-  const compact = openChoice === null ? !!extra && block.parentNode === extra && viewBlockShown(extra) : !openChoice;
+// Folds or opens the block for what is on screen.
+function applyFold(ctx) {
+  const onDroughtMonitor = ctx.state.view === 'dm' && !changeOn();
+  const open = openChoice === null ? onDroughtMonitor : openChoice;
   const toggle = block.querySelector('.glance-toggle');
   const list = block.querySelector('.glance-lines');
-  const summary = block.querySelector('.glance-summary');
-  const lineHadFocus = list.contains(document.activeElement);
-  // Only real changes are written, so the observer below is not woken by this function itself.
-  if (list.hidden !== compact) {
-    list.hidden = compact;
-  }
   // Folding hides the focused line; keep keyboard focus in the block, on the toggle that opens it again.
-  if (compact && lineHadFocus) {
+  if (!open && list.contains(document.activeElement)) {
     toggle.focus();
   }
-  if (summary.hidden !== !compact) {
-    summary.hidden = !compact;
-  }
-  const expanded = String(!compact);
-  if (toggle.getAttribute('aria-expanded') !== expanded) {
-    toggle.setAttribute('aria-expanded', expanded);
-    toggle.textContent = compact ? 'Show all' : 'Show less';
-  }
-}
-
-function watchSlot(ctx) {
-  const extra = document.getElementById('data-extra');
-  if (ctx.state.view !== foldView) {
-    foldView = ctx.state.view;
-    openChoice = null;
-  }
-  if (extra && !folding && 'MutationObserver' in window) {
-    folding = new MutationObserver(applyCompact);
-    folding.observe(extra, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
-  }
-  applyCompact();
+  list.hidden = !open;
+  block.querySelector('.glance-summary').hidden = open || !onDroughtMonitor;
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.textContent = open ? 'Show less' : 'Show all';
 }
 
 // The right card's slot when the page has it; until then, a fixed box of the module's own (so the feature can be
@@ -467,7 +442,7 @@ function render(ctx, focused = null) {
   if (fallback) {
     fallback.hidden = false;
   }
-  watchSlot(ctx);
+  applyFold(ctx);
   restoreFocus(control);
 }
 
@@ -497,6 +472,12 @@ export async function setup(ctx) {
   addStyleSheet();
   files = await loadFiles(ctx);
   ctx.state.subscribe(() => renderSoon(ctx));
+  // Better or worse goes on and off without a change of view; it marks the page (change-on).
+  new MutationObserver(() => {
+    if (block) {
+      applyFold(ctx);
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   // State changes from the address (Back, Forward, a pasted link) reach subscribe too; this covers a slot that the
   // page fills in after a hashchange of its own.
   window.addEventListener('hashchange', () => renderSoon(ctx));

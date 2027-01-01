@@ -5,8 +5,9 @@ For Howell (29091: no streamgage, three wells), DeKalb (29063: no 30-day rain va
 line of the block against the data files, read here on their own (panels.json, legend.json, counties.geojson,
 gages.geojson, wells.geojson, meta.json): the words, the chip colors in the map's own class colors, and "No reading"
 where the data has no value (never a blank). It also checks that the block shows in every map view while a county is
-picked and not statewide, that each line opens its map and keeps the county (and keyboard focus), that a change of the address (a pasted
-link, Back) redraws it, that it fits at 1440x900, 1280x650 and 390x844, no NaN, null, undefined or None on screen and
+picked and not statewide, open on the Drought Monitor and folded to one line on every other view until the reader opens
+it, that each line opens its map and keeps the county (and keyboard focus), that a change of the address (a pasted link,
+Back) redraws it, that it fits at 1440x900, 1280x650 and 390x844, no NaN, null, undefined or None on screen and
 no console errors. Screenshots go to --out.
 
 Usage (from the repository root, with the site served locally):
@@ -140,7 +141,7 @@ def sites_expected(data, fips, sites, key, noun, label, view):
     if mine:
         ranked = [f for f in mine if f['properties'][key] and f['properties'][key] != 'Not ranked']
         low = sum(1 for f in ranked if 'below normal' in f['properties'][key].lower())
-        value = f'{low} of {len(ranked)} below normal' if ranked else 'Not ranked'
+        value = f'{low} of {len(mine)} below normal' if ranked else 'Not ranked'      # over all its sites, as the headline
         detail = f"{len(mine)} {noun}{'' if len(mine) == 1 else 's'} in the county"
         if len(ranked) < len(mine):
             detail += f', {len(mine) - len(ranked)} not ranked'
@@ -193,9 +194,9 @@ def expected_lines(data, fips):
     lines.append(sites_expected(data, fips, data['gages'], 'flow_class', 'streamgage', 'Streams', 'flow'))
     lines.append(sites_expected(data, fips, data['wells'], 'level_class', 'well', 'Wells', 'wlvl'))
 
-    # The outlook card: the first row of the table after the "Precipitation, chance vs normal" heading.
+    # The outlook card: the first row of the table after the "Precipitation, ..." heading.
     out = parse(panel['c610p']['nums_html'])
-    after = [i for i, (kind, v) in enumerate(out.order) if kind == 'div' and str(v).startswith('Precipitation, chance')]
+    after = [i for i, (kind, v) in enumerate(out.order) if kind == 'div' and str(v).startswith('Precipitation,')]
     table = next((v for kind, v in out.order[after[0] + 1:] if kind == 'table'), None) if after else None
     days, value = out.rows[table] if table is not None else ('', '')
     words = re.match(r'(.*?)\s*\((.*)\)$', value)
@@ -288,6 +289,15 @@ def test_clicks(c, page, base, out):
     """Each line opens its map and keeps the county; the address follows."""
     open_slowly(page, base, f'#topic=Drought&view=dm&county={HOWELL}')
     wait_block(page, HOWELL)
+    # The first line opens another map, where the block folds (the card is about that map) and the focus, whose line is
+    # now hidden, is on the button that opens it. Opened there, it stays open for the maps that follow.
+    page.click('#county-glance .glance-line[data-view="soil"]')
+    fold = wait_fold(page, 'false')
+    c.check('clicking the soil line opens that map, and the block folds there', 'view=soil' in current_hash(page)
+            and fold and not fold['linesShown'], (current_hash(page), fold))
+    c.check('the focus is on the button that opens the block again',
+            js(page, 'return document.activeElement.className;') == 'glance-toggle')
+    page.click('#county-glance .glance-toggle')
     for view in LINE_VIEWS[1:] + ['dm']:
         page.click(f'#county-glance .glance-line[data-view="{view}"]')
         drawn = wait_block(page, HOWELL)
@@ -387,25 +397,42 @@ def wait_fold(page, expanded, timeout=60):
     return js(page, FOLD)
 
 
+DM_WORDS = re.compile(r'\bD[0-4]\b|abnormally dry|drought', re.I)
+
+
 def test_fold(c, page, base, out):
-    """With a block of the view on screen (How rare is this) the block folds to one line and comes last; the toggle
-    opens it; on a view with no such block it is open."""
-    open_slowly(page, base, f'#topic=Drought&view=rare&county={HOWELL}')
+    """Open on the Drought Monitor view; one line (its title and button, no Drought Monitor words) on every other view,
+    and in Better or worse; the last block of the card; and the reader's choice holds from view to view."""
+    open_slowly(page, base, f'#topic=Drought&view=dm&county={HOWELL}')
     wait_block(page, HOWELL)
+    fold = wait_fold(page, 'true')
+    c.check('fold: on the Drought Monitor view the block is open', fold and fold['linesShown'] and not fold['summaryShown'], fold)
+    page.click('.change-toggle')
     fold = wait_fold(page, 'false')
-    c.check('fold: on How rare is this the block folds to its one-line summary (six chips)',
-            fold and fold['expanded'] == 'false' and not fold['linesShown'] and fold['summaryShown']
-            and fold['summaryChips'] == 6, fold)
+    c.check('fold: in Better or worse it folds', fold and not fold['linesShown'] and not fold['summaryShown'], fold)
+    for topic, view in (('Drought', 'rare'), ('Rain', 'p30'), ('Streams', 'flow'), ('Outlook', 'c610p')):
+        js(page, f'location.hash = "topic={topic}&view={view}&county={HOWELL}";')
+        fold = wait_fold(page, 'false')
+        text = page.locator('#county-glance').inner_text()
+        c.check(f'fold: on {view} it is one line without Drought Monitor words', fold and not fold['linesShown']
+                and not fold['summaryShown'] and not DM_WORDS.search(text), (fold, text))
+    js(page, f'location.hash = "topic=Drought&view=rare&county={HOWELL}";')
+    wait_until(page, 'return !!document.getElementById("rare-extra");', 20, 'the rare block')
+    fold = js(page, FOLD)
     c.check('fold: County at a glance is the last block of the right card', fold and fold['last'] == 'glance', fold)
     page.click('#county-glance .glance-toggle')
     fold = js(page, FOLD)
-    c.check('fold: "Show all" opens the six lines', fold['expanded'] == 'true' and fold['linesShown']
-            and not fold['summaryShown'], fold)
+    c.check('fold: "Show all" opens the six lines', fold['expanded'] == 'true' and fold['linesShown'], fold)
     page.screenshot(path=f'{out}/glance-fold-open.png')
-    js(page, f'location.hash = "topic=Drought&view=dm&county={HOWELL}";')
-    fold = wait_fold(page, 'true')
-    c.check('fold: on the Drought Monitor view (no view block) the block is open',
-            fold and fold['expanded'] == 'true' and fold['linesShown'] and not fold['summaryShown'], fold)
+    js(page, f'location.hash = "topic=Rain&view=p30&county={BOONE}";')
+    wait_block(page, BOONE)
+    fold = js(page, FOLD)
+    c.check('fold: opened by the reader, it stays open on the next view and county', fold['expanded'] == 'true', fold)
+    page.click('#county-glance .glance-toggle')
+    js(page, f'location.hash = "topic=Drought&view=dm&county={BOONE}";')
+    fold = wait_fold(page, 'false')
+    c.check('fold: folded by the reader, it stays folded on the Drought Monitor, with its six chips and words',
+            fold and fold['expanded'] == 'false' and fold['summaryShown'] and fold['summaryChips'] == 6, fold)
 
 
 def main():

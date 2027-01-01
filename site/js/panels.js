@@ -1,11 +1,13 @@
-// The text panels: the story card (headline, takeaway, legend), the data card (numbers) and the dock (the line above
-// the chart, its color key and the note beside it; chart-panel.js says what they are). Each view has a takeaway and
-// numbers about its own dataset (panels.json); the Drought Monitor's takeaway is the place's (places.json). Their HTML is written by the data pipeline (places.json, panels.json,
-// legend.json, and the optional rail_lines.json under the takeaway) and is inserted as HTML. A missing piece shows the
-// dashboard's own "no data" sentence (meta.no_data), never a blank.
+// The text panels: the story card (headline, takeaway, legend), the data card (numbers, "About this map") and the dock's
+// line above the chart (its title, color key and note; chart-panel.js says what they are). Each view has a takeaway and
+// numbers about its own dataset (panels.json); the Drought Monitor's takeaway is the place's (places.json). Their HTML
+// is written by the data pipeline (places.json, panels.json, legend.json, and the optional rail_lines.json under the
+// takeaway) and is inserted as HTML. A missing piece shows the dashboard's own "no data" sentence (meta.no_data), never
+// a blank. features/headline.js replaces the headline drawn here with the view's own on every other view.
 import { state, onStateChange } from './state.js';
 import { escapeHtml, isMissing } from './text.js';
 import { mergeShares } from './story-legend.js';
+import { drawAbout } from './view-about.js';
 import { hasDockChart } from './dock/render.js';
 
 const TRAILING_DATE = /\s(\S+ \d{1,2}(?:, \d{4})?)$/; // "... Monitor, Dec 22" -> "Dec 22"
@@ -87,12 +89,13 @@ function drawPlace() {
   drawHero(data.places[state.fips]);
 }
 
-// The paragraph under the headline: the view's own, else the place's Drought Monitor takeaway.
+// The paragraph under the headline: the place's takeaway on the Drought Monitor (with its four then-and-now numbers), the
+// view's own on every other view, which never borrows the Drought Monitor's.
 function drawTake(panel) {
   const place = data.places[state.fips];
   const take = document.getElementById('take');
   const lines = railLinesHtml();
-  take.innerHTML = htmlOr(panel.take_html || (place && place.take_html), 'take') + lines;
+  take.innerHTML = (state.view === 'dm' ? htmlOr(place && place.take_html, 'take') : htmlOr(panel.take_html, 'nums')) + lines;
   shortenWeeks(take);
   take.classList.toggle('has-lines', Boolean(lines));
 }
@@ -135,8 +138,29 @@ export function drawChartLine() {
     : `<div class="chart-note-text">${escapeHtml(panel.chart_note)}</div>`;
 }
 
+// A legend's note starts with the dot that parts it from the title (" · To Dec 30"). The dot gets an element of its own,
+// because on a wide screen the note has its own line, which would start with it (layout.css .legend-dot).
+function partTitleDot(legend) {
+  const note = legend.querySelector(':scope > div:first-child > span + span');
+  const text = note ? note.textContent : '';
+  if (text.startsWith(' · ')) {
+    const dot = document.createElement('span');
+    dot.className = 'legend-dot';
+    dot.textContent = ' · ';
+    note.replaceChildren(dot, text.slice(3));
+  }
+}
+
+// Better or worse (features/change.js) is a mode of the Drought Monitor view; it marks the page with change-on.
+function drawAboutNow() {
+  drawAbout(document.documentElement.classList.contains('change-on') ? 'change' : state.view);
+}
+
 function drawView() {
+  // For the styles: which view is on screen (layout.css keeps the Drought Monitor headline off the other views).
+  document.documentElement.dataset.view = state.view;
   setRailHeight();
+  drawAboutNow();
   const panel = ((data.panels[state.fips] || {})[state.view]) || {};
   drawTake(panel);
   document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');
@@ -146,6 +170,7 @@ function drawView() {
   const legend = document.getElementById('legend');
   legend.classList.remove('has-shares');
   legend.innerHTML = htmlOr(data.legend[state.view], 'legend');
+  partTitleDot(legend);
   if (!isMissing(data.legend[state.view]) && !isMissing(panel.nums_html)) {
     mergeShares(legend, document.getElementById('nums'));
   }
@@ -156,6 +181,7 @@ export function setupPanels(startupData) {
   document.getElementById('map-title').textContent = data.meta.map_title || '';
   drawPlace();
   drawView();
+  new MutationObserver(drawAboutNow).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   onStateChange((s, changed) => {
     if (changed.fips) {
       drawPlace();

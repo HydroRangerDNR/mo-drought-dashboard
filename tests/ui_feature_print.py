@@ -190,12 +190,17 @@ def test_every_view(c, browser, base, out, errors):
             path = os.path.join(out, 'every-view.pdf')
             pages, text = make_pdf(page, path)
             missing = u.js(page, 'return !!document.querySelector("#print-report .pr-map-missing");')
+            # The view's own chart (js/dock/) with its title and color key, or the sentence shown in its place.
+            chart = u.js(page, '''const count = (s) => document.querySelectorAll(s).length;
+              const empty = document.querySelector("#print-report .pr-chart-empty");
+              return { drawn: count("#print-report .pr-chart-img") === 1 || !!(empty && empty.textContent.trim()),
+                       keys: count("#print-report .key-item") === count("#chart-key .key-item") };''')
             label = f'{button["key"]} {place_of(fips)}'
-            wanted = [place_of(fips), expect['view'], expect['legend'], PROVISIONAL]
-            if pages != 1 or missing or STRICT_BAD.search(text) or not all(contains(text, w) for w in wanted if w):
+            wanted = [place_of(fips), expect['view'], expect['legend'], expect['chartTitle'], PROVISIONAL]
+            if pages != 1 or missing or not chart['drawn'] or not chart['keys'] or STRICT_BAD.search(text) or not all(contains(text, w) for w in wanted if w):
                 failures.append(label)
     c.check(f'every view ({len(buttons)} views, statewide and Boone County): one page, map colors, key texts, '
-            'no NaN/undefined/null', not failures, failures)
+            'the chart with its title and color key, no NaN/undefined/null', not failures, failures)
     page.context.close()
 
 

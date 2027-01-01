@@ -256,11 +256,11 @@ def expected(data, view, fips, week=1):
             phases = list(plan['fips'].values())
             top = max(phases)
             return f'Indices point to Phase 1 or higher in {sum(p >= 1 for p in phases)} of {len(phases)} counties', \
-                f'Highest: Phase {top} in {n_of(phases.count(top), "county", "counties")}'
+                f'By the middle index. Highest: Phase {top} in {n_of(phases.count(top), "county", "counties")}'
         phase = plan['fips'][fips]
         a, b = re.search(r'(\d+) of (\d+) primary indices', plan['hover'][fips]).groups()
         return f'Indices point to {phase_name(plan["classes"][phase])}', \
-            f'{a} of {b} indices with a value agree'
+            f'The middle of {b} indices; the others point elsewhere' if a == '1' and b != '1' else f'{a} of {b} indices with a value agree'
     if view == 'rare':
         v, _ = panel.value(r'^Palmer index, \w+ \d{4}')
         number, rank = v.split(', ')

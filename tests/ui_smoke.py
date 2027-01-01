@@ -1443,8 +1443,8 @@ def test_site_search(c, page, base, out):
     open_site(page, base, '#topic=Drought&view=dm')
     page.locator('body').click(position={'x': 150, 'y': 500})
     page.keyboard.press('/')
-    c.check('round 4 item 8: search placeholder names counties, streamgages and wells',
-            page.get_attribute('.search-input', 'placeholder') == 'Find a county, streamgage or well')
+    c.check('round 4 item 8: search placeholder names counties, streamgages, wells and lakes',
+            page.get_attribute('.search-input', 'placeholder') == 'Find a county, stream, well or lake')
     page.keyboard.type('hermann')
     wait_until(page, 'return document.querySelector(".search-list").innerText.includes("Missouri River at Hermann");',
                10, 'site results')
@@ -1480,6 +1480,19 @@ def test_site_search(c, page, base, out):
             and text_of(page, '.popup-title') == 'Cardwell Alluvial Aquifer', current_hash(page))
     page.keyboard.press('Escape')
     popup_closed(page)
+    for typed, lake, county in (('table rock', 'Table Rock Lake', '29213'), ('bull shoals', 'Bull Shoals Lake', '29213')):
+        page.locator('body').click(position={'x': 150, 'y': 500})
+        page.keyboard.press('/')
+        page.keyboard.type(typed)
+        wait_until(page, f'return document.querySelector(".search-list").innerText.includes("{lake}");', 10, 'lake results')
+        page.keyboard.press('Enter')
+        wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
+        c.check(f'choosing {lake} without a mouse switches to Reservoirs, opens its pop-up and moves the focus there',
+                'topic=Streams&view=res' in current_hash(page) and text_of(page, '.popup-title') == lake
+                and selected_fips(page) == county                    # Bull Shoals is in Arkansas: the county stays
+                and js(page, 'return !!document.activeElement.closest(".popup");'), current_hash(page))
+        page.keyboard.press('Escape')
+        popup_closed(page)
     page.locator('body').click(position={'x': 150, 'y': 500})
     page.keyboard.press('/')
     page.keyboard.type('saint')

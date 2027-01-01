@@ -423,7 +423,7 @@ async function plan(p) {
     const top = Math.max(...phases);
     const atTop = phases.filter((n) => n === top).length;
     return { head: `Indices point to Phase 1 or higher in ${phases.filter((n) => n >= 1).length} of ${phases.length} counties`,
-      sub: `Highest: Phase ${top} in ${plural(atTop, 'county', 'counties')}` };
+      sub: `By the middle index. Highest: Phase ${top} in ${plural(atTop, 'county', 'counties')}` };
   }
   const phase = view.fips[p.fips];
   if (!Number.isInteger(phase)) {
@@ -432,8 +432,10 @@ async function plan(p) {
   // The hover line ends with "2 of 3 primary indices": how many of the indices with a value point to this phase.
   const agree = ((view.hover || {})[p.fips] || '').match(/(\d+) of (\d+) primary indices/);
   const color = view.classes[phase][0];
+  const alone = agree && agree[1] === '1' && agree[2] !== '1';   // the middle one of indices that all differ
   return { head: `Indices point to ${phaseName(view.classes[phase])}`,
-    sub: agree ? `${agree[1]} of ${agree[2]} indices with a value agree` : 'Middle phase of the primary indices',
+    sub: alone ? `The middle of ${agree[2]} indices; the others point elsewhere`
+      : agree ? `${agree[1]} of ${agree[2]} indices with a value agree` : 'Middle phase of the primary indices',
     color: color === '#FFFFFF' ? NEUTRAL : color };
 }
 

@@ -531,17 +531,15 @@ export async function openPlace(place) {
   }
 }
 
-// Opens a point's pop-up as a click on it would.
-function selectPoint(feature, view) {
+// Opens a point's pop-up as a click on it would. options: as for selectSite.
+export function selectPoint(feature, view, options = {}) {
   const [x, y] = feature.geometry.coordinates;
   const item = pointItem({ layer: { id: `view-${view}` }, properties: feature.properties, geometry: feature.geometry });
   const county = isMissing(feature.properties.fips) ? null : countyFeature(String(feature.properties.fips));
   const dock = bringIntoView([x, y, x, y], Boolean(item.wide));
-  openPopup([item, county && countyItem(county)], { focus: true, dock });
+  openPopup([item, county && countyItem(county)], { focus: true, returnFocus: options.returnFocus, dock });
   ringSite(item.lngLat, item.ringRadius);
-  if (county) {
-    setState({ fips: county.properties.fips });
-  }
+  setState({ ...(options.patch || {}), ...(county ? { fips: county.properties.fips } : {}) });
 }
 
 // A pop-up page that a feature module asks for (features.js, ctx.popup.open): { title, content (an element or text),

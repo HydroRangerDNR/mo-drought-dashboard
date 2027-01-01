@@ -285,8 +285,7 @@ def dcast_sites_json():
 
 
 # ---------------------------------------------------------------- counts by week
-# The chart of these counts (chart.json) gives the headline its week dates (js/features/headline.js), and the page
-# draws it, with the title and note below, only when the view's own chart (js/dock/dcast.js) cannot be loaded.
+# These counts (chart.json) give the headline its week dates (js/features/headline.js); the page does not draw them.
 def dcast_counts(sites, week):
     """{category key: number of streamgages} for one week (week 0 = observed). Missing values are not counted."""
     counts = {key: 0 for key in DCAST_CLASSES}

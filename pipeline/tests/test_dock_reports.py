@@ -163,7 +163,7 @@ class ConditionReportsWords(unittest.TestCase):
             lines, mine = self.hover["fips"][fips], self.of([fips])
             dry = sum(1 for r in mine if r["condition"] in DRY)
             if not mine:
-                self.assertEqual(lines, ["No report from this county"])
+                self.assertIn(lines, (["No report from this county"], ["No report from this city"]))     # St. Louis City
             elif len(mine) == 1:
                 self.assertRegex(lines[0], r"^1 report, [A-Z][a-z]{2} \d+: ")
             else:

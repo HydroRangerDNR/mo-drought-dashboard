@@ -44,7 +44,8 @@ def site_title(name):
         low = "near" if w.lower() == "nr" else w.lower()
         words.append(low if i > 0 and low in SMALL_WORDS else
                      w[:1].upper() + w[1:].lower() if (w.isupper() or w.islower()) else w)
-    return " ".join(words)
+    # GitHub version: the department's own name, and "above", which the USGS shortens to "AB"
+    return re.sub(r"(?<=\w) Ab\b", " above", " ".join(words)).replace("Modnr", "MoDNR")
 
 
 def site_county(counties, info):

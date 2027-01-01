@@ -47,10 +47,10 @@ jobs:
 
       - name: Every JavaScript file parses
         run: |
-          for f in site/js/*.js site/js/features/*.js; do
+          for f in site/js/*.js site/js/features/*.js site/js/dock/*.js; do
             node --input-type=module --check < "$f" || { echo "::error file=$f::does not parse"; exit 1; }
           done
-          echo "All $(ls site/js/*.js site/js/features/*.js | wc -l) files parse."
+          echo "All $(ls site/js/*.js site/js/features/*.js site/js/dock/*.js | wc -l) files parse."
 
       - name: The offline app's file list is current
         run: python tools/stamp_sw.py --check   # after any site change, run: python3 tools/stamp_sw.py

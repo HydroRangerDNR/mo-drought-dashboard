@@ -20,7 +20,8 @@ import { setupViewWords } from './view-words.js';
 import { connectMap } from './map-link.js';
 import { setupHydroWindow } from './hydrographs.js';
 import {
-  setupSelection, selectCounty, selectSite, openPlace, zoomToSelection, zoomToItem, panToItem, ringSite, openModulePopup,
+  setupSelection, selectCounty, selectSite, selectPoint, openPlace, zoomToSelection, zoomToItem, panToItem, ringSite,
+  openModulePopup,
 } from './map-select.js';
 import { setupMenu, closeMenu } from './menu.js';
 import { startFeatures, featureMenuItems, mountFeatureCards, viewHasCards } from './features.js';
@@ -79,13 +80,17 @@ async function setupMap(data) {
     onPanTo: panToItem,
     fallbackFocus: () => map.getCanvas(),
   });
-  const sites = Promise.all([loadOptional('gages.geojson'), loadOptional('wells.geojson')])
-    .then(([gages, wells]) => ({ gages, wells }));
+  const sites = Promise.all([loadOptional('gages.geojson'), loadOptional('wells.geojson'), loadOptional('views/res.geojson')])
+    .then(([gages, wells, lakes]) => ({ gages, wells, lakes }));
   // Search lives in the top bar (layout 1A), not on the map.
   setupSearch(document.getElementById('topbar-search'), counties.features, sites, {
     pickCounty: (fips, from) => selectCounty(fips, { returnFocus: from }),
     // A site found by search opens in its own map view (streamflow, or well level unless a well view is showing).
     pickSite: (feature, kind, from) => {
+      if (kind === 'lake') {
+        selectPoint(feature, 'res', { patch: { topic: 'Streams', view: 'res' }, returnFocus: from });
+        return;
+      }
       let patch = {};
       if (kind === 'gage' && state.view !== 'flow') {
         patch = { topic: 'Streams', view: 'flow' };

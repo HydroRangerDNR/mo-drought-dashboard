@@ -429,10 +429,12 @@ def meaning_sentence(place, view):
         pn = None if place is None else (RAIN.get(place["fips"]) or {}).get("pn_30d")
         if side > 0 and is_num(pn) and pn <= 60:
             return f"One wet spell will not make up for 30 days at {round(pn)}% of normal, so drought should hold or ease slowly."
-        return {1: "Expect drought to hold or ease slowly.", -1: "Drought is likely to continue or worsen.", 0: "Expect drought to hold."}[side]
+        return {1: "Extra rain would help, but a few wet days rarely end a drought.",
+                -1: "Less rain than normal would let drought continue or worsen.",
+                0: "A few days of ordinary rain change drought little."}[side]
     if k == 0:
         return {1: "Extra rain may keep dryness from becoming drought.", -1: "Dryness could become drought.",
-                0: "Watch for dryness to become drought."}[side]
+                0: ""}[side]
     return "Watch for dryness to develop." if side < 0 else ""
 
 

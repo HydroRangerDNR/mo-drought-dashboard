@@ -28,7 +28,7 @@ CONDITIONS = {"Severely dry", "Moderately dry", "Mildly dry", "Near normal", "Mi
 POINT_KEYS = {"id", "name", "color", "shape", "size", "hover_line", "kind_label", "lines", "fips", "date"}
 LINK_KEYS = {"link", "link_text"}
 # Contact details: email addresses, US phone numbers and web addresses (links are allowed only in "link").
-CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b|https?://|www\.")
+CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\(?\b\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}\b|https?://|www\.")
 # Fields of the two sources that name or locate a person: never in a file or the cache.
 PERSONAL_FIELDS = ("display_name", "Creator", "Editor", "created_user", "last_edited_user", "stationName",
                    "stationNumber")
@@ -74,8 +74,8 @@ class ReportWords(unittest.TestCase):
 
     def test_contacts_are_removed(self):
         clean = self.h["report_without_contacts"]
-        text = clean("Call me at 573-555-0100 or (573) 555-0100, write a.b@example.com, see https://x.org/a and "
-                     "www.example.com.\r\nPonds are low.")
+        text = clean("Call me at 573-555-0100, (573) 555-0100, (573)555-0100 or 5735550100, write a.b@example.com, see "
+                     "https://x.org/a and www.example.com.\r\nPonds are low.")
         self.assertIsNone(CONTACT.search(text), text)
         self.assertTrue(text.endswith("Ponds are low."))
         self.assertNotIn("\n", text)

@@ -35,7 +35,7 @@ if ! command -v node > /dev/null; then
   fail "node is not installed, so the JavaScript could not be checked"
 else
   js_bad=0
-  for f in site/js/*.js site/js/features/*.js; do
+  for f in site/js/*.js site/js/features/*.js site/js/dock/*.js; do
     if ! err=$(node --input-type=module --check < "$f" 2>&1); then
       fail "$f does not parse as an ES module:"
       echo "$err" | grep -vE 'Warning|trace-warnings' | head -8 | sed 's/^/      /'

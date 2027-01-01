@@ -80,7 +80,7 @@ def report_condition_name(answer):
 def report_without_contacts(text):
     """The observer's words without email addresses, phone numbers or web links, on one line."""
     text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", " ", text or "")
-    text = re.sub(r"\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b", " ", text)
+    text = re.sub(r"\(?\b\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}\b", " ", text)
     text = re.sub(r"(https?://|www\.)\S+", " ", text)
     return " ".join(text.split())
 

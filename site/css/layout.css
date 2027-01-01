@@ -985,6 +985,12 @@ html:not([data-features]):not([data-view="dm"]) #hero {
   background: #FFFFFF;
 }
 
+/* While Compare is open: white words on navy (the rule above would leave them white on white). */
+#dock #dock-modes .compare-button[aria-pressed="true"] {
+  background: var(--navy);
+  color: #FFFFFF;
+}
+
 .dock .rail-note {
   flex: 0 1 auto;
   min-width: 0;

@@ -201,7 +201,7 @@ class Words(unittest.TestCase):
             for fips, lines in self.hover[view]["fips"].items():
                 self.assertIn(len(lines), (1, 2), fips)
                 has = any(w["fips"] == fips for w in self.wells)
-                self.assertEqual(has, lines[0] != "No monitoring well in this county", fips)
+                self.assertEqual(has, not lines[0].startswith("No monitoring well in this "), fips)     # county, or city
             self.assertEqual(len(self.hover[view]["fips"]), 115)
 
     def test_statewide_numbers(self):

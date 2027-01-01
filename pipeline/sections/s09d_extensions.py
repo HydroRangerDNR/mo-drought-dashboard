@@ -61,6 +61,16 @@ def add_view_panels(key, numbers, chart_title=None, chart_note=None):
 # otherwise we should cut it". The files pipeline/features/g_*.py, which run after the f_*.py that add views, give each
 # map view its own paragraph, numbers and hover words with tailor_view, and its own chart data with add_file
 # (dock/<view>.json, read by site/js/dock/<view>.js).
+CITY_FIPS = "29510"      # St. Louis City is no county
+
+
+def place_words(text, place):
+    """A view's words about a place, with "the city" for "the county" in St. Louis City."""
+    if place is None or place["fips"] != CITY_FIPS:
+        return text
+    return re.sub(r"\b([Tt]he|[Tt]his) county\b", r"\1 city", text)
+
+
 def tailor_view(key, *, take=None, numbers=None, hover=None, hover_what=None):
     """Replaces the parts of a view that were about its whole topic with parts about its own dataset, for every place
     (place None = statewide, else a county record). Leave a part out to keep it as it is.
@@ -74,11 +84,11 @@ def tailor_view(key, *, take=None, numbers=None, hover=None, hover_what=None):
     for place in [None] + COUNTIES:
         row = rows[STATE_FIPS if place is None else place["fips"]]
         if take:
-            row["take_html"] = f'<div style="font-size:12.5px;line-height:1.36;color:{INK}">{esc(take(place))}</div>'
+            row["take_html"] = f'<div style="font-size:12.5px;line-height:1.36;color:{INK}">{esc(place_words(take(place), place))}</div>'
         if numbers:
-            row["nums_html"] = numbers(place)
+            row["nums_html"] = place_words(numbers(place), place)
     if hover:
-        lines = {c["fips"]: [str(l) for l in (hover(c) or []) if l] for c in COUNTIES}
+        lines = {c["fips"]: [place_words(str(l), c) for l in (hover(c) or []) if l] for c in COUNTIES}
         HOVER_WORDS[key] = {"what": hover_what or "", "fips": {f: l for f, l in lines.items() if l}}
 
 

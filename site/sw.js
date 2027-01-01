@@ -9,7 +9,7 @@
 //    stored: they go to the network as without a service worker. Offline, the map draws without its background.
 
 // SHELL START: written by tools/stamp_sw.py from the files of the site; do not edit by hand.
-const VERSION = 'fdb971362e3d';
+const VERSION = 'f57d3b025ee4';
 const SHELL = [
   'css/controls.css',
   'css/fonts.css',

@@ -266,8 +266,8 @@ export function fitHome(map, bbox, duration = 0) {
   }
 }
 
-// After a change of map view: the chart dock is hidden on views with a tall data card (plan, res), so the open area
-// changes. If the map still shows the opening view, fit it again, so the dock never covers the south of the state; a
+// After a change of map view the cards and the dock can have another height, so the open area changes. If the map still
+// shows the opening view, fit it again, so the dock never covers the south of the state; a
 // map that the reader or the page has moved stays where it is.
 export function refitHomeIfUnmoved(map, bbox) {
   if (!lastHome) {

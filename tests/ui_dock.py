@@ -564,7 +564,7 @@ def check_page(c, browser, base, meta, only, out):
                     not names_dm(cards['take'] + ' ' + nums), (names_dm(cards['take']), names_dm(nums)))
     for name, step in (('p30', check_hover_place), ('p30', check_click_keeps_the_map), ('dm', check_look_back_hover),
                        ('soil', check_chart_link), ('flow', check_chart_link_to_site), ('change', check_change_mode),
-                       ('soil', check_phone_taps)):
+                       ('soil', check_phone_taps), ('plan', check_low_phone)):
         if only and name not in only:
             continue
         try:
@@ -815,6 +815,23 @@ def check_phone_taps(c, browser, _, base, out, errors):
         soon(page, 'location.hash.includes("county=")')
         c.check('phone: the second tap picks that county', bool(first[1]) and f'county={first[1][0]}' in js(page, 'return location.hash;'),
                 js(page, 'return location.hash;'))
+    page.context.close()
+
+
+def check_low_phone(c, browser, _, base, out, errors):
+    """A phone with its browser's bars on screen: the map's buttons lie over no card, and the map keeps some room."""
+    page = new_page(browser, {'width': 375, 'height': 667}, errors, has_touch=True, is_mobile=True)
+    for topic, view, extra in (('Drought', 'plan', f'&county={CALLAWAY}'), ('Streams', 'flow', '')):   # the tallest cards
+        open_view(page, base, topic, view, extra)
+        for width, height, least in ((375, 667, 100), (390, 664, 100), (360, 640, 60)):
+            page.set_viewport_size({'width': width, 'height': height})
+            page.wait_for_timeout(600)
+            b = js(page, BOXES)
+            over = [(x, card) for x in b['buttons'] for card in b['cards'] if min(x[2], card[2]) - max(x[0], card[0]) > 4
+                    and min(x[3], card[3]) - max(x[1], card[1]) > 4]
+            c.check(f'phone {width} x {height}, {view}: no button of the map lies over a card, and the map keeps {least} px',
+                    not over and b['open'][3] - b['open'][1] >= least, [over, b['open']])
+        page.screenshot(path=os.path.join(out, f'phone-low-{view}.png'))
     page.context.close()
 
 

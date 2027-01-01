@@ -419,7 +419,7 @@ def rank_sentence(key, fips):
     if abs(drier + (tied + 1) / 2 - n / 2) <= n / 6:
         return f"Compared with normal, the county is near the middle of the {n} counties."
     if (RAIN[fips][key] < NORMAL_IS[key]) != (drier < n / 2):     # most counties are on its side of normal
-        return f"Compared with normal, {drier} of the {n} counties are drier."
+        return f"Compared with normal, {drier} of the {n} counties are drier than this one."
     rank = rain_rank(key, fips)
     return f"Compared with normal, the county is {'' if tied else 'the '}{rank[0].lower() + rank[1:]} of the {n} counties."
 
@@ -500,7 +500,7 @@ def p30_take(place):
         if where and len(dry) >= 3:
             said.append(f"The drier ones are mostly in {where}.")
     if is_num(before):
-        it = "The average" if place is None else "It"
+        it = "The average" if place is None else "Rain here"
         said.append(f"{it} is about the same as four weeks ago, {round(before)}%." if abs(now - before) < 10 else
                     f"{it} is {'up' if now > before else 'down'} from {round(before)}% four weeks ago.")
     return " ".join(said)
@@ -704,7 +704,7 @@ def gap_sentence(fips):
         return f"Over the last 120 days the county is {below_text(gap)}." if gap >= SHORTFALL else \
             "Over the last 120 days the county's rain is near normal."
     most = week_range(fips)[1] - normal     # the high end of the forecast, less the rain that is normal anyway
-    closes = "none" if most <= 0 else "only a small part" if most < -gap / 4 else "part" if most < -gap else "all"
+    closes = "none" if most <= 0 else "at most a small part" if most < -gap / 4 else "part" if most < -gap else "all"
     return f"The county is {below_text(gap)} over the last 120 days. This rain would close {closes} of that gap" \
         f"{' at most' if closes in ('part', 'all') else ''}."
 
@@ -809,3 +809,6 @@ def parts_latest():
 add_source(("rain_daily",), "Daily rain for the charts, last year", "National Weather Service, multi-sensor "
            "precipitation estimates, with PRISM normals, daily files", "Daily", daily_latest)
 add_source(("forecast_days",), "Rain forecast by day", "National Weather Service, Weather Prediction Center", "Daily", parts_latest)
+
+# No view draws the notebook's PRISM rain history any more, so the Sources window does not list it.
+SOURCE_TABLE[:] = [row for row in SOURCE_TABLE if row[0] != ("history", "normals")]

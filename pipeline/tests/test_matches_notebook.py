@@ -82,6 +82,13 @@ EDITS = [
      '            cache[sid] = r\n',
      '            cache[sid] = {**r, "all": True}\n',
      'same fix'),
+    ("s05_streams.py",
+     '                     w[:1].upper() + w[1:].lower() if (w.isupper() or w.islower()) else w)\n'
+     '    return " ".join(words)\n',
+     '                     w[:1].upper() + w[1:].lower() if (w.isupper() or w.islower()) else w)\n'
+     '    # GitHub version: the department\'s own name, and "above", which the USGS shortens to "AB"\n'
+     '    return re.sub(r"(?<=\\w) Ab\\b", " above", " ".join(words)).replace("Modnr", "MoDNR")\n',
+     "MoDNR's own name was written Modnr in six well names, and USGS's short AB for above was kept"),
 ]
 
 

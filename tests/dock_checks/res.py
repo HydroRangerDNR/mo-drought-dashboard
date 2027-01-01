@@ -104,13 +104,14 @@ def level_words(feet):
     return f"{abs(feet):.1f} ft {'below' if feet < 0 else 'above'} normal pool" if feet else 'at normal pool'
 
 
-def possible_titles(name, daily, today):
+def possible_titles(name, daily, today, newest):
     """The titles a county with one compared lake may have, from the lake's file. Its levels are rounded to 0.01 ft and the
-    chart's feet to 0.1 ft from the exact levels, so a day near a rounding edge can stand for either of two values."""
+    chart's feet to 0.1 ft from the exact levels, so a day near a rounding edge can stand for either of two values.
+    newest: the day of the newest reading of any lake. A day of another year is named with its year, also for a lake whose
+    own newest reading is still of Dec 31."""
     gaps = [None if p is None or n is None else p - n for p, n in zip(daily['pool'], daily['normal_pool'])]
     feet = [() if gap is None else {round(gap - 0.011, 1) + 0.0, round(gap + 0.011, 1) + 0.0} for gap in gaps]
     start = dt.date.fromisoformat(daily['start'])
-    newest = start + dt.timedelta(days=max(i for i, p in enumerate(daily['pool']) if p is not None))     # a silent service: not today
     titles = set()
     for worst in {min(min(f) for f in feet if f), min(max(f) for f in feet if f)}:
         if worst >= 0:
@@ -161,7 +162,8 @@ def check_counties(c, lab, base, points):
             continue                                                            # no claim without a normal pool (check_missing)
         if len(compared) == 1:
             titles += 1
-            expected = possible_titles(compared[0], files[compared[0]]['daily'], files[compared[0]]['latest']['feet_from_normal'])
+            expected = possible_titles(compared[0], files[compared[0]]['daily'], files[compared[0]]['latest']['feet_from_normal'],
+                                       dt.date.fromisoformat(dock['date']))
             if facts['title'] not in expected:
                 wrong.append((fips, facts['title'], sorted(expected)[:3]))
         elif compared:

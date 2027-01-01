@@ -14,6 +14,7 @@ FEATURES = "features"   # stands for the feature files, which run between the ho
 SECTIONS = [
     "s00_settings.py",                # notebook: Settings (GitHub version)
     "s01_setup.py",                   # notebook section 1: setup and helpers
+    "s01b_time_limits.py",            # GitHub version only: no download can hold up the run
     "s02_counties.py",                # section 2: counties and the state outline
     "s03_drought_monitor.py",         # section 3: Drought Monitor and Palmer
     "s04_rain.py",                    # section 4: rain

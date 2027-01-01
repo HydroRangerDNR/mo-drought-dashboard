@@ -7,7 +7,8 @@ on the right) with a date label on each side; the divider moves by mouse, finger
 views); the picker changes the week and the page link (compare=YYYY-MM-DD); the past map follows every move of the page
 map and copies the selected county; on the left the tooltip names the county only; a click there selects the county
 without moving the map and opens no pop-up (1A v4: the cards and "All of Missouri" say it); Esc closes Compare and
-keeps the county; Compare and the Drought Monitor playback end each other; a shared link opens Compare at its week.
+keeps the county; Compare and the Drought Monitor playback end each other, and neither moves the map, at its start or its
+end; a shared link opens Compare at its week.
 Round 4 fixes: the swipe follows a compare= link pasted into the open tab and Back/Forward; compare= is dropped
 whenever the swipe is not open; every picker choice reads whole; the playback button is hidden while comparing.
 Round 5 (1A v4): the button is a labeled "Compare" text button; going from Compare to every other map view (and every
@@ -371,9 +372,11 @@ def test_playback(c, page, base, size):
     """Compare and the playback take over the map one at a time: opening Compare ends a running playback, and the
     playback button is hidden while Compare is open (round 4 item 6), so it cannot start under the swipe."""
     load_fresh(page, base, DM)
+    before = camera(page)
     page.locator('.playback button').first.click()
     time.sleep(0.5)
     c.check(f'{size}: the playback runs before Compare opens', js(page, PLAYING))
+    c.check(f'{size}: the playback does not move the map', camera(page) == before, [before, camera(page)])
     open_compare(page)
     c.check(f'{size}: Compare ends the playback', not js(page, PLAYING) and compare_open(page))
     c.check(f'{size}: round 4 item 6: no playback button under the swipe', not page.locator('.playback').is_visible())
@@ -382,6 +385,8 @@ def test_playback(c, page, base, size):
             not compare_open(page) and js(page, 'return document.activeElement.classList.contains("compare-button");'))
     c.check(f'{size}: round 4 item 6: the playback button is back after Close, not playing',
             page.locator('.playback').is_visible() and not js(page, PLAYING))
+    wait_map_idle(page, 60)
+    c.check(f'{size}: closing Compare leaves the map where it was', camera(page) == before, [before, camera(page)])
 
 
 def test_link(c, page, base, size, out):

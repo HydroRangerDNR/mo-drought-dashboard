@@ -16,6 +16,7 @@
 // every part of the page is about the change (change.css hides the others).
 import { dayText } from '../text.js';
 import { setDockMode } from '../chart-panel.js';
+import { keepPickedClear } from '../map-select.js';
 import {
   START_PARAM, PICK_EVENT, knownWeeks, startIndexOf, indexBack, weeksBack, categoryAt as categoryIn, stepsBetween,
 } from '../dock/change.js';
@@ -594,4 +595,7 @@ export async function setup(theCtx) {
     showButton();
   });
   followAddress();
+  if (on) {
+    keepPickedClear();   // on a phone, the county of a shared link may be under this mode's taller card
+  }
 }

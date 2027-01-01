@@ -25,6 +25,7 @@ import { pointsAt, pickedKind, openMap } from './map-hover.js';
 import { chartSettled } from './chart-panel.js';
 import { pointFeature } from './map-views.js';
 import { refitHomeIfUnmoved } from './map-setup.js';
+import { mapHolder } from './exclusive.js';
 import { loadJSON } from './data.js';
 import { mountHydrographs } from './hydrographs.js';
 import { maskAround, boundsOf, EMPTY } from './geo.js';
@@ -307,7 +308,7 @@ function clearingMove(box, { open, taken }) {
   return moves.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] || [0, 0];
 }
 
-async function keepPickedClear() {
+export async function keepPickedClear() {
   if (!isNarrowMap()) {
     return;   // on a wider map a click never moves the map
   }
@@ -342,7 +343,7 @@ async function keepPickedClear() {
   map.once('moveend', () => {
     nudge = { x, y, center: map.getCenter() };
     if (isStatewide()) {
-      refitHomeIfUnmoved(map, meta.bbox);   // back where it was: the open map may have another height by now
+      refitHome();   // back where it was: the open map may have another height by now
     }
   });
   map.panBy([was.x - x, was.y - y], { duration: duration(SHEET_PAN_MS) }, { showsPicked: true });
@@ -351,7 +352,17 @@ async function keepPickedClear() {
 // The open map changes height with the words in the cards (a longer headline, a chart's key), most of all on a phone.
 // While the map shows the opening view and no county has been picked on it, Missouri is fitted into the new space, so no
 // card lies over the state's edge. (Once a county is picked the map stays, but for keepPickedClear.)
+// Compare, Better or worse and the look-back (exclusive.js) change the cards too, but never the place shown: the map is
+// fitted again only once it is given back, when the cards, and so the space, are as before. The guided tour holds the map
+// as well, but it goes from map view to map view, each with its own space.
 let pickedHere = false;
+
+function refitHome() {
+  const holder = mapHolder();
+  if (!holder || holder === 'tour') {
+    refitHomeIfUnmoved(map, meta.bbox);
+  }
+}
 
 function followOpenMap() {
   const open = document.getElementById('map-open');
@@ -361,7 +372,7 @@ function followOpenMap() {
   let wait = null;
   new ResizeObserver(() => {
     clearTimeout(wait);
-    wait = setTimeout(() => pickedHere || refitHomeIfUnmoved(map, meta.bbox), SETTLE_MS);
+    wait = setTimeout(() => pickedHere || refitHome(), SETTLE_MS);
   }).observe(open);
 }
 

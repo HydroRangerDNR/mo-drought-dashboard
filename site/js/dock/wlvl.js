@@ -15,6 +15,7 @@ const TICKS = [0, 100, 200, 50, 10];   // feet above and below; the later ones o
 const LABEL_GAP = 13;                  // px between two labels of an axis
 const WIDE = 1300;                     // px of chart width from which a county's longer note fits beside its title and key
 const SWINGS = 10;                     // feet from usual at which a "normal" well gets a word of explanation
+const TITLE_LETTERS = 95;             // the longest title the dock holds
 const WATER = '#1F5FA8';
 const WATER_BODY = 'rgba(31, 95, 168, 0.16)';
 const RANGE = '#DDE3E8';
@@ -32,6 +33,9 @@ export function build(place, [state, own]) {
   }
   return stemChart(place, state, own);
 }
+
+// The first of these titles that the dock holds, else the last, which is the shortest: some wells have long names.
+export const thatFits = (...titles) => titles.find((title) => title.length <= TITLE_LETTERS) || titles[titles.length - 1];
 
 // ------------------------------------------------------------------ statewide: a stem per well
 const drawn = (ft) => Math.sign(ft) * Math.sqrt(Math.abs(ft));
@@ -74,7 +78,8 @@ function stemTitle(place, { wells, middle }, own, nearest) {
   if (own.wells) {
     return `No daily levels today for the wells of ${place.name}; these are all of Missouri's`;
   }
-  return `No monitoring well in ${place.name}${nearest ? `; the nearest is ${nearest.name}` : ''}`;
+  const none = `No monitoring well in ${place.name}`;
+  return nearest ? thatFits(`${none}; the nearest is ${nearest.name}`, none) : none;
 }
 
 function stemChart(place, state, own) {
@@ -222,12 +227,13 @@ function stemWords(wells, mark, phone) {
 }
 
 // ------------------------------------------------------------------ county: a year of its featured well
-// Which of the county's wells the chart follows; in the 30-day view too.
+// Which of the county's wells the chart follows; in the 30-day view too. "Unusually", because the map's class picks it:
+// another well can be farther below in feet and still be closer to what is normal for it.
 export function whichWell({ wells, well }, width) {
   if (wells === 1) {
     return width < WIDE ? "The county's only well" : "The county's only monitoring well";
   }
-  const what = !Number.isFinite(well.ft) ? 'One' : /below/.test(well.level) ? 'Most below normal' : 'Lowest for the date';
+  const what = !Number.isFinite(well.ft) ? 'One' : /below/i.test(well.level) ? 'Most unusually low' : 'Lowest for the date';
   return width < WIDE ? `${what} of ${wells} wells` : `${what} of the county's ${wells} wells`;
 }
 
@@ -236,9 +242,10 @@ export const levelsEnd = (well) => (well.levels_to ? `Daily levels end ${shortDa
 
 function countyTitle({ name, ft, level, range_end: end }) {
   if (!Number.isFinite(ft)) {
-    return `The ${name} has too short a record to say what is normal`;
+    return thatFits(`The ${name} has too short a record to say what is normal`, `The ${name} has too short a record to compare`);
   }
-  return level === 'Normal' ? `The ${name} is ${end ? `at the ${end} end of` : 'in'} its normal range, ${fromUsual(ft)}`
+  return level === 'Normal' ? thatFits(`The ${name} is ${end ? `at the ${end} end of` : 'in'} its normal range, ${fromUsual(ft)}`,
+    `${name}: ${fromUsual(ft)}, in its normal range`)
     : `The ${name} is ${levelWords({ ft, level })} for the date`;
 }
 

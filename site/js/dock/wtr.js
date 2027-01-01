@@ -10,7 +10,7 @@
 // jumped the two can point different ways; such a step is gray and its words say both.
 import { chartConfig, timeScale, dayNumber, shortDay, isoOf, fixed, plural, INK, INK2, GRID, FONT_FAMILY } from './tools.js';
 import { parseDay } from '../text.js';
-import { depthAxis, feet, levelsEnd, longDay, moreWater, whichWell } from './wlvl.js';
+import { depthAxis, feet, levelsEnd, longDay, moreWater, thatFits, whichWell } from './wlvl.js';
 
 const STEADY = '#5E6B78';      // the map's light gray is too faint for a line and its words
 const DOT = '#8FA3B8';
@@ -76,7 +76,7 @@ function tideChart(place, state, own) {
   const usually = at((i) => usual[i]);
   return {
     title: place.statewide || !own ? tideTitle(state)
-      : `${place.name} has no ${own.wells ? 'well with daily levels today' : 'monitoring well'}; statewide, ${plural(rising[last], 'well')} ${rising[last] === 1 ? 'is' : 'are'} rising and ${falling[last]} falling`,
+      : `${own.wells ? `No daily levels today in ${place.name}` : `${place.name} has no monitoring well`}; statewide, ${plural(rising[last], 'well')} ${rising[last] === 1 ? 'is' : 'are'} rising and ${falling[last]} falling`,
     note: 'Share of wells, by 30-day trend',
     key: [{ color: blue, text: 'Rising' }, { color: brown, text: 'Falling' },
       ...(usual.some(Number.isFinite) ? [{ color: INK, text: `Usual share rising${place.phone ? '' : ', past 10 years'}`, mark: 'dash' }] : [])],
@@ -179,14 +179,16 @@ function stepsTitle(well) {
   const now = steps.find((s) => stepsAgo(s, well) === 0);
   const before = steps.find((s) => stepsAgo(s, well) === 1 && hasFeet(s));
   if (!now) {
-    return `The ${name} has too few daily levels for a 30-day trend`;
+    return thatFits(`The ${name} has too few daily levels for a 30-day trend`, `The ${name} has too few daily levels for a trend`);
   }
   const after = before ? `after ${before.trend.toLowerCase()} ${feet(before.change)}` : '';
   if (now.mixed) {
-    return `The ${name}'s trend is ${now.trend.toLowerCase()}, but it ended the 30 days ${ended(now)}`;
+    return thatFits(`The ${name}'s trend is ${now.trend.toLowerCase()}, but it ended the 30 days ${ended(now)}`,
+      `${name}: ${now.trend.toLowerCase()} trend, but ended ${ended(now)}`);
   }
   if (now.trend === 'Steady') {
-    return `The ${name} held steady for 30 days${after ? `, ${after} in the 30 before` : ''}`;
+    const held = `The ${name} held steady for 30 days`;
+    return after ? thatFits(`${held}, ${after} in the 30 before`, held) : held;
   }
   const word = now.trend.toLowerCase();
   if (!hasFeet(now)) {
@@ -194,9 +196,9 @@ function stepsTitle(well) {
   }
   const moved = `${now.change > 0 ? 'up' : 'down'} ${feet(now.change)} in 30 days`;
   if (before && before.trend !== now.trend) {
-    return `The ${name} has turned: ${moved}, ${after}`;
+    return thatFits(`The ${name} has turned: ${moved}, ${after}`, `The ${name} has turned: ${moved}`);
   }
-  return `The ${name} is ${before ? 'still ' : ''}${word}: ${moved}`;
+  return thatFits(`The ${name} is ${before ? 'still ' : ''}${word}: ${moved}`, `The ${name} is ${word}: ${moved}`);
 }
 
 function stepsChart(place, own) {

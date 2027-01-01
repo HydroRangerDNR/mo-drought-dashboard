@@ -5,6 +5,7 @@ import html
 import json
 import re
 import statistics
+import urllib.error
 import urllib.request
 
 CLASSES = ("Much below normal", "Below normal", "Normal", "Above normal", "Much above normal")
@@ -14,6 +15,16 @@ FEET = re.compile(r"[\d.]+(?= (?:feet|ft)\b)")
 def fetch(base, path):
     with urllib.request.urlopen(f"{base}data/{path}") as answer:
         return json.load(answer)
+
+
+def year_of(base, site_no):
+    """A well's year of daily depths, or None without one. Empty days are added at the end: when USGS did not give new daily
+    levels, the site keeps yesterday's, and the map is then newer than they are."""
+    try:
+        daily = fetch(base, f"hydro/{site_no}.json")["daily"]
+    except urllib.error.HTTPError:
+        return None
+    return {key: value + [None] * 400 if isinstance(value, list) else value for key, value in daily.items()}
 
 
 def cards(base, view):
@@ -33,7 +44,10 @@ def axis_problems(lab, view, places):
     lab.page.set_viewport_size({"width": 1280, "height": 650})
     for fips in places:
         lab.draw(view, fips)
-        at = sorted(lab.js("const y = window.chartNow.scales.y; return y.ticks.map((t) => y.getPixelForValue(t.value));"))
+        at = lab.js("const c = window.chartNow; return c && c.scales.y.ticks.map((t) => c.scales.y.getPixelForValue(t.value));")
+        if at is None:          # no levels to draw today
+            continue
+        at = sorted(at)
         if len(at) < 2 or min(b - a for a, b in zip(at, at[1:])) < 11:
             wrong.append((fips, len(at)))
     lab.page.set_viewport_size(size)
@@ -72,7 +86,8 @@ def check(c, lab, base):
                 problems.append((fips, chart["title"]))
             continue
         if not own["well"]:
-            problems.append((fips, "a county with wells has no year to chart"))
+            if "No daily levels today" not in chart["title"] or any(year_of(base, x["site_no"]) for x in with_wells[fips]):
+                problems.append((fips, "a county with wells has no year to chart"))
             continue
         w = next((x for x in with_wells[fips] if x["site_no"] == own["well"]["site_no"]), None)
         if w is None or own["wells"] != len(with_wells[fips]):
@@ -81,7 +96,7 @@ def check(c, lab, base):
         lowest = min(((CLASSES.index(x["level_class"]), x["ft"]) for x in with_wells[fips] if x["level_class"] in CLASSES), default=None)
         if lowest and (CLASSES.index(w["level_class"]), w["ft"]) != lowest:
             problems.append((fips, f"{w['site_name']} is not the lowest in the lowest class"))
-        daily = fetch(base, f"hydro/{w['site_no']}.json")["daily"]
+        daily = year_of(base, w["site_no"])
         table = chart["table"]["rows"]
         year_charts += 1
         if [r[1:] for r in table] != [list(v) for v in zip(*(daily[k][:len(table)] for k in ("values", "p25", "p50", "p75")))]:
@@ -95,7 +110,7 @@ def check(c, lab, base):
             problems.append((fips, f"the cards do not give the feet of {chart['title']!r}"))
         if ("below normal" in chart["title"]) != (w["level_class"] in CLASSES[:2]) or ("normal range" in chart["title"]) != (w["level_class"] == "Normal"):
             problems.append((fips, f"title {chart['title']!r}, map class {w['level_class']}"))
-        if w["ft"] is not None and abs((normal - statistics.mean(week)) - w["ft"]) > 0.07:
+        if w["ft"] is not None and not own["well"]["levels_to"] and abs((normal - statistics.mean(week)) - w["ft"]) > 0.07:
             problems.append((fips, f"normal less level is {normal - statistics.mean(week):.2f} ft, the map says {w['ft']}"))
     c.check(f"wlvl: {year_charts} county charts are their well's own year; the other counties say they have no well", not problems, problems[:4])
     crowded = axis_problems(lab, "wlvl", with_wells)

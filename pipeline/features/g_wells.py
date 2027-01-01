@@ -329,14 +329,15 @@ def well_table(head, rows):
     return f'<table style="border-collapse:collapse;width:100%;font-size:12.5px;color:{INK}"><tr>{heads}</tr>{body}</table>'
 
 
-def no_well_html(place, wanted, value):
-    """A county without a well: the three nearest wells, with what the view shows about each."""
+def no_well_html(place, wanted, value, note=lambda wells: ""):
+    """A county without a well: the three nearest wells, with what the view shows about each, and a line under them."""
     head = head_html(f"Wells in {place['county_name']}")
     if not WELLS:
         return panel_html(head, empty_html("Groundwater levels are not available. See Sources."))
-    near = [(f"{well_and_county(w)} ({miles:.0f} miles)", value(w), False) for miles, w in wells_near(place, wanted, 3)]
+    near = wells_near(place, wanted, 3)
+    rows, below = [(f"{well_and_county(w)} ({miles:.0f} miles)", value(w), False) for miles, w in near], note([w for _, w in near])
     return panel_html(head, empty_html(f"No monitoring well in {place['county_name']}."),
-                      group_html("Nearest wells, from the county's middle") + rows_html(near) if near else "")
+                      group_html("Nearest wells, from the county's middle") + rows_html(rows) if rows else "", small_html(below) if below else "")
 
 
 # ---------------------------------------------------------------- Level vs normal
@@ -373,14 +374,14 @@ AMONG_PAST = {"Much below normal": "among the lowest 10% of its past levels", "B
               "Much above normal": "among the highest 10% of its past levels"}
 
 
-def nearest_well_take(place, wanted, words):
-    """The paragraph of a county without a well: the nearest one that has what the view shows. words(well) -> 'up 2 feet'."""
+def nearest_well_take(place, wanted, sentence):
+    """The paragraph of a county without a well: the nearest one that has what the view shows, and sentence(well) about it."""
     near = wells_near(place, wanted)
     if not near:
         return "The county has no monitoring well."
     miles, n = near[0]
     return (f"The nearest well to the middle of the county is {n['name']} in {BY_FIPS[n['fips']]['county_name']}, about "
-            f"{miles:.0f} miles away. It is {words(n)}.")
+            f"{miles:.0f} miles away. {sentence(n)}")
 
 
 def levels_end(w):
@@ -391,7 +392,7 @@ def levels_end(w):
 def county_level_take(place):
     w, wells = FEATURED[place["fips"]], county_wells(place)
     if w is None:
-        return nearest_well_take(place, lambda n: is_num(n["ft"]), lambda n: f"{level_words(n, ' feet')} for the date")
+        return nearest_well_take(place, lambda n: is_num(n["ft"]), lambda n: f"It is {level_words(n, ' feet')} for the date.")
     name, now, level = well_named(w), fact(w, "now"), percentile_class(w["pctl"])
     if now is None:
         text = f"is {level_words(w, ' feet')} for the date" if is_num(w["ft"]) else "has no daily levels to describe today"
@@ -458,7 +459,7 @@ def level_hover(place):
         return [f"{well_named(w)}: {words}"]
     below = [x for x in wells if is_level(x, "Below normal", "Much below normal")]
     return [f"{len(below)} of {count} wells below normal",
-            f"{'Most below normal' if w in below else 'Lowest for the date'}: {well_named(w)}, {words}"]
+            f"{'Most unusually low' if w in below else 'Lowest for the date'}: {well_named(w)}, {words}"]
 
 
 # ---------------------------------------------------------------- 30-day trend
@@ -492,7 +493,7 @@ def trend_take(place):
 def county_trend_take(place):
     w, wells = FEATURED[place["fips"]], county_wells(place)
     if w is None:
-        return nearest_well_take(place, lambda n: n["trend"], lambda n: in_30_days(n, " feet"))
+        return nearest_well_take(place, lambda n: n["trend"], nearest_trend)
     name, now = well_named(w), last_30_days(w)
     if now is None:
         return f"The {name} has too few daily levels in the last 30 days to show a trend."
@@ -506,7 +507,7 @@ def county_trend_take(place):
     if is_num(w["ft"]):
         still = (now["trend"] == "Rising" and w["pctl"] < 25) or (now["trend"] == "Falling" and w["pctl"] > 75)
         parts.append(f"It is {'still ' if still else ''}{level_words(w, ' feet')} for the date.")
-    if len(wells) > 1:
+    if len(wells) > 1 and not levels_end(w):        # three sentences at most; the card beside them lists the wells
         up, down, steady = trend_counts(wells)
         counts = [(n, name) for n, name in ((up, "rising"), (down, "falling"), (steady, "steady")) if n]
         if len(counts) == 1 and counts[0][0] == len(wells):
@@ -518,14 +519,22 @@ def county_trend_take(place):
     return " ".join(p for p in parts if p)
 
 
+def nearest_trend(w):
+    """'It is up 0.2 feet in 30 days.', or both where the water did not end where its trend says."""
+    step = last_30_days(w)
+    if step["mixed"]:
+        return f"Its 30-day trend is {step['trend'].lower()}, but the water ended {ended(step)}."
+    return f"It is {in_30_days(w, ' feet')}."
+
+
 def did(step):
     """'rose 0.4 feet', 'fell 12.4 feet' or 'held steady'."""
     return f"{'rose' if step['change'] > 0 else 'fell'} {feet(step['change'], ' feet')}" if has_feet(step) else "held steady"
 
 
-def ended(step):
+def ended(step, noun=" feet"):
     """'0.4 feet lower than it began': said when the water did not end where its trend says."""
-    return f"{feet(step['change'], ' feet')} {'higher' if step['change'] > 0 else 'lower'} than it began" if step["change"] else "where it began"
+    return f"{feet(step['change'], noun)} {'higher' if step['change'] > 0 else 'lower'} than it began" if step["change"] else "where it began"
 
 
 def the_30_days_before(now, before):
@@ -565,26 +574,32 @@ def trend_numbers(place):
 def county_trend_numbers(place):
     wells = county_wells(place)
     if not wells:
-        return no_well_html(place, lambda w: w["trend"], lambda w: trend_cell(last_30_days(w)))
+        return no_well_html(place, lambda w: w["trend"], lambda w: trend_cell(last_30_days(w)), lambda near: feet_note([last_30_days(w) for w in near]))
     steps = [(last_30_days(w), last_30_days(w, 1)) for w in wells]
     rows = [(w["name"], trend_cell(now), [trend_cell(before) if WELL_HISTORY else NA], False) for w, (now, before) in zip(wells, steps)]
-    moving = [step for pair in steps for step in pair if step and step["trend"] != "Steady"]
-    note = "Feet: average of the last 3 days against the first 3." if any(has_feet(step) for step in moving) else ""
+    note = feet_note([step for pair in steps for step in pair])
+    return panel_html(head_html(f"Wells in {place['county_name']} ({len(wells)}), to {day_text(max(w['date'] for w in wells))}"),
+                      well_table(("Well", "Last 30 days", "30 days before"), rows), small_html(note) if note else "")
+
+
+def feet_note(steps):
+    """The line under a card's 30-day changes: how their feet are measured, and why a rising or falling well has none."""
+    moving = [step for step in steps if step and step["trend"] != "Steady"]
     why = ["the water did not end where its trend says"] * any(step["mixed"] for step in moving)
     why += ["daily levels are missing"] * any(step["change"] is None for step in moving)
-    note += f" No feet: {', or '.join(why)}." if why else ""
-    return panel_html(head_html(f"Wells in {place['county_name']} ({len(wells)}), to {day_text(max(w['date'] for w in wells))}"),
-                      well_table(("Well", "Last 30 days", "30 days before"), rows), small_html(note.strip()) if note else "")
+    return " ".join(["Feet: average of the last 3 days against the first 3."] * any(has_feet(step) for step in moving)
+                    + [f"No feet: {', or '.join(why)}."] * bool(why))
 
 
 def in_30_days(w, noun=" ft"):
-    """'up 4.9 ft in 30 days', 'steady over 30 days' or, where the feet cannot be said, 'rising over 30 days'."""
+    """'up 4.9 ft in 30 days', 'steady over 30 days', 'falling trend, but ended 5.4 ft higher than it began' or, where levels
+    are missing, 'rising over 30 days'."""
     step = last_30_days(w)
     if step is None:
         return "not enough data for a trend"
     if has_feet(step):
         return f"{'up' if step['change'] > 0 else 'down'} {feet(step['change'], noun)} in 30 days"
-    return f"{step['trend'].lower()} over 30 days"
+    return f"{step['trend'].lower()} trend, but ended {ended(step, noun)}" if step["mixed"] else f"{step['trend'].lower()} over 30 days"
 
 
 def trend_hover(place):

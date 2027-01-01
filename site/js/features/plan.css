@@ -159,7 +159,95 @@
   font-style: italic;
 }
 
-/* step 1: the trigger table */
+/* the judgment, above the steps: what the plan says, what this dashboard decides, why, and what that changes */
+.plan-explain .judgment {
+  padding: 12px 16px;
+  border-radius: 9px;
+  background: var(--plan-tint);
+}
+
+.plan-explain .judgment > p {
+  margin-top: 3px;
+}
+
+.plan-explain .judgment p,
+.plan-explain .judgment li {
+  color: var(--plan-ink);
+}
+
+.plan-explain .judgment h3 {
+  margin-bottom: 5px;
+  font-size: 18px;
+}
+
+.plan-explain .judgment a {
+  color: #00558A;
+}
+
+.plan-explain .why {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 26px;
+  margin: 9px 0;
+}
+
+.plan-explain .rules {
+  align-self: start;
+  margin-top: 0;
+  table-layout: auto;
+}
+
+.plan-explain .rules caption {
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.plan-explain .rules th,
+.plan-explain .rules td {
+  padding: 6px 5px;
+  border-bottom-color: #BFCAD5;
+  color: var(--plan-ink);
+}
+
+.plan-explain .rules th:first-child,
+.plan-explain .rules th:nth-child(2) {
+  width: auto;
+}
+
+.plan-explain .rules th:first-child {
+  min-width: 72px;
+}
+
+.plan-explain .rules th span {
+  display: inline;
+  color: inherit;
+  font: inherit;
+}
+
+.plan-explain .rules .ours > * {
+  background: #fff;
+  font-weight: 700;
+}
+
+.plan-explain .rules thead th:not(:first-child, :last-child),
+.plan-explain .rules .own {
+  white-space: nowrap;
+}
+
+.plan-explain .rules .plan-swatch {
+  width: 11px;
+  height: 11px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+/* step 1: the trigger table. On a phone only the phase each index points to shows, in words (.plan-narrow). */
+.plan-explain .plan-narrow {
+  display: none;
+}
+
 .plan-explain table {
   width: 100%;
   margin-top: 7px;
@@ -185,13 +273,13 @@
 }
 
 .plan-explain th:first-child {
-  width: 214px;
+  width: 226px;
   padding-left: 0;
   text-align: left;
 }
 
 .plan-explain th:nth-child(2) {
-  width: 134px;
+  width: 116px;
 }
 
 .plan-explain thead th {
@@ -240,7 +328,7 @@
   vertical-align: -1px;
 }
 
-/* step 2: the line of phases and the answer */
+/* step 2: the line of phases and the answer. A mark is 104 px wide, or less where that many do not fit. */
 .plan-explain .result {
   display: flex;
   align-items: flex-start;
@@ -257,11 +345,12 @@
 
 .plan-explain .line {
   flex: none;
-  width: calc(var(--slot) * 4);
+  width: min(416px, 100%);
 }
 
 .plan-explain .line li {
-  width: var(--slot);
+  flex: none;
+  width: min(104px, 100% / var(--marks));
   color: var(--plan-soft);
   font-size: 13px;
   line-height: 1.4;
@@ -298,7 +387,9 @@
 
 .plan-explain .bracket {
   position: relative;
+  width: calc(var(--wide) * min(104px, 100% / var(--marks)));
   margin-top: 5px;
+  margin-left: calc(var(--first) * min(104px, 100% / var(--marks)));
   padding-top: 4px;
   font-size: 13px;
   font-weight: 700;
@@ -371,8 +462,8 @@
   .plan-explain section { margin-bottom: 7px; }
 }
 
-/* Phones and narrow tablets: the window fills the screen, controls are finger-sized, and the wide table and the line
-   of phases scroll sideways inside it with the index names kept in view. */
+/* Phones and narrow tablets: the window fills the screen and controls are finger-sized. Nothing in it scrolls
+   sideways: under 700 px the trigger table shows only the phase each index points to, and the marks move closer. */
 @media (max-width: 900px) {
   .plan-explain {
     width: calc(100vw - 16px);
@@ -393,6 +484,31 @@
 
   .plan-how {
     min-height: 44px;
+  }
+
+  /* the view's legend (add_legend in pipeline/features/f_scorecard.py) */
+  .legend-panel .plan-phase-0 {
+    grid-column: 1 / -1;
+  }
+
+  .plan-explain .why {
+    display: block;
+  }
+
+  .plan-explain .rules {
+    margin-top: 10px;
+  }
+
+  .plan-explain .lookup th:first-child {
+    width: 180px;
+  }
+
+  .plan-explain .lookup th:nth-child(2) {
+    width: 100px;
+  }
+
+  .plan-explain td.match {
+    white-space: normal;
   }
 }
 
@@ -417,42 +533,49 @@
     padding: 12px 14px;
   }
 
-  .plan-explain .plan-scroll,
-  .plan-explain .result {
+  .plan-explain .lookup :is(td:not(.value, .match), thead th:nth-child(n + 3):not(.plan-narrow)) {
+    display: none;
+  }
+
+  .plan-explain .lookup th.plan-narrow {
+    display: table-cell;
+    width: 104px;
+  }
+
+  .plan-explain .lookup b.plan-narrow {
+    display: inline;
+  }
+
+  .plan-explain .lookup .range {
     display: block;
-    overflow-x: auto;
   }
 
-  .plan-explain tr > :first-child {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    background: #fff;
+  .plan-explain .lookup tr {
+    border-bottom: 1px solid var(--plan-edge);
   }
 
-  .plan-explain table {
+  .plan-explain .lookup th:first-child {
     width: auto;
-  }
-
-  .plan-explain th:first-child {
-    width: auto;
-    min-width: 112px;
-    max-width: 112px;
     padding-right: 6px;
   }
 
-  .plan-explain th:nth-child(2) {
-    width: auto;
+  .plan-explain .lookup th:nth-child(2) {
+    width: 92px;
   }
 
-  .plan-explain td,
-  .plan-explain thead th + th {
-    min-width: 88px;
+  .plan-explain .result {
+    display: block;
+  }
+
+  .plan-explain .line {
+    width: 100%;
+  }
+
+  .plan-explain .line li {
+    font-size: 12px;
   }
 
   .plan-explain .answer {
-    position: sticky;
-    left: 0;
     margin-top: 14px;
     padding: 0;
     border: 0;
@@ -460,5 +583,18 @@
 
   .plan-explain details > div {
     display: block;
+  }
+
+  .plan-explain .judgment {
+    padding: 11px 12px;
+  }
+
+  /* the whole table fits a phone: the headings of the phases are their numbers */
+  .plan-explain .rules th span {
+    display: none;
+  }
+
+  .plan-explain .rules tr > :is(th, td) {
+    padding-inline: 3px;
   }
 }

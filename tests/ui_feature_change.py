@@ -6,8 +6,8 @@ latest week, the five classes, the counts and the headline. At 1400 x 875, 1280 
 button (in the Drought topic only, pressed while on), the default start (4 weeks before the latest map) in the page link,
 every county's color against its class, the Drought Monitor shapes hidden under the change map, the headline and the
 legend counts, the quick picks (12 weeks, 12 months; their words fit) and the week picker, the "changed most" lists, a
-county click (selects, keeps the mode, never moves the map but to bring a county out from under a phone's card, the
-county lines then and now), the hover tooltip (desktop sizes), a shared link with change= and county=, the numbers in the
+county click (selects, keeps the mode, never moves the map, the county lines then and now), the hover tooltip (desktop
+sizes), a shared link with change= and county= (on a phone the whole state shows between the cards), the numbers in the
 data card, the dock (the mode's own chart, no look-back buttons, a click on a week makes it the start week), and the ways
 out (another view, Esc), the map staying where it was when the mode starts and ends, keyboard focus kept on the quick
 pick, week picker or ranked county used. Also no NaN, null, undefined or None on screen, the card within the page width,
@@ -35,7 +35,8 @@ from ui_smoke import Checks, bad_text, camera, county_center, js, screen_point, 
 
 SIZES = [('desktop', {'width': 1400, 'height': 875}), ('laptop', {'width': 1280, 'height': 800}),
          ('phone', {'width': 390, 'height': 844})]
-HOWELL, BOONE, MERCER = '29091', '29019', '29129'   # in the south, the middle and the north of the state
+HOWELL, BOONE = '29091', '29019'
+MERCER, PEMISCOT = '29129', '29155'   # at the north and the south edge of the state
 DM = '#topic=Drought&view=dm'
 # label, color, which steps fit (negative is better)
 CLASSES = [('Better by 2 or more', '#01665E', lambda s: s <= -2), ('Better by 1', '#80CDC1', lambda s: s == -1),
@@ -236,8 +237,18 @@ def check_hover(c, page, size, weekly, start):
     page.mouse.move(2, 2)
 
 
-def in_open_map(page, fips):
-    """True when the whole county shows in the part of the map between a phone's cards."""
+def in_open_map(page, *places):
+    """True once each county shows whole in the part of the map between a phone's cards (at most 30 s; the page fits
+    the map when the cards have their heights)."""
+    end = time.time() + 30
+    while not all(shows_whole(page, fips) for fips in places):
+        if time.time() > end:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def shows_whole(page, fips):
     return page.evaluate('''async (fips) => {
       const counties = (await (await fetch("data/counties.geojson")).json()).features;
       const [west, south, east, north] = counties.find((f) => f.properties.fips === fips).properties.bbox;
@@ -256,12 +267,7 @@ def check_county(c, page, size, weekly, start, out):
     smoke.wait_map_idle(page, 90)
     c.check(f'{size}: a county click selects the county', selected_fips(page) == BOONE)
     c.check(f'{size}: a county click keeps Better or worse on', mode_on(page) and param(page, 'change') is not None)
-    end_cam = camera(page)
-    if size == 'phone':                               # the card grows by the county's lines, and may cover the county
-        c.check(f'{size}: a tapped county is clear of the cards, without a zoom',
-                in_open_map(page, BOONE) and end_cam[2] == start_cam[2], (start_cam, end_cam))
-    else:
-        c.check(f'{size}: a county click leaves the map where it was', end_cam == start_cam, (start_cam, end_cam))
+    c.check(f'{size}: a county click leaves the map where it was', camera(page) == start_cam, (start_cam, camera(page)))
     page.keyboard.press('Escape')                     # closes the county pop-up first; the mode stays on
     smoke.popup_closed(page)
     last = len(weekly['weeks']) - 1
@@ -392,6 +398,9 @@ def run_size(c, page, size, out, weekly):
         c.check(f'{size}: a shared link shows its county clear of the cards', in_open_map(page, MERCER), camera(page))
         shot(page, f'{out}/change-{size}-mercer-link.png')
     open_fresh(page, f'{DM}&change={weekly["weeks"][last - 4]}')
+    if size == 'phone':
+        c.check(f'{size}: a shared link shows the whole state between the cards',
+                in_open_map(page, MERCER, PEMISCOT), camera(page))
     check_county(c, page, size, weekly, last - 4, out)
     check_ways_out(c, page, size, weekly)
     if size != 'phone':

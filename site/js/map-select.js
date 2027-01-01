@@ -308,7 +308,7 @@ function clearingMove(box, { open, taken }) {
   return moves.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] || [0, 0];
 }
 
-export async function keepPickedClear() {
+async function keepPickedClear() {
   if (!isNarrowMap()) {
     return;   // on a wider map a click never moves the map
   }
@@ -353,13 +353,28 @@ export async function keepPickedClear() {
 // While the map shows the opening view and no county has been picked on it, Missouri is fitted into the new space, so no
 // card lies over the state's edge. (Once a county is picked the map stays, but for keepPickedClear.)
 // Compare, Better or worse and the look-back (exclusive.js) change the cards too, but never the place shown: the map is
-// fitted again only once it is given back, when the cards, and so the space, are as before. The guided tour holds the map
-// as well, but it goes from map view to map view, each with its own space.
+// fitted again only once it is given back, when the cards, and so the space, are as before. A window of a new size (a
+// tablet turned) is not the mode's doing, and is fitted at once. The guided tour holds the map as well, but it goes from
+// map view to map view, each with its own space.
 let pickedHere = false;
+let fittedWindow = '';   // the window's size at the last fit
 
 function refitHome() {
+  const { clientWidth, clientHeight } = document.documentElement;
+  const windowNow = `${clientWidth} x ${clientHeight}`;
   const holder = mapHolder();
-  if (!holder || holder === 'tour') {
+  if (!holder || holder === 'tour' || windowNow !== fittedWindow) {
+    fittedWindow = windowNow;
+    refitHomeIfUnmoved(map, meta.bbox);
+  }
+}
+
+// For a link that opens the page in Compare or Better or worse: the reader has seen no other place yet, so Missouri is
+// fitted once into the space that mode's cards leave.
+export async function fitLinkedMode() {
+  await chartSettled();
+  await new Promise((resolve) => { setTimeout(resolve, SETTLE_MS); });
+  if (!pickedHere) {
     refitHomeIfUnmoved(map, meta.bbox);
   }
 }

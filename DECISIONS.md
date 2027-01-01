@@ -132,9 +132,9 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
   publishing it" (shorter than the Dec 23 wording), and QuickDRI has no row.
 * Dec 31 2026: the rain charts use the National Weather Service's daily files, not PRISM, because the map and the
   cards show NWS rain and the daily files add up to the same 7-, 30- and 120-day numbers (`test_dock_rain.py`).
-  PRISM's weekly history can be more than 50 percentage points off the map in a county. It is still in `chart.json`,
-  but no view draws it. A rain day is named after the day it starts (6 AM to 6 AM Central standard time), because most
-  of its hours fall on that date.
+  PRISM's weekly history, which no view draws now, can be more than 50 percentage points off the map in a county. A
+  rain day is named after the day it starts (6 AM to 6 AM Central standard time), because most of its hours fall on
+  that date.
 * Dec 31 2026: the four CPC outlooks and the hazards outlook are read from NOAA's exact shapes, not from its map
   pictures as in the notebook, because the picture reader took the outlines for another class: it lost cells along the
   edge of the risk area and drew a line of "near normal" between two wetter areas. If the shapes cannot be downloaded,
@@ -150,9 +150,10 @@ the same code. The decisions below are about moving the dashboard to GitHub. For
   19.97 (moderate drought) into 20 (no drought).
 * Dec 31 2026: a lake counts for every county its water lies in, not only the county of its dam, because the dam can
   be in the next county (Table Rock Lake is mostly in Stone County, its dam is in Taney County).
-* Dec 31 2026: no two pipeline files may define the same name (`pipeline/tests/test_shared_names.py`), because they
-  all run in one shared namespace, where a second definition changes the functions of the first file without an error.
-  The test lists the few names replaced on purpose.
+* Dec 31 2026: a feature file may not define a name that another pipeline file already defines
+  (`pipeline/tests/test_shared_names.py`), because all files run in one shared namespace, where a second definition
+  changes the functions of the first file without an error. The test lists the few names replaced on purpose; names
+  that start with `_` are for passing values and may repeat.
 * Dec 31 2026: on a desktop a click never moves the map (Dec 22 entry, unchanged). On a phone, a picked county that
   the cards now cover is moved just clear of them, in one short pan without a zoom, because otherwise the reader
   cannot see what was picked. This is a second exception beside the Dec 23 one for the pop-up sheet.

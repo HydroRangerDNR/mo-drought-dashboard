@@ -79,18 +79,20 @@ python tests/dock_lab.py --views soil,flow --places 29000,29027 --sizes desktop,
 python tests/ui_dock.py --base http://127.0.0.1:8765/ --only soil --part charts --out /tmp/shots
 ```
 
-The first command saves one picture per view, place (29000 is Missouri, 29027 Callaway County) and size, with the
-tooltip open 40% of the way across. The second runs the tests of one view's chart for every county, also without the
-map. How a chart is written is in `site/js/dock/README.md`; what is in its data file is in `pipeline/DATA_README.md`.
+The first command saves one picture per view (the keys are in the table under "What is new"), place (29000 is Missouri,
+29027 Callaway County) and size, with the tooltip open 40% of the way across. The second runs the tests of one view's
+chart for every county, also without the map. How a chart is written is in `site/js/dock/README.md`; what is in its data
+file is in `pipeline/DATA_README.md`.
 After any change to the site's code, run `python tools/stamp_sw.py` and commit `site/sw.js`.
 
 ## Pre-push audit
 
-`tools/audit.sh` checks the code before it leaves your computer: every JavaScript file parses, every Python file
-compiles, `site/sw.js` is current, the pipeline matches the notebook, the page loads nothing from other websites, no
-keys or tokens (and no `site/data` or `pipeline/cache` files) are in the files or the commits being pushed, no
-`console.log`, `debugger` or `breakpoint()` is left in, every `tests/ui_*.py` suite is in the `refresh.yml` browser-test
-list, and no merge-conflict markers remain. It lists every problem and exits non-zero if there is one.
+`tools/audit.sh` checks the code before it leaves your computer: the JavaScript files in `site/js/` and
+`site/js/features/` parse, every Python file compiles, `site/sw.js` is current, the pipeline matches the notebook, the
+page loads nothing from other websites, no keys or tokens (and no `site/data` or `pipeline/cache` files) are in the
+files or the commits being pushed, no `console.log`, `debugger` or `breakpoint()` is left in, every `tests/ui_*.py`
+suite is in the `refresh.yml` browser-test list, and no merge-conflict markers remain. It lists every problem and exits
+non-zero if there is one.
 
 ```bash
 bash tools/install-hooks.sh   # once per clone: every git push runs the audit first and stops if it fails
@@ -170,13 +172,13 @@ Data and views added on GitHub (Dec 2026):
 |---|---|
 | `pipeline/sections/` | The notebook's code, one file per notebook section (see the table in `pipeline/run.py`), plus the GitHub sections 9c, 9d and 10-11 |
 | `pipeline/features/` | `f_*.py`: one file per feature added on GitHub. `g_*.py`: the paragraph, numbers, hover words and chart data of each group of views. Its README lists the helpers they use |
-| `pipeline/tests/` | Checks that the code matches the notebook, that no two files define the same name (`test_shared_names.py`), and checks on the data files (`test_dock_*.py`: the bottom charts' data) |
+| `pipeline/tests/` | Checks that the code matches the notebook, that no feature file redefines a name that another file uses (`test_shared_names.py`), and checks on the data files (`test_dock_*.py`: the bottom charts' data) |
 | `site/` | The web page; `site/data/` is written by the pipeline and never saved in the repository |
-| `site/js/dock/` | The bottom chart of each map view, one module per view; its README says how to write one |
+| `site/js/dock/` | The bottom chart of each map view but the Drought Monitor, whose chart is in `site/js/chart-panel.js`; its README says how to write one |
 | `site/js/features/` | The page module of each feature; see its README for the hooks |
 | `tests/ui_smoke.py`, `tests/ui_feature_*.py` | The browser tests of the whole page and of each feature |
 | `tests/ui_dock.py` | The browser test of the bottom charts and of the hover box, for every view |
-| `tests/dock_checks/` | One file per view in `site/js/dock/`: compares its chart's numbers with an independent calculation from the data files (run by `ui_dock.py`) |
+| `tests/dock_checks/` | One file per view with a chart in `site/js/dock/`: compares its chart's numbers with an independent calculation from the data files (run by `ui_dock.py`) |
 | `tests/dock_lab.py` | Draws a bottom chart without the map, to look at it (see "See or change a bottom chart") |
 | `tools/stamp_sw.py` | Rewrites the offline app's file list after any change to the site's code |
 | `tools/audit.sh`, `tools/hooks/` | The pre-push audit (see "Pre-push audit") |

@@ -104,21 +104,26 @@ def level_words(feet):
     return f"{abs(feet):.1f} ft {'below' if feet < 0 else 'above'} normal pool" if feet else 'at normal pool'
 
 
-def expected_title(name, daily, today):
-    """The title of a county with one compared lake, from the lake's file: (words, the day it was furthest below normal)."""
-    feet = [None if p is None or n is None else round(p - n + 1e-9, 1) for p, n in zip(daily['pool'], daily['normal_pool'])]
-    worst = min(f for f in feet if f is not None)
-    if worst >= 0:
-        return f'{name} was never below normal pool in the last 13 months'
-    if worst >= -2:
-        return f'{name} was never more than {-worst:.1f} ft below normal pool in 13 months'
-    if today <= worst:
-        return f'{name} is {level_words(today)}, the most in 13 months'
-    day = dt.date.fromisoformat(daily['start']) + dt.timedelta(days=feet.index(worst))
-    newest = max(i for i, pool in enumerate(daily['pool']) if pool is not None)       # a silent service: not today
-    last_day = dt.date.fromisoformat(daily['start']) + dt.timedelta(days=newest)
-    year = '' if day.year == last_day.year else f', {day.year}'
-    return f'{name} is {level_words(today)}, after as much as {-worst:.1f} ft below on {MONTHS[day.month - 1]} {day.day}{year}'
+def possible_titles(name, daily, today):
+    """The titles a county with one compared lake may have, from the lake's file. Its levels are rounded to 0.01 ft and the
+    chart's feet to 0.1 ft from the exact levels, so a day near a rounding edge can stand for either of two values."""
+    gaps = [None if p is None or n is None else p - n for p, n in zip(daily['pool'], daily['normal_pool'])]
+    feet = [() if gap is None else {round(gap - 0.011, 1) + 0.0, round(gap + 0.011, 1) + 0.0} for gap in gaps]
+    start = dt.date.fromisoformat(daily['start'])
+    newest = start + dt.timedelta(days=max(i for i, p in enumerate(daily['pool']) if p is not None))     # a silent service: not today
+    titles = set()
+    for worst in {min(min(f) for f in feet if f), min(max(f) for f in feet if f)}:
+        if worst >= 0:
+            titles.add(f'{name} was never below normal pool in the last 13 months')
+        elif worst >= -2:
+            titles.add(f'{name} was never more than {-worst:.1f} ft below normal pool in 13 months')
+        elif today <= worst:
+            titles.add(f'{name} is {level_words(today)}, the most in 13 months')
+        else:
+            for day in (start + dt.timedelta(days=i) for i, f in enumerate(feet) if worst in f):
+                year = '' if day.year == newest.year else f', {day.year}'
+                titles.add(f'{name} is {level_words(today)}, after as much as {-worst:.1f} ft below on {MONTHS[day.month - 1]} {day.day}{year}')
+    return titles
 
 
 def check_counties(c, lab, base, points):
@@ -156,15 +161,15 @@ def check_counties(c, lab, base, points):
             continue                                                            # no claim without a normal pool (check_missing)
         if len(compared) == 1:
             titles += 1
-            expected = expected_title(compared[0], files[compared[0]]['daily'], files[compared[0]]['latest']['feet_from_normal'])
-            if facts['title'] != expected:
-                wrong.append((fips, facts['title'], expected))
+            expected = possible_titles(compared[0], files[compared[0]]['daily'], files[compared[0]]['latest']['feet_from_normal'])
+            if facts['title'] not in expected:
+                wrong.append((fips, facts['title'], sorted(expected)[:3]))
         elif compared:
             for name in compared:
                 daily = files[name]['daily']
                 worst = min(p - n for p, n in zip(daily['pool'], daily['normal_pool']) if p is not None and n is not None)
                 short = next(lake['short'] for lake in dock['lakes'] if lake['name'] == name)
-                said = re.search(rf'{re.escape(short)} (?:([\d.]+) ft|never below)', facts['title'])
+                said = re.search(rf'{re.escape(short)} (?:([\d.]+) ft|never below|.*were never below)', facts['title'])
                 if not said or abs(float(said.group(1) or 0) + min(worst, 0)) > 0.061:
                     wrong.append((fips, facts['title'], name, worst))
     c.check(f'res: a county\'s chart holds every day of its own lakes, and its title says today and the most below normal '

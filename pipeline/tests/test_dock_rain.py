@@ -176,7 +176,7 @@ class DaysWithoutData(unittest.TestCase):
         """After a month without any rain every county has 0% of normal: none of them is 'the 14th driest'."""
         def words(values, county):
             rain = {f"{i}": {"pn_30d": v} for i, v in enumerate(values)}
-            rank, sentence = functions("standing", "rain_rank", "rank_sentence", RAIN=rain, ordinal=lambda n: f"{n}th",
+            rank, sentence = functions("standing", "rain_rank", "rank_sentence", RAIN=rain, NORMAL_IS={"pn_30d": 100}, ordinal=lambda n: f"{n}th",
                                        ranked=lambda key: sorted((r[key], f) for f, r in rain.items()))[1:]
             return rank("pn_30d", county), sentence("pn_30d", county)
         self.assertEqual(words([0.0] * 9, "3"), ("Tied for driest", "Compared with normal, all 9 counties are equal."))

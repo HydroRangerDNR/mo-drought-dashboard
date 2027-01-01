@@ -91,6 +91,34 @@ class ShapesOfTheOutlooks(unittest.TestCase):
         self.assertEqual({k: cells.count(k) / len(cells) for k in set(cells)}, {3: 0.75, 2: 0.25})     # leans wetter; no area
 
 
+class TheStateOfManyCounties(unittest.TestCase):
+    """Which outlook speaks for Missouri when its counties have different ones."""
+
+    def words(self, **counties):
+        wanted = {"step_key", "step_text", "step_groups", "kind_of", "kind_counts", "main_step", "is_split", "step_at", "row_text", "WAYS"}
+        with open(FEATURE, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        tree.body = [n for n in tree.body if getattr(n, "name", None) in wanted
+                     or isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in wanted]
+        step = lambda side, lo, words, cls: {"side": side, "lo": lo, "words": words, "chance": f"from {lo}%" if lo else "", "cls": cls}      # noqa: E731
+        steps = {"wet33": step(1, 33, "Leans wetter", 3), "wet40": step(1, 40, "Leans wetter", 3), "dry": step(-1, 33, "Leans drier", 1),
+                 "normal": step(0, 36, "Near normal", 2), "even": step(0, None, "Equal chances", 2)}
+        names = {"STEPS": {"c610p": {f"{k}{i}": steps[k] for k, n in counties.items() for i in range(n)}}, "NA": "Not available"}
+        exec(compile(tree, FEATURE, "exec"), names)
+        return names["row_text"](None, "c610p")
+
+    def test_two_chances_of_one_kind_count_together(self):
+        self.assertEqual(self.words(normal=45, wet33=40, wet40=30), "Leans wetter (from 33%)")
+        self.assertEqual(self.words(normal=58, wet33=57), "Near normal (from 36%)")
+
+    def test_a_split_state_says_how_many_lean_each_way(self):
+        self.assertEqual(self.words(wet33=38, dry=38, normal=18, even=21), "Split (38 counties wetter, 38 drier, 39 with no lean)")
+        self.assertEqual(self.words(wet33=40, dry=40, even=35), "Split (40 counties wetter, 40 drier, 35 equal chances)")
+
+    def test_no_data(self):
+        self.assertEqual(self.words(), "Not available")
+
+
 def load(name):
     with open(os.path.join(DATA, name), encoding="utf-8") as f:
         return json.load(f)
@@ -120,13 +148,21 @@ class OutlookTab(unittest.TestCase):
                 else:
                     self.assertEqual(step["cls"], 2)
 
-    def test_every_county_has_a_step_and_the_state_the_most_common(self):
+    def test_every_county_has_a_step_and_the_state_that_of_most(self):
+        """The state's step is of the kind most counties have (wetter, drier, near normal, equal chances), and of that kind the
+        most common one."""
         if not self.outlook["counties"]:
             self.skipTest("the outlooks could not be downloaded")
         self.assertEqual(set(self.outlook["counties"]), set(self.counties))
         for view in OUTLOOKS:
+            steps = self.outlook["steps"][view]
+            kinds = [s["side"] or s["words"] for s in steps]
             at = [c[view] for c in self.outlook["counties"].values()]
-            self.assertEqual(at.count(self.outlook["most"][view]), max(at.count(i) for i in set(at)))
+            most, by_kind = self.outlook["most"][view], [kinds[i] for i in at]
+            self.assertEqual(by_kind.count(kinds[most]), max(by_kind.count(k) for k in kinds), view)
+            self.assertEqual(at.count(most), max(at.count(i) for i in set(at) if kinds[i] == kinds[most]), view)
+            cells = re.findall(r"<td[^>]*>(.*?)</td>", self.panels[STATEWIDE][view]["nums_html"].split("(most counties)")[1])
+            self.assertEqual(cells[1].startswith("Split ("), by_kind.count(kinds[most]) * 2 <= len(at), cells[:2])
 
     def test_periods_and_normals(self):
         for view, period in self.outlook["periods"].items():

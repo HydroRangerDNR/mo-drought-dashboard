@@ -84,14 +84,22 @@ function titleOf(who, own, other, ways) {
   return `${start}, with ${more} odds for ${other.days}`;
 }
 
+// The kinds of outlook of all counties, and whether no kind holds in more than half of them.
+const kindsOf = (file, view) => Object.values(file.counties).map((c) => kindOf(file.steps[view][c[view]]));
+function isSplit(file, view) {
+  const kinds = kindsOf(file, view);
+  return !kinds.some((kind) => kinds.filter((k) => k === kind).length * 2 > kinds.length);
+}
+
 // Statewide the title speaks for the counties: "Missouri" when all of them have the same kind of outlook, "Most of
 // Missouri" when more than half do, else how many lean each way.
 function stateTitle(file, view, own, other, ways) {
-  const kinds = Object.values(file.counties).map((c) => kindOf(file.steps[view][c[view]]));
+  const kinds = kindsOf(file, view);
   const count = (...of) => kinds.filter((kind) => of.includes(kind)).length;
-  const same = count(kindOf(own.step));
-  if (same * 2 > kinds.length) {
-    return titleOf(same === kinds.length ? 'Missouri' : 'Most of Missouri', own, other, ways);
+  if (!isSplit(file, view)) {
+    const who = count(kindOf(own.step)) === kinds.length ? 'Missouri' : 'Most of Missouri';
+    return other && isSplit(file, PAIR[view]) ? `${titleOf(who, own, null, ways)} but is split for ${other.days}`
+      : titleOf(who, own, other, ways);
   }
   const flat = !count('even') ? 'near normal' : !count('normal') ? 'equal chances' : 'with no lean';
   const parts = [[count(1), ways[1]], [count(-1), ways[-1]], [count('normal', 'even'), flat]].filter(([n]) => n);
@@ -125,7 +133,8 @@ function words(ctx, text, x, y, font, color = INK, halo = true) {
 
 // The outlook blocks: the quiet one first, then the view's own, each with its words. low: the dock is low (a laptop's
 // short window), so every label is one line. normalLines: what normal is, written in the days before the outlooks.
-// scaleWords: what the height above and below the line of equal chances means ('' where nothing is drawn).
+// scaleWords: what the height above and below the line of equal chances means ('' where nothing is drawn). own.common: the
+// state is split, and its block is the most common outlook, not that of most counties.
 function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
   const size = phone ? 11 : 12.5;
   const line = size + 3.5;
@@ -196,10 +205,15 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       ctx.setLineDash([]);
       const mine = box(c, own);
       const { step } = own;
-      const said = !step.side && step.chance && (phone || low) ? [`${step.words}, ${step.lo}%`, '']
-        : [step.words, step.side && low ? `${step.lo}-${step.hi}%` : phone ? step.chance.replace(/ of .*/, '') : step.chance];
-      // Words above a low block stand over the days the quiet block does not reach, when that block ends first.
       const later = other && other.last < own.last;
+      const range = `${step.lo}-${step.hi}%`;
+      let said = !step.side && step.chance && (phone || low) ? [`${step.words}, ${step.lo}%`, '']
+        : [own.common ? 'Most common' : step.words, step.side && low ? range : phone ? step.chance.replace(/ of .*/, '') : step.chance];
+      if (phone && low && step.side && other) {            // one line on a phone: the range alone when there is no room for more
+        const room = later && !holds(mine, said) ? c.scales.x.right - c.scales.x.getPixelForValue(other.last + 1) : mine.x1 - mine.x0;
+        said = widthOf(said[0], fontOf(size, true)) + widthOf(range, fontOf(size - 0.5)) + 15 > room ? [range, ''] : said;
+      }
+      // Words above a low block stand over the days the quiet block does not reach, when that block ends first.
       const free = later && !holds(mine, said) ? c.scales.x.getPixelForValue(other.last + 1) : mine.x0;
       label(c, mine, step.side, free + 7, said, { color: INK, plate: true, clear: later || !other || other.step.side <= 0 });
       if (other) {
@@ -220,9 +234,14 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       const until = c.scales.x.getPixelForValue(Math.min(own.first, other ? other.first : own.first));
       if (normalLines && until - left > 170) {
         const even = c.scales.y.getPixelForValue(EVEN);
-        const y = !scaleWords.up && scaleWords.down ? even + line / 2 + 4 : even - (low ? line : 2 * line) + 3;
-        const wide = words(ctx, normalLines[0], left + 10, y, fontOf(size - 0.5), INK2);
-        words(ctx, normalLines[1], left + 10 + (low ? wide + 5 : 0), low ? y : y + line, fontOf(size - 0.5, true), INK2);
+        const one = low || (scaleWords.up && even - top < 3 * line + 4);      // no room for two lines under the scale's words
+        const y = !scaleWords.up && scaleWords.down ? even + line / 2 + 4 : even - (one ? line : 2 * line) + 3;
+        const [plain, bold] = [fontOf(size - 0.5), fontOf(size - 0.5, true)];
+        const wide = widthOf(normalLines[0], plain);
+        if (!one || left + 15 + wide + widthOf(normalLines[1], bold) < until) {     // else left out: the cards say it too
+          words(ctx, normalLines[0], left + 10, y, plain, INK2);
+          words(ctx, normalLines[1], left + 10 + (one ? wide + 5 : 0), one ? y : y + line, bold, INK2);
+        }
       }
       const wordsFont = fontOf(phone ? 10.5 : 11);
       const clear = !phone || until - left > widthOf(scaleWords.up || scaleWords.down, wordsFont) + 8;
@@ -429,6 +448,7 @@ export function build(place, [file]) {
   const radii = () => dots.map((dot) => laid.radius + (dot.fips === place.fips ? 1.5 : 0));
   const nameOf = (fips) => place.counties.get(fips).county_name;
 
+  own.common = place.statewide && own.step.side !== 0 && isSplit(file, view);
   const title = place.statewide ? stateTitle(file, view, own, other, ways) : titleOf(place.name, own, other, ways);
   const config = chartConfig({
     datasets: [

@@ -12,6 +12,7 @@
 #   not say that drought will spread, start or worsen anywhere.
 OUTLOOK_KIND = {"c610p": "Precipitation", "c814p": "Precipitation", "c610t": "Temperature", "c814t": "Temperature"}
 OUTLOOK_PAIR = {"c610p": "c814p", "c814p": "c610p", "c610t": "c814t", "c814t": "c610t"}   # the same kind, other days
+WAYS = {"p": {1: "wetter", -1: "drier"}, "t": {1: "warmer", -1: "colder"}}
 EQUAL_CHANCES = 33      # percent: one of three equal groups
 
 
@@ -227,20 +228,45 @@ def step_groups(view):
     return sorted(groups.values(), key=lambda g: (-len(g[1]), -g[0]["cls"]))
 
 
+def kind_of(step):
+    """The kind of an outlook: 1 (wetter, warmer), -1 (drier, colder), "normal" or "even" (equal chances)."""
+    return step["side"] or ("even" if step["lo"] is None else "normal")
+
+
+def kind_counts(view):
+    """How many counties have each kind of outlook."""
+    kinds = [kind_of(s) for s in STEPS[view].values()]
+    return {k: kinds.count(k) for k in kinds}
+
+
 def main_step(view):
-    """The step of most counties (the one the headline and the rows of the right card name), or None."""
-    groups = step_groups(view)
-    return groups[0][0] if groups else None
+    """The step that speaks for the state (in the headline, the card's rows and the chart), or None: of the kind most counties
+    have, the most common step. Not simply the most common step: with 45 counties near normal, 40 at 33-40% and 30 at 40-50%
+    for wetter, most of Missouri leans wetter."""
+    counts = kind_counts(view)
+    return max((s for s, _ in step_groups(view)), key=lambda s: counts[kind_of(s)], default=None)
 
 
 def is_split(view):
-    """True when no kind of outlook (up, down, near normal, equal chances) holds in more than half of the counties."""
-    kinds = [s["side"] or ("even" if s["lo"] is None else "normal") for s in STEPS[view].values()]
-    return max(kinds.count(k) for k in set(kinds)) * 2 <= len(kinds)
+    """True when no kind of outlook holds in more than half of the counties."""
+    counts = kind_counts(view)
+    return max(counts.values()) * 2 <= sum(counts.values())
 
 
 def step_at(place, view):
     return main_step(view) if place is None else STEPS[view].get(place["fips"])
+
+
+def row_text(place, view):
+    """An outlook in a row of the card, which the headline reads. A state that is split has no outlook of most counties:
+    "Split (38 counties wetter, 38 drier, 39 with no lean)", as in the chart's title."""
+    if place is not None or not STEPS[view] or not is_split(view):
+        return step_text(step_at(place, view))
+    counts = kind_counts(view)
+    flat = "near normal" if "even" not in counts else "equal chances" if "normal" not in counts else "with no lean"
+    parts = [(counts.get(1), WAYS[view[-1]][1]), (counts.get(-1), WAYS[view[-1]][-1]), (counts.get("normal", 0) + counts.get("even", 0), flat)]
+    said = [f"{n} {word}" for n, word in parts if n]
+    return f"Split ({said[0].replace(' ', ' counties ', 1)}, {', '.join(said[1:])})"
 
 
 def area_word(fips_list):
@@ -348,7 +374,7 @@ def tilt_sentence(place, view):
         same_way = [(s, fips) for s, fips in rest if s["side"] == step["side"]]
         if same_way and all(s["lo"] < step["lo"] for s, _ in same_way):
             weaker, there = same_way[0]
-            here = groups[0][1]
+            here = next(fips for s, fips in groups if step_key(s) == step_key(step))
             text += (f" in {'most of Missouri' if len(here) > 0.6 * len(STEPS[view]) else area_name(here)} ({odds(step)}) and "
                      f"{'less so' if strength(weaker) == strength(step) else strength(weaker)} in {area_name(there)} ({odds(weaker)})")
         else:
@@ -441,7 +467,7 @@ def outlook_card(place, view):
     name = "Missouri" if place is None else place["county_name"]
     parts = [shares_bar(view, place), head_html(f"{kind} outlook for {name}"),
              group_html(f"{kind}, chance vs normal" + (" (most counties)" if place is None else "")),
-             outlook_rows_html([(outlook_when(v), step_text(step_at(place, v))) for v in (view, other)])]
+             outlook_rows_html([(outlook_when(v), row_text(place, v)) for v in (view, other)])]
     if passed((CPC_DATES.get(view) or {}).get("end")):
         parts.append(small_html(PASSED_NOTE))
     steps = STEPS[view]
@@ -503,7 +529,7 @@ for _view, _kind in OUTLOOK_KIND.items():
 def outlook_chart():
     """{"today", "periods": view -> {start, end, issued}, "steps": view -> [step, ...] (each with "where", the part of the
     state its counties are in, when they are not nearly all of it), "counties": fips -> view -> index into steps, "most":
-    view -> the index of most counties, "normal": fips ("29000" = county average) -> view -> [inches of rain, the same in
+    view -> the index of the step that speaks for the state (main_step), "normal": fips ("29000" = county average) -> view -> [inches of rain, the same in
     words as the card says it] or [high, low]}."""
     out = {"today": TODAY.isoformat(), "periods": CPC_DATES, "steps": {}, "counties": {}, "most": {}, "normal": {}}
     for view in CPC_PRODUCTS:

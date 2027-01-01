@@ -240,6 +240,8 @@ def check_made_up(c, lab, view):
     in_order = [rows[w] for w in (high['words'], low['words'], 'Equal chances', 'Near normal', wet['words'])]
     c.check(f'{view}: every row of dots has its own place, the wettest or warmest on top',
             all(below[1] < above[0] for below, above in zip(in_order, in_order[1:])), rows)
+    got = made({'steps': {view: [wet], OTHER[view]: [low, even, wet]}})
+    c.check(f'{view}: the other days can be split', re.search(r' leans \w+ for .+ but is split for Jan \d-\d$', got['title']), got)
     got = made({'steps': {view: [normal, wet], OTHER[view]: [normal]}})
     c.check(f'{view}: near-normal counties stand on the line of equal chances', abs(sum(got['rows']['Near normal']) / 2 - 33) < 0.01
             and got['rows'][wet['words']][0] > 33, got)

@@ -3,7 +3,8 @@
 1. Every view's chart is built for Missouri and all 115 counties: it never throws, always has a title or a sentence, no
    "NaN", "null" or "undefined" in its words, a table behind every drawn chart, and titles that fit.
 2. Every view's chart is drawn at desktop, laptop and phone size for Missouri and three counties: nothing outside the
-   canvas, no console errors.
+   canvas, no console errors. At the two widths no one looks at every day, a tablet's and the printed page's, no word is
+   cut off at the chart's edge or written over another.
 3. Each view's own checks, tests/dock_checks/<view>.py: check(c, lab, base) compares the chart's numbers with an
    independent calculation from the data files. lab.build(view, fips) returns the chart's words and table.
 4. The real page in a browser that cannot draw maps (fast): the dock always ends on the chart of the view and place on
@@ -115,6 +116,43 @@ def check_drawn(c, browser, base, views, out):
                             bool(drawn) and drawn['inside'] and drawn['lines'] and drawn['plot'][1] >= 40, drawn)
                 page.screenshot(path=os.path.join(out, f'dock-{size}-{view}-{fips}.png'))
         c.check(f'{size}: no console errors or warnings', not page.problems, page.problems[:3])
+        page.context.close()
+
+
+# The words drawn in the chart (on its canvas), each with its box in px: those cut off at an edge, and those that overlap.
+WORDS = '''const c = window.Chart.getChart(document.getElementById("chart")); if (!c) return { cut: [], over: [] };
+  const said = []; const { ctx } = c; const write = ctx.fillText;
+  ctx.fillText = function (text, x, y, ...rest) {
+    const m = this.measureText(text); const t = this.getTransform(); const px = c.currentDevicePixelRatio;
+    if (String(text).trim() && !t.b) {
+      said.push({ text, left: (t.a * (x - m.actualBoundingBoxLeft) + t.e) / px, right: (t.a * (x + m.actualBoundingBoxRight) + t.e) / px,
+        top: (t.d * (y - m.actualBoundingBoxAscent) + t.f) / px, bottom: (t.d * (y + m.actualBoundingBoxDescent) + t.f) / px });
+    }
+    return write.call(this, text, x, y, ...rest);
+  };
+  c.draw(); delete ctx.fillText;
+  const shared = (a, b, from, to) => Math.min(a[to], b[to]) - Math.max(a[from], b[from]);
+  return { cut: said.filter((w) => w.left < -1.5 || w.right > c.width + 1.5).map((w) => w.text),
+    over: said.flatMap((a, i) => said.slice(i + 1).filter((b) => shared(a, b, "left", "right") > 2 && shared(a, b, "top", "bottom") > 3)
+      .map((b) => `${a.text} | ${b.text}`)) };'''
+PAPER = '#chart-box { flex: none !important; width: 739px !important; height: 180px !important; }'   # print.js CHART_WIDTH, CHART_HEIGHT
+
+
+def check_words(c, browser, base, views):
+    for size, extra in (('tablet', {}), ('printed page', {'print': True, 'phone': False})):
+        page = open_lab(browser, base, 'tablet' if size == 'tablet' else 'desktop')
+        if extra:
+            page.add_style_tag(content=PAPER)
+        lab = Lab(page)
+        for view in views:
+            bad = []
+            for fips in SAMPLES:
+                lab.draw(view, fips, **extra)
+                page.wait_for_timeout(30)
+                words = lab.js(WORDS)
+                if words['cut'] or words['over']:
+                    bad.append((fips, words))
+            c.check(f'{size}: {view}: no word of the chart is cut off or written over another', not bad, bad[:2])
         page.context.close()
 
 
@@ -805,6 +843,7 @@ def main():
             check_own(c, lab, args.base, views)
             page.context.close()
             check_drawn(c, browser, args.base, views, args.out)
+            check_words(c, browser, args.base, views)
         if args.part in (None, 'dock'):
             no_map = p.chromium.launch(args=NO_MAP)
             check_dock(c, no_map, browser, args.base, meta, only, args.out)

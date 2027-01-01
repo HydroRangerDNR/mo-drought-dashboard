@@ -5,12 +5,11 @@
 //      or worse use), whose county_worst is each county's worst category covering 10% or more (the dashboard's rule).
 //      While Better or worse is on, its own lists take this place, as in the mock-up (dmcard.css, .change-on; a page
 //      opened with change= in its address leaves the list out from the start).
-//   2. The pipeline's row "Counties worse / better than 4 weeks ago | 0 / 80" becomes "Counties that changed category in
-//      4 weeks | 72 better, 0 worse", counted from dm_weekly.json as Better or worse counts: a county moved when its
+//   2. The pipeline's row "Counties worse / better than 4 weeks ago | 0 / 80" becomes "Counties since 4 weeks ago |
+//      72 better, none worse", counted from dm_weekly.json as Better or worse counts: a county moved when its
 //      category did. (The pipeline counts by a finer score of the area in each category, so a county can be better
-//      there and still D3; two counts for the same weeks side by side read as a mistake.) The value is short because
-//      the widest value of the table sets how narrow all its labels get. Only a row whose label and value match exactly
-//      is rewritten, and only when the file has both weeks; otherwise it stays as it is.
+//      there and still D3; two counts for the same weeks side by side read as a mistake.) Only a row whose label and
+//      value match exactly is rewritten, and only when the file has both weeks; otherwise it stays as it is.
 
 const VIEW = 'dm';
 const LIST_LENGTH = 6;
@@ -153,8 +152,9 @@ function rewriteChangeRow(root) {
     if (!changes) {
       return;
     }
-    label.textContent = `Counties that changed category in ${found[1]} ${found[1] === '1' ? 'week' : 'weeks'}`;
-    value.textContent = `${changes.better} better, ${changes.worse} worse`;
+    const { better, worse } = changes;
+    label.textContent = `Counties since ${found[1]} ${found[1] === '1' ? 'week' : 'weeks'} ago`;
+    value.textContent = `${better || 'None'} better, ${worse || 'none'} worse`;   // short: the value column never wraps
     label.title = `Counties whose category changed from ${shortDay(changes.from)} to ${shortDay(changes.to)}`;
   });
 }

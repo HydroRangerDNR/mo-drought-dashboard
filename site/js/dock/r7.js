@@ -18,7 +18,7 @@ const AMOUNT_ROOM = 15;            // px above the tallest column for its amount
 const HEADING_ROOM = 34;           // ... and for the words "Last 7 days" above that, when it is one of those days
 
 // The gap since the last good rain, drawn at the height of 0.25 in, which no column in it reaches, or just above the dry
-// days' circles where that is lower.
+// days' circles where that is lower. A gap too narrow for its words is not drawn: alone, the line says nothing.
 function dryGap(from, to, texts) {
   return {
     id: 'dryGap',
@@ -28,6 +28,12 @@ function dryGap(from, to, texts) {
       const x1 = x.getPixelForValue(to) - 1;
       const at = Math.round(Math.min(y.getPixelForValue(GOOD_RAIN), y.getPixelForValue(0) - CIRCLE_TOP - 4)) - 0.5;
       ctx.save();
+      ctx.font = `600 11.5px ${FONT_FAMILY}`;
+      const text = texts.find((words) => ctx.measureText(words).width <= x1 - x0 - 4);
+      if (!text) {
+        ctx.restore();
+        return;
+      }
       ctx.strokeStyle = NAVY;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -38,14 +44,10 @@ function dryGap(from, to, texts) {
         ctx.lineTo(end, at + 4);
       });
       ctx.stroke();
-      ctx.font = `600 11.5px ${FONT_FAMILY}`;
-      const text = texts.find((words) => ctx.measureText(words).width <= x1 - x0 - 4);
-      if (text) {
-        ctx.fillStyle = NAVY;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(text, (x0 + x1) / 2, at - 4);
-      }
+      ctx.fillStyle = NAVY;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(text, (x0 + x1) / 2, at - 4);
       ctx.restore();
     },
   };

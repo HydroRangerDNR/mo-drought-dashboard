@@ -133,7 +133,7 @@ export function build(place, [file]) {
   return {
     title: titleOf(place.name, totals, low, high),
     note: missing ? `NWS rain. ${plural(missing, 'day')} without data ${missing === 1 ? 'is' : 'are'} left out`
-      : apart > SAME ? `NWS rain. The days add up to within ${fixed(Math.ceil(apart * 10) / 10, 1)} in of the map` : 'NWS rain, as on the map',
+      : apart > SAME ? `The days add up to within ${fixed(Math.ceil(apart * 10) / 10, 1)} in of the map` : 'NWS rain, as on the map',
     key: [{ color: NAVY, text: 'Rain that fell', mark: 'line' }, { color: INK2, text: 'Normal rain', mark: 'dash' },
       ...(big.length ? [{ color: EDGE, text: 'Biggest rain days', mark: 'line' }] : [])],
     summary: `Rain added up over ${totals.length} days to ${onDay(now)}: ${fixed(now.rain, 1)} in, normal ${fixed(now.normal, 1)} in. `

@@ -113,7 +113,7 @@ export function build(place, [file]) {
   const colors = values.map((v) => (Number.isFinite(v) ? classes[classOf(v)][0] : '#FFFFFF'));
   return {
     title: titleOf(place, weeks, values, runs),
-    note: 'A bar is the 30 days before its date. NWS, as on the map',
+    note: 'A bar is the 30 days before its date. NWS',
     key: [{ color: classes[2][0], text: `Below normal: ${plural(dry, 'week')}` }, { color: classes[4][0], text: `Near: ${near}` },
       { color: classes[5][0], text: `Above: ${wet}` }],
     summary: `One bar a week, ${shortDay(weeks[0])} to ${shortDay(weeks[weeks.length - 1])}, each the rain of the 30 days before it. `

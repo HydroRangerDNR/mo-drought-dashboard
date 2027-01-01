@@ -525,7 +525,9 @@ def dry_days_sentence(month):
     known = [v for v in month if is_num(v)]
     dry = sum(1 for v in known if v < WET)
     days = f"the last {len(month)} days" if len(known) == len(month) else f"the {len(known)} days with data"
-    return f"It rained on every one of {days}." if not dry else f"It did not rain on {dry} of {days}."
+    if dry in (0, len(known)):
+        return f"It {'did not rain on any' if dry else 'rained on every one'} of {days}."
+    return f"It did not rain on {dry} of {days}."
 
 
 def big_days_sentence(month, of="rain"):

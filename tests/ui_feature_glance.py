@@ -209,6 +209,9 @@ def expected_lines(data, fips):
 
 # ---------------------------------------------------------------------------------------------- page helpers
 def open_slowly(page, base, hash_=''):
+    """Loads the page anew at a link. (Going to a link that differs only after the # would not reload it, and the page
+    would rightly keep what an earlier step chose with "Show all" or "Show less".)"""
+    page.goto('about:blank')
     page.goto(base + hash_)
     wait_until(page, 'return document.documentElement.dataset.ready === "true";', START_S, 'the page to start')
     wait_map_idle(page, START_S)
@@ -397,6 +400,15 @@ def wait_fold(page, expanded, timeout=60):
     return js(page, FOLD)
 
 
+def switch_view(page, topic, view, fips):
+    """Goes to another view without leaving the page, and waits until that view and its block are on screen: the block
+    may look the same in both views, so its look alone does not tell that the new one is drawn."""
+    js(page, f'location.hash = "topic={topic}&view={view}&county={fips}";')
+    wait_until(page, f'''const b = document.getElementById("county-glance");
+      return document.documentElement.dataset.view === "{view}" && !!b && b.dataset.fips === "{fips}";''',
+               60, f'the {view} view')
+
+
 DM_WORDS = re.compile(r'\bD[0-4]\b|abnormally dry|drought', re.I)
 
 
@@ -411,12 +423,12 @@ def test_fold(c, page, base, out):
     fold = wait_fold(page, 'false')
     c.check('fold: in Better or worse it folds', fold and not fold['linesShown'] and not fold['summaryShown'], fold)
     for topic, view in (('Drought', 'rare'), ('Rain', 'p30'), ('Streams', 'flow'), ('Outlook', 'c610p')):
-        js(page, f'location.hash = "topic={topic}&view={view}&county={HOWELL}";')
+        switch_view(page, topic, view, HOWELL)
         fold = wait_fold(page, 'false')
         text = page.locator('#county-glance').inner_text()
         c.check(f'fold: on {view} it is one line without Drought Monitor words', fold and not fold['linesShown']
                 and not fold['summaryShown'] and not DM_WORDS.search(text), (fold, text))
-    js(page, f'location.hash = "topic=Drought&view=rare&county={HOWELL}";')
+    switch_view(page, 'Drought', 'rare', HOWELL)
     wait_until(page, 'return !!document.getElementById("rare-extra");', 20, 'the rare block')
     fold = js(page, FOLD)
     c.check('fold: County at a glance is the last block of the right card', fold and fold['last'] == 'glance', fold)
@@ -424,12 +436,11 @@ def test_fold(c, page, base, out):
     fold = js(page, FOLD)
     c.check('fold: "Show all" opens the six lines', fold['expanded'] == 'true' and fold['linesShown'], fold)
     page.screenshot(path=f'{out}/glance-fold-open.png')
-    js(page, f'location.hash = "topic=Rain&view=p30&county={BOONE}";')
-    wait_block(page, BOONE)
+    switch_view(page, 'Rain', 'p30', BOONE)
     fold = js(page, FOLD)
     c.check('fold: opened by the reader, it stays open on the next view and county', fold['expanded'] == 'true', fold)
     page.click('#county-glance .glance-toggle')
-    js(page, f'location.hash = "topic=Drought&view=dm&county={BOONE}";')
+    switch_view(page, 'Drought', 'dm', BOONE)
     fold = wait_fold(page, 'false')
     c.check('fold: folded by the reader, it stays folded on the Drought Monitor, with its six chips and words',
             fold and fold['expanded'] == 'false' and fold['summaryShown'] and fold['summaryChips'] == 6, fold)

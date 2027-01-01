@@ -152,6 +152,11 @@
   vertical-align: -2px;
 }
 
+/* The legend's title and note share a line here, so the dot between them shows (layout.css hides it on a wide screen). */
+.pr-legend .legend-dot {
+  display: inline;
+}
+
 /* White symbols ("Not ranked") have the dark edge they have on the map. */
 .pr-legend span[style*="color:#FFFFFF"] {
   -webkit-text-stroke: 1px #4C5868;

@@ -19,7 +19,7 @@ import threading
 
 from playwright.sync_api import sync_playwright
 
-SIZES = {'desktop': (1440, 900), 'laptop': (1280, 650), 'phone': (390, 844)}
+SIZES = {'desktop': (1440, 900), 'laptop': (1280, 650), 'tablet': (1024, 768), 'phone': (390, 844)}
 BAD_TEXT = re.compile(r'\b(NaN|undefined|null|Infinity|None)\b|\[object|—')
 
 PAGE = '''<!doctype html><html lang="en" data-features="lab" data-panels="ready" data-shell="ready"><head><meta charset="utf-8">
@@ -132,7 +132,7 @@ def main():
     parser.add_argument('--site', default='site')
     parser.add_argument('--views', required=True, help='comma-separated view keys')
     parser.add_argument('--places', default='29000', help='comma-separated FIPS codes; 29000 is statewide')
-    parser.add_argument('--sizes', default='desktop', help='desktop, laptop, phone')
+    parser.add_argument('--sizes', default='desktop', help='desktop, laptop, tablet, phone')
     parser.add_argument('--hover', type=float, help='share of the chart width to point at')
     parser.add_argument('--out', default='lab-shots')
     args = parser.parse_args()

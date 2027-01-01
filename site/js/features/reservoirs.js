@@ -1,15 +1,17 @@
 // Reservoirs: the pop-up charts of a lake on the "Reservoirs" map view (Streams tab). The view itself (diamonds
 // colored by pool level compared with the normal pool, the hover line, the pop-up text and the right rail) is written
 // by the data pipeline (pipeline/features/f_reservoirs.py); this module adds the charts under the pop-up text:
-//   - Pool elevation, last 30 days, and last 12 months: the daily pool (the last reading of each day), the normal
-//     pool as a dashed line (it follows the season at the lakes where the Corps of Engineers sets it by season) and
-//     the top of the flood control pool. On the 30-day chart that top is drawn only when it lies near the pool, as on
-//     the river forecast chart, so a month of small changes is not flattened into a straight line; otherwise a note
-//     gives it. The newest day is marked and labeled.
-//   - Storage, last 12 months: the percent of the conservation pool that is full (and of the flood control pool in
-//     use, when the lake used it this year), when the Corps reports storage.
+//   - Lake level, last 30 days, and last 13 months: the daily level (the last reading of each day), the normal pool as a
+//     dashed line (it follows the season at the lakes where the Corps of Engineers sets it by season) and the top of the
+//     flood storage. On the 30-day chart that top is drawn only when it lies near the level, as on the river forecast
+//     chart, so a month of small changes is not flattened into a straight line; otherwise a note gives it. The newest
+//     day is marked and labeled.
+//   - Storage, last 13 months: the percent of the storage up to normal pool that is full (and of the flood storage in
+//     use, when the lake used it in these months), when the Corps reports storage.
+// The words are those of the bottom chart (js/dock/res.js); the Corps calls the same things pool elevation, conservation
+// pool and flood control pool.
 // Lake of the Ozarks is not compared with a normal pool (Ameren Missouri lowers it on a seasonal schedule): its
-// charts have no normal pool line, and its file's note goes under the 12-month chart.
+// charts have no normal pool line, and its file's note goes under the 13-month chart.
 // Everything comes from data/reservoirs/<id>.json, written each morning; the page calls no outside service.
 
 const VIEW = 'res';
@@ -104,7 +106,7 @@ function tooltipValues(config, format) {
 }
 
 // ------------------------------------------------------------------ the cards
-// The top of the flood control pool is drawn on the 30-day chart only when it lies within the range of the pool and
+// The top of the flood storage is drawn on the 30-day chart only when it lies within the range of the pool and
 // normal pool plus 15% (the river forecast chart's rule).
 function floodFits(flood, pool, normal) {
   const values = pool.concat(normal).map(([, v]) => v).filter((v) => v !== null);
@@ -115,17 +117,17 @@ function floodFits(flood, pool, normal) {
 
 function poolCard(record, ctx, days) {
   const { COLORS, time } = ctx.charts;
-  const title = days ? 'Pool elevation, last 30 days' : 'Pool elevation, last 12 months';
+  const title = days ? 'Lake level, last 30 days' : 'Lake level, last 13 months';
   const pool = dailyPoints(record.daily.start, record.daily.pool, days);
   const normal = record.compared ? dailyPoints(record.daily.start, record.daily.normal_pool, days) : [];
   if (!hasValue(pool)) {
-    return { title, message: 'The Corps of Engineers reported no pool elevation for this lake in this period.' };
+    return { title, message: 'The Corps of Engineers reported no level for this lake in this period.' };
   }
   const flood = Number.isFinite(record.flood_pool) ? record.flood_pool : null;
   const drawFlood = flood !== null && (!days || floodFits(flood, pool, normal));
-  const floodText = flood !== null ? `Top of flood control pool ${flood.toFixed(1)} ft` : '';
-  const key = [{ mark: 'line', color: COLORS.line, text: 'Pool elevation' }];
-  const series = [{ label: 'Pool elevation', points: pool, color: COLORS.line }];
+  const floodText = flood !== null ? `Top of flood storage ${flood.toFixed(1)} ft` : '';
+  const key = [{ mark: 'line', color: COLORS.line, text: 'Lake level' }];
+  const series = [{ label: 'Lake level', points: pool, color: COLORS.line }];
   if (hasValue(normal)) {
     // The hydrographs' gray for "normal" (their median line), dashed.
     key.push({ mark: 'dash', color: COLORS.median, text: 'Normal pool' });
@@ -150,7 +152,7 @@ function poolCard(record, ctx, days) {
         lines: drawFlood ? [{ value: flood, color: COLORS.flood.minor, text: floodText }] : [],
         unit: 'ft',
       });
-      if (!config) return 'The Corps of Engineers reported no pool elevation for this lake in this period.';
+      if (!config) return 'The Corps of Engineers reported no level for this lake in this period.';
       if (days) weeklyDayAxis(config, pool, time);
       feetAxis(config);
       tooltipValues(config, feet);
@@ -166,18 +168,18 @@ function storageCard(record, ctx) {
   const flood = dailyPoints(record.daily.start, record.daily.flood_percent);
   const usedFlood = flood.some(([, v]) => v !== null && v > 0);
   const percent = (v) => `${Math.round(v)}%`;
-  const series = [{ label: 'Conservation pool full', points: full, color: COLORS.line }];
-  const key = [{ mark: 'line', color: COLORS.line, text: 'Conservation pool, percent full' }];
+  const series = [{ label: 'Percent full', points: full, color: COLORS.line }];
+  const key = [{ mark: 'line', color: COLORS.line, text: 'Storage, percent full' }];
   if (usedFlood) {
-    series.push({ label: 'Flood control pool in use', points: flood, color: COLORS.flood.minor });
-    key.push({ mark: 'line', color: COLORS.flood.minor, text: 'Flood control pool, percent in use' });
+    series.push({ label: 'Flood storage in use', points: flood, color: COLORS.flood.minor });
+    key.push({ mark: 'line', color: COLORS.flood.minor, text: 'Flood storage, percent in use' });
   }
   const [newestDay, newest] = lastValue(full);
   return {
-    title: 'Storage, last 12 months',
-    subtitle: `Percent of the conservation pool, ${time.calendarText(full[0][0])} to ${time.calendarText(full[full.length - 1][0])}`,
+    title: 'Storage, last 13 months',
+    subtitle: `100% = full to normal pool, ${time.calendarText(full[0][0])} to ${time.calendarText(full[full.length - 1][0])}`,
     key,
-    label: `Storage, last 12 months. Newest: conservation pool ${percent(newest)} full on ${time.calendarText(newestDay)}.`,
+    label: `Storage, last 13 months. Newest: ${percent(newest)} full on ${time.calendarText(newestDay)}.`,
     chart: () => {
       const config = ctx.charts.timeSeriesChart({ series, unit: 'percent' });
       if (!config) return 'The Corps of Engineers reported no storage for this lake in this period.';
@@ -198,7 +200,7 @@ export async function popupCards(feature, ctx) {
   }
   const record = await ctx.data.optional(`reservoirs/${encodeURIComponent(feature.properties.id)}.json`);
   if (!record || !record.daily || !Array.isArray(record.daily.pool)) {
-    return [{ title: 'Pool elevation', message: 'No daily record is available for this lake yet.' }];
+    return [{ title: 'Lake level', message: 'No daily record is available for this lake yet.' }];
   }
   const cards = [poolCard(record, ctx, MONTH_DAYS), poolCard(record, ctx, null)];
   const shares = record.daily.conservation_percent;

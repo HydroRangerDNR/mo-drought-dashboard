@@ -172,6 +172,19 @@ class DaysWithoutData(unittest.TestCase):
         for place in ("never", "nothing", "not in the files"):
             self.assertEqual(text(place), "Not available")
 
+    def test_counties_with_the_same_rain_share_a_rank(self):
+        """After a month without any rain every county has 0% of normal: none of them is 'the 14th driest'."""
+        def words(values, county):
+            rain = {f"{i}": {"pn_30d": v} for i, v in enumerate(values)}
+            rank, sentence = functions("standing", "rain_rank", "rank_sentence", RAIN=rain, ordinal=lambda n: f"{n}th",
+                                       ranked=lambda key: sorted((r[key], f) for f, r in rain.items()))[1:]
+            return rank("pn_30d", county), sentence("pn_30d", county)
+        self.assertEqual(words([0.0] * 9, "3"), ("Tied for driest", "Compared with normal, all 9 counties are equal."))
+        self.assertEqual(words([0.0, 0.0, *range(50, 57)], "1"),
+                         ("Tied for driest", "Compared with normal, the county is tied for driest of the 9 counties."))
+        self.assertEqual(words([*range(50, 58), 120.0], "8"),
+                         ("Wettest", "Compared with normal, the county is the wettest of the 9 counties."))
+
     def test_percent_steps_over_a_day(self):
         mornings = [self.today - dt.timedelta(n) for n in range(29, -1, -1)]
         percent, = functions("percent_to", MORNINGS=mornings, DAILY={"a": [None] + [0.2] * 29, "b": [None] * 4 + [0.2] * 26},

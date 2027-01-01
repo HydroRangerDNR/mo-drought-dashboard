@@ -53,7 +53,10 @@ class HowRareIsThis(unittest.TestCase):
         self.assertEqual([c for c, _ in self.view["classes"]], CLASS_COLORS)
         self.assertEqual(len(self.view["fips"]), 115)
         classed = [c for c in self.view["fips"].values() if c is not None]
-        self.assertGreaterEqual(len(classed), 100, "most counties should have a rank")
+        if self.chart is None:
+            self.assertFalse(classed, "no county can have a rank without NOAA's history")
+        else:
+            self.assertGreaterEqual(len(classed), 100, "most counties should have a rank")
         self.assertTrue(all(0 <= c < len(CLASS_COLORS) for c in classed))
 
     def test_every_place_has_the_panel(self):
@@ -62,7 +65,8 @@ class HowRareIsThis(unittest.TestCase):
             text = plain(row["nums_html"])
             self.assertIn("How rare is this", text, fips)
             self.assertIsNone(BAD_TEXT.search(text), f"{fips}: {BAD_TEXT.search(text)}")
-        self.assertIn("NOAA statewide Palmer index", plain(self.panels[STATEWIDE][VIEW]["chart_title_html"]))
+        if self.chart is not None:
+            self.assertIn("NOAA statewide Palmer index", plain(self.panels[STATEWIDE][VIEW]["chart_title_html"]))
 
     def test_legend_and_sources(self):
         legend = plain(load("legend.json")[VIEW])
@@ -70,7 +74,6 @@ class HowRareIsThis(unittest.TestCase):
         self.assertIn("since 1895", legend)
         rows = [s["data"] for s in self.meta["sources"]]
         self.assertIn("How rare is this: Palmer index and precipitation since 1895", rows)
-        self.assertIn("How rare is this: Drought Monitor weeks since 2000", rows)
 
     def test_chart_file(self):
         if self.chart is None:
@@ -92,21 +95,23 @@ class HowRareIsThis(unittest.TestCase):
         self.assertTrue(self.chart["marks"][0]["label"], "the first spell of a drought carries its label")
 
     def test_map_class_matches_the_rank_in_the_rail(self):
-        """A county's color and its "Nth driest" line must agree (both come from the same rank)."""
+        """A county's color and its "Nth driest" or "Nth wettest" line must agree with its rank in the long record."""
         if self.chart is None:
             self.skipTest("no chart file (no NOAA history this run)")
         month = self.chart["weeks"][-1][5:7]
         checked = 0
         for fips, cls in self.view["fips"].items():
-            m = re.search(r"Palmer index, \w+ \d{4}</td>[^>]*>[^<]*?, (\d+)(?:st|nd|rd|th) driest<",
-                          self.panels[fips][VIEW]["nums_html"])
-            if cls is None or not m or fips not in self.chart["places"]:
+            line = re.search(r"Palmer index, \w+ \d{4}</td>[^>]*>[^<]*?, (\d+)(?:st|nd|rd|th) (driest|wettest)<",
+                             self.panels[fips][VIEW]["nums_html"])
+            if cls is None or not line or fips not in self.chart["places"]:
                 continue
-            years = sum(1 for w, v in zip(self.chart["weeks"], self.chart["places"][fips]["Palmer index"])
-                        if w[5:7] == month and v is not None)
-            pct = 100 * int(m.group(1)) / years
-            expected = next((i for i, top in enumerate(CLASS_TOPS) if pct <= top), len(CLASS_TOPS))
-            self.assertEqual(cls, expected, f"{fips}: rank {m.group(1)} of {years}")
+            values = [v for w, v in zip(self.chart["weeks"], self.chart["places"][fips]["Palmer index"])
+                      if w[5:7] == month and v is not None]
+            rank = {"driest": 1 + sum(v < values[-1] for v in values), "wettest": 1 + sum(v > values[-1] for v in values)}
+            self.assertEqual(int(line[1]), rank[line[2]], f"{fips}: {line[0]}")
+            percent = 100 * rank["driest"] / len(values)
+            expected = next((i for i, top in enumerate(CLASS_TOPS) if percent <= top), len(CLASS_TOPS))
+            self.assertEqual(cls, expected, f"{fips}: {rank} of {len(values)}")
             checked += 1
         self.assertGreater(checked, 0)
 

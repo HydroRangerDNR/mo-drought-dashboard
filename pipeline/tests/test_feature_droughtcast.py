@@ -123,7 +123,13 @@ class DroughtForecast(unittest.TestCase):
         for fips, by_view in panels.items():
             row = by_view[VIEW]
             self.assertTrue(row["nums_html"] and row["chart_title_html"] and row["chart_note"], fips)
-        self.assertIn("Week 13", panels["29000"][VIEW]["nums_html"])
+        # The numbers count streamgages by how many of the 13 weeks they are forecast in drought (g_dcast.py).
+        weeks = [sum(p is not None and p < 20 for p in s["pd"]) for s in self.forecast["sites"].values()]
+        text = re.sub(r"<[^>]+>", "|", panels["29000"][VIEW]["nums_html"])
+        for label, count in (("Forecast in drought all 13 weeks", weeks.count(WEEKS)),
+                             ("Forecast in drought some weeks", sum(0 < w < WEEKS for w in weeks)),
+                             ("Not forecast in drought in any week", weeks.count(0))):
+            self.assertRegex(text, rf"{label}\|+{count}\|")
 
     def test_no_bad_words(self):
         texts = strings_in(self.forecast) + strings_in([f["properties"] for f in self.points])

@@ -1,7 +1,7 @@
 // The "Sources and data status" window (the dashboard's header menu window), with a "Download CSV" link for the chart
 // data of the place and topic on screen, and the AI-use note in its footer.
 import { state, onStateChange } from './state.js';
-import { currentChartSeries } from './chart-panel.js';
+import { currentChartTable, currentChartView, chartSettled } from './chart-panel.js';
 import { trapTab } from './dialogs.js';
 
 let dialog = null;
@@ -14,12 +14,10 @@ function csvCell(value) {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-// One row per period: its first day (in a column named "week", "month" or "year"), then one column per series.
-// Periods without a value stay empty.
-function chartCsv(data) {
-  const rows = [[data.x, ...data.series.map((s) => s.name)]];
-  data.weeks.forEach((week, i) => rows.push([week, ...data.series.map((s) => s.values[i])]));
-  return `${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+// The numbers of the chart on screen as CSV text (chart-panel.js); null when there is no chart.
+function csvText() {
+  const table = currentChartTable();
+  return table && `${[table.columns, ...table.rows].map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
 function placeName() {
@@ -27,12 +25,13 @@ function placeName() {
   return place ? place.county_name : 'Missouri';
 }
 
-// What the chart shows, for the link and the file name: the map view's name when the view has a chart of its own
-// (meta.chart_view_data), otherwise the topic.
+// What the chart shows, for the link and the file name: the map view's name, or that of the mode on it.
+const MODE_NAMES = { change: 'Better or worse' };   // features/change.js names its own button
+
 function chartName() {
-  const ownChart = (meta.chart_view_data || {})[state.view];
-  const button = ownChart && (meta.view_buttons || []).find((b) => b.key === state.view);
-  return button ? button.label : state.topic;
+  const view = currentChartView();
+  const button = (meta.view_buttons || []).find((b) => b.key === view);
+  return MODE_NAMES[view] || (button ? button.label : state.topic);
 }
 
 function slug(text) {
@@ -46,18 +45,24 @@ function fileName() {
 function updateCsvLink() {
   const link = document.getElementById('csv-link');
   const what = document.getElementById('csv-what');
-  const data = currentChartSeries();
-  link.hidden = !data;
-  what.textContent = data ? `(chart data: ${placeName()}, ${chartName()})` : '';
+  const hasData = csvText() !== null;
+  link.hidden = !hasData;
+  what.textContent = hasData ? `(chart data: ${placeName()}, ${chartName()})` : '';
+}
+
+// The link as the chart is now, and again once a chart that is still loading is drawn.
+function followChart() {
+  updateCsvLink();
+  chartSettled().then(updateCsvLink);
 }
 
 function downloadCsv(event) {
   event.preventDefault();
-  const data = currentChartSeries();
-  if (!data) {
+  const text = csvText();
+  if (text === null) {
     return;
   }
-  const blob = new Blob([chartCsv(data)], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -70,7 +75,7 @@ function downloadCsv(event) {
 
 export function openSources() {
   opener = document.activeElement;
-  updateCsvLink();
+  followChart();
   dialog.showModal();
 }
 
@@ -104,7 +109,7 @@ export function setupSources(metaData, placesData) {
   });
   onStateChange(() => {
     if (dialog.open) {
-      updateCsvLink();
+      followChart();
     }
   });
 }

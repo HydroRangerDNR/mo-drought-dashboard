@@ -26,7 +26,6 @@
   --cards-top: 134px;   /* top of the story and data cards, under the map view row */
   --story-w: 304px;
   --data-w: 348px;
-  --data-w-tall: var(--data-w); /* the data card keeps one width in every view, so the map's buttons stay put */
   --dock-h: 172px;
   --dock-bottom: 20px;
   --open-gap: 14px;     /* between a card and the open area of the map */
@@ -48,7 +47,14 @@
 @media (max-height: 760px) {
   :root {
     --cards-top: 126px;
-    --dock-h: 142px;
+    --dock-h: 150px;
+  }
+}
+
+/* Taller windows give the chart dock more room: its charts are the views' own (js/dock/) and are read closely. */
+@media (min-height: 820px) {
+  :root {
+    --dock-h: 198px;
   }
 }
 
@@ -108,6 +114,12 @@ html:not([data-panels]) .data-card {
    down under the reader's eyes. (Clear, not hidden, as the dock bar above: its words are in the page for screen
    readers and tests from the start.) */
 html:not([data-features]) .data-card {
+  opacity: 0;
+}
+
+/* The headline drawn first is the Drought Monitor's (panels.js); the other views' own headlines come with the feature
+   modules (features/headline.js). Until then their place is kept but clear, so no other view opens with it. */
+html:not([data-features]):not([data-view="dm"]) #hero {
   opacity: 0;
 }
 
@@ -405,7 +417,8 @@ html:not([data-features]) .data-card {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--edge) transparent;
-  padding: 16px 18px;
+  padding: var(--card-pad) 18px;
+  --card-pad: 16px;
 }
 
 .story-card {
@@ -420,30 +433,11 @@ html:not([data-features]) .data-card {
   line-height: 1.35;
 }
 
-/* A view whose numbers are long (meta.view_info[view].rail = "tall": Plan indices, Reservoirs) has no chart: the
-   dock is not shown and the data card may run down to the bottom of the window. */
-.data-card.rail-tall {
-  width: var(--data-w-tall); /* their tables (the lake table, the plan scorecard) have four columns */
-  max-height: calc(100% - var(--cards-top) - var(--gap));
-}
-
-body:has(.rail-tall) .dock {
-  display: none;
-}
-
-body:has(.rail-tall) .story-card {
-  max-height: calc(100% - var(--cards-top) - var(--gap));
-}
-
-body:has(.rail-tall) .map-open {
-  right: calc(var(--gap) + var(--data-w-tall) + var(--open-gap));
-  bottom: var(--gap);
-}
-
 @media (max-height: 760px) {
   .story-card,
   .data-card {
-    padding: 12px 16px;
+    padding: var(--card-pad) 16px;
+    --card-pad: 12px;
   }
 }
 
@@ -468,6 +462,12 @@ body:has(.rail-tall) .map-open {
   margin-top: -24px;
   background: linear-gradient(rgba(255, 255, 255, 0), #FFFFFF);
   pointer-events: none;
+}
+
+/* A card's space at the bottom is part of what scrolls, so the fade reaches down over it: no half line shows below. */
+.story-card.has-more::after,
+.data-card.has-more::after {
+  bottom: calc(-1 * var(--card-pad));
 }
 
 /* The panels inside the cards are as tall as their text; the card scrolls when it is longer than its space. */
@@ -647,8 +647,102 @@ body:has(.rail-tall) .map-open {
   display: none !important;
 }
 
+/* "Not ranked" and "Not enough data" are white circles with a dark edge on the map, so in the legend too. */
+.legend-panel span[style*="color:#FFFFFF"] {
+  -webkit-text-stroke: 1px #4C5868;
+}
+
+/* The dot between a legend's title and its note (panels.js) is for a phone, where both share a line (mobile.css). */
+.legend-dot {
+  display: none;
+}
+
 .nowrap {
   white-space: nowrap;
+}
+
+/* A low window (a laptop): the story card tightens so that the first lines of its paragraph show. The line above the
+   headline names the dataset and its date, so the legend's title goes (screen readers still read it). Four notes stay:
+   three say what the classes are ("Percentile for the date") and one that a phase is not a declaration. So does the title
+   of the Palmer index, whose map is newer than the month in its headline. */
+@media (min-width: 901px) and (max-height: 760px) {
+  .story-card {
+    padding-top: 10px;
+  }
+
+  /* With a county picked: its name and the link back ("< Missouri") on one line, the dataset and its date on the next. */
+  .story-card .back-link {
+    position: absolute;
+    top: 9px;
+    right: 16px;
+    z-index: 1;
+    margin: 0;
+    padding: 0 0 4px 8px;
+    font-size: 13px;
+  }
+
+  .story-card .back-link-rest {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .story-card .back-link:not([hidden]) ~ .rail-hero .kicker-dot {
+    display: none;
+  }
+
+  .story-card .back-link:not([hidden]) ~ .rail-hero .kicker-what {
+    display: block;
+  }
+
+  .story-card .hero-box > div > div:nth-child(1) {
+    font-size: 12px !important;
+  }
+
+  .story-card .hero-box > div > div:nth-child(3) {
+    margin-top: 3px;
+    font-size: 13px !important;
+  }
+
+  .story-actions {
+    margin-top: 6px;
+  }
+
+  .story-card .legend-panel {
+    margin-top: 7px;
+  }
+
+  html:not([data-view="soil"], [data-view="eddi"], [data-view="rare"], [data-view="plan"], [data-view="pdsi"]) .legend-panel > div:first-child:not(.lookback-badge),
+  html:not([data-view="pdsi"]) .legend-panel > div:first-child > span:first-child,
+  html[data-view="pdsi"] .legend-panel > div:first-child > span + span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .story-actions button {
+    margin-top: 0;
+    padding-block: 3px;
+    font-size: 13px;
+  }
+
+  .story-card .legend-panel table {
+    margin-top: 3px !important;
+  }
+
+  .story-card .legend-panel td {
+    min-height: 19px;
+    padding-block: 0 !important;
+    font-size: 13.5px !important;
+  }
+
+  .story-card .rail-take {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  .story-card .rail-take > div {
+    font-size: 14px !important;
+    line-height: 1.4 !important;
+  }
 }
 
 /* "Click a county for details ...": a quiet hint under the legend. */
@@ -657,6 +751,11 @@ body:has(.rail-tall) .map-open {
   font-size: 13.5px;
   line-height: 1.35;
   color: var(--soft);
+}
+
+/* With a county picked, the card's "All of Missouri" link says the way back and the paragraph gets the room. */
+.story-card:has(> .back-link:not([hidden])) .map-title {
+  display: none;
 }
 
 /* The data card: its numbers come from the data pipeline (panels.json); the mockup's sizes replace the rail's. */
@@ -749,8 +848,8 @@ body:has(.rail-tall) .map-open {
   padding-bottom: 20px;
 }
 
-/* "About this map": the pipeline's short help notes (meta.sidebar_note_html, word for word), folded into one line at
-   the foot of the card so the numbers keep the room; a click opens them. */
+/* "About this map": what the view on screen shows and how to read it (view-about.js), folded into one line at the foot
+   of the card so the numbers keep the room; a click opens it. */
 .sb-about {
   margin-top: 14px;
   padding-top: 10px;
@@ -778,9 +877,10 @@ body:has(.rail-tall) .map-open {
 }
 
 .sb-note p {
-  font-size: 11.5px !important;
-  color: var(--soft) !important;
-  margin-bottom: 4px !important;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--soft);
 }
 
 /* The "Numbers" button is for the phone layout only (mobile.css). */
@@ -885,6 +985,12 @@ body:has(.rail-tall) .map-open {
   background: #FFFFFF;
 }
 
+/* While Compare is open: white words on navy (the rule above would leave them white on white). */
+#dock #dock-modes .compare-button[aria-pressed="true"] {
+  background: var(--navy);
+  color: #FFFFFF;
+}
+
 .dock .rail-note {
   flex: 0 1 auto;
   min-width: 0;
@@ -929,6 +1035,128 @@ body:has(.rail-tall) .map-open {
   text-overflow: ellipsis;
 }
 
+/* A view's own chart (js/dock/): no mode buttons, so its line is lower and the chart gets the room. The line is the
+   chart's title (what it says), its color key and a note. Better or worse is a mode of the Drought Monitor view, but its
+   chart is its own too: the look-back and Compare buttons are about another map, so they leave with their chart. */
+.dock.tailored {
+  gap: 4px;
+}
+
+.dock.tailored .dock-modes {
+  display: none;
+}
+
+/* A finger moves along the chart from bar to bar, as a mouse does. */
+.dock.tailored canvas {
+  touch-action: pan-y;
+}
+
+.dock.tailored .dock-bar {
+  min-height: 24px;
+}
+
+/* The title keeps to one line and the key gives way first (it wraps); the note takes what is left, on two lines when it
+   is long, and ends at the right edge. */
+.dock.tailored .rail-ctitle {
+  flex: 0 0 auto;
+  max-width: 62%;
+}
+
+.dock.tailored .rail-note {
+  flex: 1 1 0;
+  max-width: none;
+}
+
+.dock.tailored .chart-note-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12.5px;
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.chart-key {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--ink2);
+}
+
+.chart-key:empty {
+  display: none;
+}
+
+.key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.key-mark {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  background: var(--key);
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  border-radius: 2px;
+}
+
+.key-dot {
+  border-radius: 50%;
+}
+
+.key-band {
+  border: 0;
+}
+
+.key-line,
+.key-dash {
+  width: 16px;
+  height: 0;
+  background: none;
+  border: 0;
+  border-top: 2.5px solid var(--key);
+  border-radius: 0;
+}
+
+.key-dash {
+  border-top-style: dashed;
+}
+
+/* The tooltip of a view's own chart: an element, so it can stand above the low dock, over the map (js/dock/render.js). */
+.dock-tip {
+  position: fixed;
+  z-index: 30;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: #FFFFFF;
+  box-shadow: 0 2px 10px rgba(20, 35, 50, 0.25);
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.dock-tip b {
+  font-weight: 650;
+}
+
+/* What a second tap on a touch screen does. */
+.dock-tip-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink2);
+}
+
 /* Links written by the pipeline inside panels keep a clear blue. */
 .rail a,
 .story-card a,
@@ -941,7 +1169,13 @@ body:has(.rail-tall) .map-open {
    "Blank weeks = no drought."); at 1380 px and less the play button says just "Play" and the week reads
    "Dec 22, 2026: 33%". */
 @media (max-width: 1500px) {
-  .dock .rail-note {
+  .dock:not(.tailored) .rail-note {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .dock.tailored .rail-note {
     display: none;
   }
 }

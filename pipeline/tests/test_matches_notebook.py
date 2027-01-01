@@ -51,6 +51,44 @@ EDITS = [
      "        retried = dict(parallel(identify, failed, workers=3))\n"
      "        results = [(p, retried.get(p, r)) if isinstance(r, Exception) else (p, r) for p, r in results]\n",
      "bug fix (found Dec 29, 2026): counties whose rain requests failed were silently left blank"),
+    ("s05_streams.py",
+     '    need = [s for s in site_ids if (TODAY - to_date(cache.get(s, {}).get("fetched", "2000-01-01"))).days >= 30]\n',
+     '    # GitHub version: "all" marks gages asked for with every statistic (see below); the others are asked again once.\n'
+     '    need = [s for s in site_ids if (TODAY - to_date(cache.get(s, {}).get("fetched", "2000-01-01"))).days >= 30\n'
+     '            or not cache.get(s, {}).get("all")]\n',
+     "bug fix (found Dec 31, 2026): USGS's statistics service leaves the 90th percentile blank unless every statistic is asked for, so flows above normal were ranked from the 75th to the 95th percentile and some were in the wrong class; gages saved without it are asked for once more"),
+    ("s05_streams.py",
+     '                                               "statTypeCd": "P05,P10,P25,P50,P75,P90,P95", "parameterCd": "00060"},\n',
+     '                                               # asked for by name, the 90th percentile comes back blank for every gage\n'
+     '                                               "statTypeCd": "all", "parameterCd": "00060"},\n',
+     'same fix'),
+    ("s05_streams.py",
+     '        header = lines[0].split("\\t") if lines else []\n'
+     '        for line in lines[2:]:\n'
+     '            r = dict(zip(header, line.split("\\t")))\n'
+     '            rec = cache.setdefault("USGS-" + r["site_no"], {"doy": {}, "years": 0})\n',
+     '        header = lines[0].split("\\t") if lines else []\n'
+     '        fresh = {}      # GitHub version: a new answer replaces the saved one (setdefault below kept the old values)\n'
+     '        for line in lines[2:]:\n'
+     '            r = dict(zip(header, line.split("\\t")))\n'
+     '            rec = fresh.setdefault("USGS-" + r["site_no"], {"doy": {}, "years": 0, "all": True})\n',
+     'same fix'),
+    ("s05_streams.py",
+     '            rec["years"] = max(rec["years"], int(r.get("count_nu") or 0))\n',
+     '            rec["years"] = max(rec["years"], int(r.get("count_nu") or 0))\n'
+     '        cache.update(fresh)\n',
+     'same fix'),
+    ("s05_streams.py",
+     '            cache[sid] = r\n',
+     '            cache[sid] = {**r, "all": True}\n',
+     'same fix'),
+    ("s05_streams.py",
+     '                     w[:1].upper() + w[1:].lower() if (w.isupper() or w.islower()) else w)\n'
+     '    return " ".join(words)\n',
+     '                     w[:1].upper() + w[1:].lower() if (w.isupper() or w.islower()) else w)\n'
+     '    # GitHub version: the department\'s own name, and "above", which the USGS shortens to "AB"\n'
+     '    return re.sub(r"(?<=\\w) Ab\\b", " above", " ".join(words)).replace("Modnr", "MoDNR")\n',
+     "MoDNR's own name was written Modnr in six well names, and USGS's short AB for above was kept"),
 ]
 
 

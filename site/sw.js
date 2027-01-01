@@ -9,7 +9,7 @@
 //    stored: they go to the network as without a service worker. Offline, the map draws without its background.
 
 // SHELL START: written by tools/stamp_sw.py from the files of the site; do not edit by hand.
-const VERSION = '8ad0b39b939d';
+const VERSION = '77160fc6b759';
 const SHELL = [
   'css/controls.css',
   'css/fonts.css',
@@ -32,9 +32,33 @@ const SHELL = [
   'js/cards.js',
   'js/chart-panel.js',
   'js/chart-scrub.js',
+  'js/chart-time.js',
   'js/connection.js',
   'js/data.js',
   'js/dialogs.js',
+  'js/dock/change.js',
+  'js/dock/d120-state.js',
+  'js/dock/d120.js',
+  'js/dock/dcast.js',
+  'js/dock/eddi.js',
+  'js/dock/flow.js',
+  'js/dock/haz.js',
+  'js/dock/index.js',
+  'js/dock/outlook.js',
+  'js/dock/p30.js',
+  'js/dock/pdsi.js',
+  'js/dock/plan.js',
+  'js/dock/qpf.js',
+  'js/dock/r7.js',
+  'js/dock/rain-days.js',
+  'js/dock/rare.js',
+  'js/dock/render.js',
+  'js/dock/reports.js',
+  'js/dock/res.js',
+  'js/dock/soil.js',
+  'js/dock/tools.js',
+  'js/dock/wlvl.js',
+  'js/dock/wtr.js',
   'js/exclusive.js',
   'js/fallback-meta.js',
   'js/features.js',
@@ -70,6 +94,7 @@ const SHELL = [
   'js/main.js',
   'js/map-controls.js',
   'js/map-hover.js',
+  'js/map-link.js',
   'js/map-select.js',
   'js/map-setup.js',
   'js/map-symbols.js',
@@ -90,6 +115,8 @@ const SHELL = [
   'js/story-legend.js',
   'js/text.js',
   'js/time.js',
+  'js/view-about.js',
+  'js/view-words.js',
   'manifest.webmanifest',
   'vendor/chart.js/chart.umd.min.js',
   'vendor/maplibre-gl/maplibre-gl-worker.mjs',
@@ -101,12 +128,12 @@ const SHELL = [
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = 'data';
 // The data the page needs to start, stored at install so the app opens offline after a single visit. The map views'
-// files and the charts in files of their own are added from meta.json, and each lake's record from the Reservoirs
+// files and the files of the bottom charts (meta.chart_files, meta.dock_files) are added from meta.json, and each lake's record from the Reservoirs
 // view; streamgage and well records (data/hydro/) and the Compare weeks (data/compare/<date>.geojson) are stored as
 // they are opened.
 const START_DATA = [
   'meta.json', 'places.json', 'panels.json', 'legend.json', 'chart.json', 'counties.geojson', 'outline.geojson',
-  'gages.geojson', 'wells.geojson', 'dm_weekly.json', 'rail_lines.json',
+  'gages.geojson', 'wells.geojson', 'dm_weekly.json', 'rail_lines.json', 'hover.json',
   // The feature modules' own data: the Drought forecast weeks, the Compare week list, the Missouri River system.
   'dcast/sites.json', 'compare/index.json', 'reservoirs/mo_river_system.json',
 ];
@@ -119,7 +146,7 @@ const SITE_VIEWS = new Set(['flow', 'wlvl', 'wtr']);
 const DATA_PATH = new URL('data/', self.registration.scope).pathname;
 
 // The data files a meta.json names: each map view's shapes (the same names map-views.js asks for) and each chart
-// that has a file of its own (meta.chart_files).
+// that has files of its own (meta.chart_files, and meta.dock_files for the charts of js/dock/).
 function viewFiles(meta) {
   const info = meta.view_info || {};
   const views = (meta.view_buttons || [])
@@ -129,7 +156,7 @@ function viewFiles(meta) {
       const view = info[key] || {};
       return view.file || `views/${key}.${view.kind === 'counties' ? 'json' : 'geojson'}`;
     });
-  return views.concat(Object.values(meta.chart_files || {}));
+  return views.concat(Object.values(meta.chart_files || {}), meta.dock_files || []);
 }
 
 // The lake records the Reservoirs pop-ups read (reservoirs.js), one per point of the Reservoirs view.

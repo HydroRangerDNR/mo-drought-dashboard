@@ -153,10 +153,11 @@ def check_legend(c, page, name):
             text[:200])
     shapes = u.js(page, '''const cells = [...document.querySelectorAll("#legend td")];
       const cell = (word) => cells.find((td) => td.textContent.trim().endsWith(word));
-      const cmor = cell("CMOR"); const coco = cell("CoCoRaHS");
-      const box = coco && coco.querySelector("span"); const r = box && box.getBoundingClientRect();
-      return [!!cmor && cmor.textContent.includes("●"), !!r && Math.round(r.width) === Math.round(r.height) && r.width > 10];''')
-    c.check(f'{name}: legend shows a circle for CMOR and a square for CoCoRaHS', shapes == [True, True], shapes)
+      return ["CMOR", "CoCoRaHS"].map((name) => {
+        const box = cell(name) && cell(name).querySelector("span"); const r = box && box.getBoundingClientRect();
+        const even = !!r && Math.round(r.width) === Math.round(r.height) && r.width > 10;
+        return even && (getComputedStyle(box).borderRadius === "50%" ? "circle" : "square"); });''')
+    c.check(f'{name}: legend shows a circle for CMOR and a square for CoCoRaHS', shapes == ['circle', 'square'], shapes)
 
 
 def check_stack_on_top_and_hover(c, page, name, stack):
@@ -282,11 +283,17 @@ def check_rail(c, page, name, stack, points):
             and all(not (row[1].split('. ', 1) + [''])[1][:1].islower() for row in recent), recent)
 
 
-def check_statewide_rail(c, page, name):
+def check_statewide_rail(c, page, name, points):
     text = u.text_of(page, '#nums')
-    c.check(f'{name}: statewide rail shows the counts by condition and the counties with the most dry reports',
-            re.match(r'^\d+ condition reports? in the last 60 days', text) is not None
-            and 'Counties with the most dry reports' in text and len(bar_colors(page)) >= 1, text[:200])
+    props = [f['properties'] for f in points]
+    # In a wet spell no dry report may name an impact, and then that heading is left out.
+    dry_about = any(p['color'] in COLORS[:3] and not p['lines'][1].endswith('none listed') for p in props)
+    rated = [(p['shape'], *f['geometry']['coordinates']) for p, f in zip(props, points) if p['color'] != NO_CONDITION]
+    often = any(rated.count(place) >= 4 for place in rated)
+    headings = [('What the dry reports are about', dry_about), ('Places with 4 or more reports, first and newest', often)]
+    c.check(f'{name}: statewide rail shows the counts by condition, what the reports are about and what the places that '
+            'report often said first and say now', re.match(r'^\d+ condition reports? in the last 60 days', text) is not None
+            and all((heading in text) == there for heading, there in headings) and len(bar_colors(page)) >= 1, text[:200])
     fits = u.js(page, 'const n = document.querySelector(".rail-nums"); return n.scrollHeight <= n.clientHeight + 1;')
     if name == 'desktop':
         c.check(f'{name}: the statewide numbers fit their panel without scrolling', fits)
@@ -404,7 +411,7 @@ def run_viewport(c, browser, base, out, errors, name, viewport):
     check_view(c, page, name, points, phone)
     check_legend(c, page, name)
     show_numbers(page, phone, True)
-    check_statewide_rail(c, page, name)
+    check_statewide_rail(c, page, name, points)
     show_numbers(page, phone, False)
     page.screenshot(path=f'{out}/reports-{name}-view.png', full_page=phone)
     stack, lone = pick_spots(page)

@@ -136,6 +136,58 @@
   row-gap: 4px;
 }
 
+/* The legend with each class's share (js/story-legend.js): two classes a line, each with its color. The numbers do not
+   list those shares a second time. */
+.pr-legend .legend-list tbody {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 3px 28px;
+}
+
+.pr-legend .legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+/* The legend's title and note share a line here, so the dot between them shows (layout.css hides it on a wide screen). */
+.pr-legend .legend-dot {
+  display: inline;
+}
+
+/* White symbols ("Not ranked") have the dark edge they have on the map. */
+.pr-legend span[style*="color:#FFFFFF"] {
+  -webkit-text-stroke: 1px #4C5868;
+}
+
+/* Better or worse has its own legend, words and lists (js/features/change.css styles the legend). */
+.pr-hero .change-headline {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.pr-page .change-rank {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
+.pr-legend .legend-share {
+  margin-left: 6px;
+}
+
+.pr-nums .shares-in-legend {
+  display: none;
+}
+
 .pr-right {
   flex: 1 1 auto;
   min-width: 0;
@@ -166,6 +218,17 @@
 
 .pr-chart-empty {
   padding: 10px 0;
+}
+
+.pr-chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 12px;
+}
+
+.pr-chart-key:empty {
+  display: none;
 }
 
 .pr-chart-stage {

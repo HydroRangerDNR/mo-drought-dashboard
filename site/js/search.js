@@ -1,15 +1,16 @@
-// Search in the top bar: a type-ahead box with a magnifier button ("Find a county, streamgage or well").
-// It finds counties, streamgages and wells by name, listed in that order under the headings "Counties",
-// "Streamgages" and "Wells". A match starts at the beginning of a word ("hink" finds Hinkson Creek, "saint" finds the
-// St. and Ste. counties but not Stoddard). Periods, spaces and capitals do not matter, and "St."/"Saint" and
-// "Ste."/"Sainte" are the same ("st louis", "saint louis" and "de kalb" all work). Enter or a click picks the
-// highlighted result. Keyboard: Down/Up move through the list, Enter picks, Esc closes.
+// Search in the top bar: a type-ahead box with a magnifier button ("Find a county, stream, well or lake").
+// It finds counties, streamgages, wells and lakes by name, listed in that order under the headings "Counties",
+// "Streamgages", "Wells" and "Lakes" (the way to a lake's charts without a mouse). A match starts at the beginning of a
+// word ("hink" finds Hinkson Creek, "saint" finds the St. and Ste. counties but not Stoddard). Periods, spaces and
+// capitals do not matter, and "St."/"Saint" and "Ste."/"Sainte" are the same ("st louis", "saint louis" and "de kalb" all
+// work). Enter or a click picks the highlighted result. Keyboard: Down/Up move through the list, Enter picks, Esc closes.
 import { iconButton } from './icons.js';
 
 const GROUPS = [
   { kind: 'county', heading: 'Counties', most: 8 },
   { kind: 'gage', heading: 'Streamgages', most: 6 },
   { kind: 'well', heading: 'Wells', most: 6 },
+  { kind: 'lake', heading: 'Lakes', most: 6 },
 ];
 
 let entries = []; // {kind, name, key, starts, fips | feature}
@@ -175,19 +176,20 @@ export function closeSearch() {
 }
 
 // container: where the control goes. countyFeatures: counties.geojson features. sites: a promise of
-// {gages, wells} (GeoJSON), added to the search when it arrives. callbacks: pickCounty(fips, fromButton) and
+// {gages, wells, lakes} (GeoJSON), added to the search when it arrives. callbacks: pickCounty(fips, fromButton) and
 // pickSite(feature, kind, fromButton).
 export function setupSearch(container, countyFeatures, sites, callbacks) {
   handlers = callbacks;
   entries = countyFeatures
     .map((f) => entry('county', f.properties.county_name || '', { fips: f.properties.fips }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  sites.then(({ gages, wells }) => {
+  sites.then(({ gages, wells, lakes }) => {
+    const nameOf = (f) => f.properties.site_name || f.properties.name;      // a lake is a point of its map view
     const add = (collection, kind) => (collection ? collection.features : [])
-      .filter((f) => f.properties.site_name)
-      .map((f) => entry(kind, f.properties.site_name, { feature: f }))
+      .filter(nameOf)
+      .map((f) => entry(kind, nameOf(f), { feature: f }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    entries = [...entries, ...add(gages, 'gage'), ...add(wells, 'well')];
+    entries = [...entries, ...add(gages, 'gage'), ...add(wells, 'well'), ...add(lakes, 'lake')];
     if (!box.hidden && input.value.trim()) {
       refresh();
     }
@@ -201,11 +203,11 @@ export function setupSearch(container, countyFeatures, sites, callbacks) {
   input = document.createElement('input');
   input.type = 'text';
   input.className = 'search-input';
-  input.placeholder = 'Find a county, streamgage or well';
+  input.placeholder = 'Find a county, stream, well or lake';
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.setAttribute('role', 'combobox');
-  input.setAttribute('aria-label', 'Find a county, streamgage or well');
+  input.setAttribute('aria-label', 'Find a county, stream, well or lake');
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-expanded', 'false');
   input.setAttribute('aria-controls', 'search-list');

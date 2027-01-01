@@ -23,7 +23,7 @@ VIEW = 'res'
 HASH = f'#topic=Streams&view={VIEW}'
 NAVY = [30, 58, 98]
 LAPTOP = {'width': 1280, 'height': 800}
-CARD_TITLES = ['Pool elevation, last 30 days', 'Pool elevation, last 12 months', 'Storage, last 12 months']
+CARD_TITLES = ['Lake level, last 30 days', 'Lake level, last 13 months', 'Storage, last 13 months']
 
 # Each card's chart as the page drew it: dataset labels and values, the lines across it, the plugins, the notes.
 CHART_FACTS = '''return [...document.querySelectorAll(".popup .hydro-card")].map((card) => {
@@ -110,7 +110,7 @@ def check_charts(c, lake_id, record, facts):
         pool = daily['pool'][-days:]
         sets = {d['label']: d for d in card['datasets']}
         c.check(f'{lake_id}: {days}-day chart: pool values equal the file ({days} days, newest {last(pool)} ft)',
-                sets['Pool elevation']['y'] == pool, json.dumps(sets['Pool elevation']['y'][-3:]))
+                sets['Lake level']['y'] == pool, json.dumps(sets['Lake level']['y'][-3:]))
         if record['compared']:
             normal = daily['normal_pool'][-days:]
             c.check(f'{lake_id}: {days}-day chart: dashed normal pool follows the file day by day',
@@ -123,26 +123,26 @@ def check_charts(c, lake_id, record, facts):
                 f'{last(pool):.2f} ft' in card['label'], card['label'])
     flood = record['flood_pool']
     if flood is None:
-        c.check(f'{lake_id}: no flood pool line (none in the file)', not month['lines'] and not year['lines'])
+        c.check(f'{lake_id}: no flood storage line (none in the file)', not month['lines'] and not year['lines'])
     else:
-        c.check(f'{lake_id}: 12-month chart draws the top of the flood control pool at {flood} ft', year['lines'] == [flood],
+        c.check(f'{lake_id}: 13-month chart draws the top of the flood storage at {flood} ft', year['lines'] == [flood],
                 year['lines'])
         off = any('above this chart' in n for n in month['notes'])
-        c.check(f'{lake_id}: 30-day chart draws the flood pool top or names it in a note (one of the two)',
+        c.check(f'{lake_id}: 30-day chart draws the top of the flood storage or names it in a note (one of the two)',
                 (month['lines'] == [flood]) != off, [month['lines'], month['notes']])
     if not record['compared']:
-        c.check(f'{lake_id}: the 12-month chart carries the note "{record["note"][:40]}..."', record['note'] in year['notes'],
+        c.check(f'{lake_id}: the 13-month chart carries the note "{record["note"][:40]}..."', record['note'] in year['notes'],
                 year['notes'])
     if CARD_TITLES[2] in by_title:
         card = by_title[CARD_TITLES[2]]
         sets = {d['label']: d for d in card['datasets']}
-        c.check(f'{lake_id}: storage chart: percent of conservation pool equals the file, axis 0-100%',
-                sets['Conservation pool full']['y'] == daily['conservation_percent'] and card['yRange'] == [0, 100],
-                [sets['Conservation pool full']['y'][-3:], card['yRange']])
+        c.check(f'{lake_id}: storage chart: percent full equals the file, axis 0-100%',
+                sets['Percent full']['y'] == daily['conservation_percent'] and card['yRange'] == [0, 100],
+                [sets['Percent full']['y'][-3:], card['yRange']])
         used = any(v and v > 0 for v in daily['flood_percent'])
-        c.check(f'{lake_id}: storage chart shows the flood pool in use only when the lake used it this year',
-                ('Flood control pool in use' in sets) == used
-                and (not used or sets['Flood control pool in use']['y'] == daily['flood_percent']))
+        c.check(f'{lake_id}: storage chart shows the flood storage in use only when the lake used it in these months',
+                ('Flood storage in use' in sets) == used
+                and (not used or sets['Flood storage in use']['y'] == daily['flood_percent']))
 
 
 def check_all_lakes(c, page, out, features):
@@ -187,12 +187,12 @@ def check_symbols_and_legend(c, page, features):
       ({ fill: p.getAttribute("fill"), stroke: p.getAttribute("stroke") }));''')
     meta = data(page, 'meta.json')
     labels = u.text_of(page, '#legend')
-    c.check('the legend draws each class as the same diamond: fill of the class, navy outline (6 classes)',
-            len(legend) == 6 and all(x['stroke'].upper() == '#1E3A62' for x in legend)
+    # "Not available" is listed only on a day when a lake has no number (its color is on the map then).
+    names = [label for color, label in meta['view_classes'][VIEW] if label != 'Not available' or color in colors]
+    c.check(f'the legend draws each class as the same diamond: fill of the class, navy outline ({len(names)} classes)',
+            len(legend) == len(names) and all(x['stroke'].upper() == '#1E3A62' for x in legend)
             and {x['fill'] for x in legend} >= set(colors), json.dumps(legend))
-    c.check('the legend names the six classes, "Not compared (seasonal drawdown)" among them',
-            all(w in labels for w in ('More than 5 ft below normal', '2-5 ft below normal', 'Within 2 ft of normal',
-                                      'Not compared (seasonal drawdown)', 'Not available')), labels)
+    c.check(f'the legend names the classes: {", ".join(names)}', len(names) >= 5 and all(w in labels for w in names), labels)
     # (view_info may carry more, such as "rail": "tall" for the long numbers panel.)
     info = meta['view_info'][VIEW]
     c.check('the Reservoirs view is drawn by the reservoirs module (meta.view_info)',
@@ -219,13 +219,18 @@ def check_hover(c, page, features):
 def check_rail(c, page, base):
     u.open_site(page, base, HASH)
     statewide = u.text_of(page, '#nums')
-    c.check('statewide rail: the table of every lake and the Missouri River system storage',
+    c.check('statewide rail: the table of every lake and the storage of the Missouri River dams',
             'Reservoir levels' in statewide and 'Table Rock' in statewide and 'Lake of the Ozarks' in statewide
             and 'Missouri River reservoirs upstream' in statewide and 'million acre-feet' in statewide, statewide[:300])
     u.open_site(page, base, f'{HASH}&county=29213')
     taney = u.text_of(page, '#nums')
-    c.check('county rail (Taney): the lake table without the Missouri River block',
-            'Reservoir levels' in taney and 'Missouri River reservoirs upstream' not in taney, taney[:200])
+    c.check('county rail (Taney): its two lakes, without the Missouri River dams',
+            'Reservoir levels' in taney and 'Bull Shoals Lake' in taney and 'Table Rock Lake' in taney and 'Stockton' not in taney
+            and 'Missouri River reservoirs upstream' not in taney, taney[:200])
+    u.open_site(page, base, f'{HASH}&county=29027')
+    callaway = u.text_of(page, '#nums')
+    c.check('county rail (Callaway, no lake): the nearest lake and the Missouri River dams',
+            'Nearest: Mark Twain Lake' in callaway and 'Missouri River reservoirs upstream' in callaway, callaway[:200])
 
 
 def check_keyboard(c, page, base, features):

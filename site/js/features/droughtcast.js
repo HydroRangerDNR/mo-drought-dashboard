@@ -7,6 +7,7 @@
 //     In this view the card opens on the slider's week and follows the slider; elsewhere it opens on week 1.
 // Every word comes from the daily job (data/dcast/sites.json, written by pipeline/features/f_droughtcast.py); this
 // module only picks the week and draws. Nothing here moves the map or animates.
+import { refreshScrub } from '../chart-scrub.js';
 
 const VIEW = 'dcast';
 const PARAM = 'week';
@@ -14,10 +15,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const NAVY = '#1E3A62';
 const INK = '#1F2F45';
 const INK2 = '#4C5868';
-// The chart's four bands, driest at the bottom, each the same height so the three drought bands are easy to tell
-// apart. A percentile is placed inside its band in proportion; values above 60 sit at the top, because USGS trained
-// its model on low flows only and a higher forecast means just "no streamflow drought".
-const BANDS = [[0, 5, 'extreme'], [5, 10, 'severe'], [10, 20, 'moderate'], [20, 60, 'none']];
+// The forecast charts' four bands, driest at the bottom, each the same height so the three drought bands are easy to
+// tell apart. (Also used by the bottom chart of a county, js/dock/dcast.js.)
+export const BANDS = [[0, 5, 'extreme'], [5, 10, 'severe'], [10, 20, 'moderate'], [20, 60, 'none']];
 const TICK_WEEKS = [1, 4, 8, 13];
 
 let forecast = null; // data/dcast/sites.json
@@ -45,6 +45,16 @@ function weekFromLink(ctx) {
   return Number.isInteger(n) && n >= 1 && n <= weekCount() ? n : null;
 }
 
+// Where a percentile sits on the bands, from 0 (bottom) to 4 (top): its band, then its place inside that band. Values
+// above 60 sit at the top, because USGS trained its model on low flows only and a higher forecast means just "no
+// streamflow drought".
+export function bandPlace(percentile) {
+  const value = Math.min(Math.max(percentile, 0), 60);
+  const index = BANDS.findIndex(([, high]) => value < high || high === 60);
+  const [low, high] = BANDS[index];
+  return index + (value - low) / (high - low);
+}
+
 // ------------------------------------------------------------------ the week shown on the map
 // The color of every forecast streamgage for week n.
 function colorsFor(n) {
@@ -63,6 +73,7 @@ function showWeek(n, ctx) {
   label.textContent = info.slider_label;
   ctx.setPointColors(VIEW, colorsFor(n));
   ctx.state.setParam(PARAM, n);
+  refreshScrub();   // the box around this week in the bottom chart
   openCards.forEach((card) => {
     if (card.node.isConnected) {
       card.pick(n);
@@ -116,12 +127,13 @@ export async function setup(ctx) {
     return;
   }
   addStyles();
-  week = weekFromLink(ctx) || 1;
+  if (ctx.currentView() === VIEW) {
+    week = weekFromLink(ctx) || 1;
+  } else {
+    ctx.state.setParam(PARAM, null); // a link to another view that carries a week: the week belongs to this view
+  }
   if (ctx.map) {
     buildSlider(ctx);
-  }
-  if (ctx.currentView() !== VIEW) {
-    ctx.state.setParam(PARAM, null); // a link to another view that carries a week: the week belongs to this view
   }
   // A link whose week was changed by hand while this view is open: show that week, or put a valid week back.
   window.addEventListener('hashchange', () => {
@@ -195,7 +207,7 @@ function cardBody(site, followSlider) {
   const n = weekCount();
   const width = 300;
   const height = 116;
-  const left = 30;
+  const left = 58;   // room for the names of the bands
   const right = 6;
   const top = 4;
   const bottom = 16;
@@ -203,13 +215,7 @@ function cardBody(site, followSlider) {
   const column = (width - left - right) / n;
   const xOf = (i) => left + column * (i + 0.5);
 
-  // The height of a percentile: its band, then its place inside that band.
-  function yOf(percentile) {
-    const value = Math.min(Math.max(percentile, 0), 60);
-    const index = BANDS.findIndex(([, high]) => value < high || high === 60);
-    const [low, high] = BANDS[index];
-    return height - bottom - bandHeight * index - bandHeight * ((value - low) / (high - low));
-  }
+  const yOf = (percentile) => height - bottom - bandHeight * bandPlace(percentile);
 
   const box = document.createElement('div');
   box.className = 'dcast-card';
@@ -217,11 +223,10 @@ function cardBody(site, followSlider) {
     role: 'slider', 'aria-valuemin': 1, 'aria-valuemax': n, 'aria-label': forecast.card_title });
 
   BANDS.forEach(([, , key], index) => {
-    svg.append(svgElement('rect', { x: left, y: height - bottom - bandHeight * (index + 1), width: width - left - right,
-      height: bandHeight, fill: forecast.classes[key].color, 'fill-opacity': key === 'none' ? 0.35 : 0.5 }));
-  });
-  [[5, '5th'], [10, '10th'], [20, '20th']].forEach(([value, text]) => {
-    svg.append(svgText(text, { x: left - 4, y: yOf(value) + 3.5, 'text-anchor': 'end' }));
+    const y = height - bottom - bandHeight * (index + 1);
+    svg.append(svgElement('rect', { x: left, y, width: width - left - right, height: bandHeight,
+      fill: forecast.classes[key].color, 'fill-opacity': key === 'none' ? 0.35 : 0.5 }));
+    svg.append(svgText(forecast.classes[key].short, { x: left - 4, y: y + bandHeight / 2 + 3.5, 'text-anchor': 'end' }));
   });
   const marker = svgElement('rect', { y: top - 2, width: column, height: height - top - bottom + 4, fill: 'none',
     stroke: NAVY, 'stroke-width': 1.5, rx: 2 });

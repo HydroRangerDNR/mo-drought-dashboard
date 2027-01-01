@@ -2,12 +2,11 @@
 # A Drought tab map view that answers "how does today compare with every year since 1895?" for each county and
 # statewide. It ranks the latest month's Palmer index, and the 3-month and 12-month precipitation totals, against the
 # same month of every year since 1895 (NOAA NCEI Climate at a Glance, the service the notebook already uses for its
-# Palmer values), and counts drought weeks since 2000 (U.S. Drought Monitor, the service of section 3).
+# Palmer values). g_palmer.py writes the view's paragraph and numbers.
 #
 # The long histories change only when NOAA publishes a new month (about the 7th of each month). Every day one tiny
 # request asks NOAA for its newest month; the 348 history requests run only when that month is newer than the cached
-# history, or when the cached history is 30 days old. The Drought Monitor history since 2000 is kept for 30 days and
-# extended every day with the 64 weeks section 3 already downloads, so it adds no daily requests.
+# history, or when the cached history is 30 days old.
 
 RARE_VIEW = "rare"
 RARE_CAG = "https://www.ncei.noaa.gov/access/monitoring/climate-at-a-glance"
@@ -17,7 +16,7 @@ RARE_SERIES = {"pdsi": "pdsi/1",        # our name -> NOAA parameter / months in
                "pcp3": "pcp/3",         # precipitation total of the 3 months ending in the month of the key
                "pcp12": "pcp/12"}       # precipitation total of the 12 months ending in the month of the key
 RARE_HISTORY_DAYS = 30
-RARE_DM_START = dt.date(2000, 1, 1)     # the first week of U.S. Drought Monitor statistics
+RARE_TIME_BUDGET = 15 * 60              # seconds for the 348 history requests; about 90 when the service is well
 RARE_DRY_PALMER = -3                    # "very dry" in palmer_words; the chart shades statewide spells at or below it
 RARE_DRY_MONTHS = 3                     # a spell must last this many months in a row to be shaded
 RARE_SAME_DROUGHT_MONTHS = 12           # spells closer together than this share one label (1953-1957 is one drought)
@@ -92,10 +91,17 @@ def rare_cag_series(fips, series, last_year):
 
 def download_rare_history(last_year):
     """Palmer index and 3- and 12-month precipitation since 1895 for Missouri and every county: 348 small requests,
-    8 at a time (about 90 seconds)."""
+    8 at a time (about 90 seconds). A service that answers very slowly is given up on after RARE_TIME_BUDGET and asked again
+    the next day; the page keeps the month before."""
     jobs = [(fips, series) for fips in [STATE_FIPS] + county_fips() for series in RARE_SERIES]
+    deadline = time.time() + RARE_TIME_BUDGET
+
+    def one(job):
+        if time.time() > deadline:
+            raise RuntimeError("time budget used up")
+        return rare_cag_series(job[0], job[1], last_year)
     places = {}
-    for (fips, series), got in parallel(lambda job: rare_cag_series(job[0], job[1], last_year), jobs):
+    for (fips, series), got in parallel(one, jobs):
         if got and not isinstance(got, Exception):
             places.setdefault(fips, {})[series] = got
     complete = [f for f, s in places.items() if f != STATE_FIPS and len(s) == len(RARE_SERIES)]
@@ -121,35 +127,22 @@ def fetch_rare_history():
     return {"month": newest, "fetched": TODAY.isoformat(), "places": places}
 
 
-def rare_dm_weeks():
-    """Drought Monitor statistics of every Missouri county since 2000 (categorical shares, as section 3 reads them)
-    -> {fips: {week: worst category by the notebook's 10% rule}}."""
-    txt = http_get(USDM_COUNTY_API, {"aoi": "MO", "startdate": f"{RARE_DM_START:%m/%d/%Y}",
-                                     "enddate": f"{TODAY:%m/%d/%Y}", "statisticsType": 2}, expect="text", timeout=240)
-    df = pd.read_csv(io.StringIO(txt), dtype={"FIPS": str})
-    out = {}
-    for r in df.to_dict("records"):
-        week = dt.datetime.strptime(str(r["MapDate"]), "%Y%m%d").date().isoformat()
-        shares = [float(r[c]) for c in ("None", "D0", "D1", "D2", "D3", "D4")]
-        out.setdefault(str(r["FIPS"]).zfill(5), {})[week] = worst10(shares)
-    return out
-
-
-def fetch_rare_dm():
-    """Each county's worst Drought Monitor category for every week since 2000 (about 15 MB of text, a few seconds;
-    kept 30 days)."""
-    worst = rare_dm_weeks()
-    if len(worst) < 100:
-        raise RuntimeError(f"only {len(worst)} counties returned")
-    return {"worst": worst}
-
-
 run_source("rare_history", "How rare is this: Palmer index and precipitation since 1895 (NOAA NCEI)",
            fetch_rare_history)
-run_source("rare_dm", "How rare is this: Drought Monitor since 2000", fetch_rare_dm, keep_days=RARE_HISTORY_DAYS)
 RARE_MONTH = result("rare_history", "month")
 RARE_PLACES = result("rare_history", "places", {})
-RARE_DM = result("rare_dm", "worst", {})
+# The notebook asks NOAA for every county's newest value each day. NOAA can correct a month after this history was downloaded,
+# and a busy NOAA can leave some counties unanswered. So today's values replace the saved ones, and a county without an
+# answer today keeps its saved one: the two Palmer views never show two numbers, or one and none, for a county and month.
+if RARE_MONTH and RARE_MONTH == PALMER_MONTH:
+    for _fips in county_fips():
+        _saved = (RARE_PLACES.get(_fips) or {}).get("pdsi")
+        if not _saved or month_after(_saved["first"], len(_saved["values"]) - 1) != RARE_MONTH:
+            continue
+        if _fips in PALMER:
+            _saved["values"][-1] = PALMER[_fips]
+        elif _saved["values"][-1] is not None:
+            PALMER[_fips] = _saved["values"][-1]
 
 
 # ---------------------------------------------------------------- ranks against every year since 1895
@@ -233,105 +226,10 @@ def driest_on_record(s, key):
     return year, by_year[year]
 
 
-# ---------------------------------------------------------------- Drought Monitor weeks since 2000
-def dm_worst_by_week(fips):
-    """{week: worst category} since 2000: the cached history, extended with the weeks section 3 downloaded today.
-    Empty without the history, so 64 weeks are never shown as "since 2000"."""
-    if fips == STATE_FIPS:
-        return worst_county_by_week()
-    if not RARE_DM.get(fips):
-        return {}
-    weeks = dict(RARE_DM[fips])
-    for week, shares in DM_COUNTY.get(fips, {}).items():
-        weeks[week] = worst10(shares)
-    return weeks
-
-
-def worst_county_by_week():
-    """{week: the worst category of any county that week}, so statewide "weeks in drought" are the weeks with at
-    least one county in drought (the dashboard's "Counties in drought" rule)."""
-    out = {}
-    for c in COUNTIES:
-        for week, k in dm_worst_by_week(c["fips"]).items():
-            if k is not None:
-                out[week] = max(out.get(week, -1), k)
-    return out
-
-
-def drought_runs(weeks):
-    """(weeks in drought, weeks on record, longest run as (length, first week, last week), weeks in the current run)
-    where "in drought" is moderate drought or worse by the notebook's 10% rule (worst category D1 or higher)."""
-    dates = sorted(weeks)
-    in_drought_weeks, longest, run_start, run_len = 0, (0, None, None), None, 0
-    for d in dates:
-        k = weeks[d]
-        if k is not None and k >= 1:
-            in_drought_weeks += 1
-            run_start = run_start if run_len else d
-            run_len += 1
-            if run_len > longest[0]:
-                longest = (run_len, run_start, d)
-        else:
-            run_len = 0
-    return in_drought_weeks, len(dates), longest, run_len
-
-
-def run_text(longest):
-    """'44 weeks, 2025-2026': years only, which keeps the value column narrow enough for the labels beside it."""
-    length, first, last = longest
-    if not length:
-        return "No drought since 2000"
-    years = f"{first[:4]}" if first[:4] == last[:4] else f"{first[:4]}-{last[:4]}"
-    return f"{length} weeks, {years}"
-
-
 # ---------------------------------------------------------------- the right rail
 def short_month(key):
     """'Nov 2026'."""
     return f"{dt.date(int(key[:4]), int(key[5:7]), 1):%b %Y}"
-
-
-def rare_numbers(place):
-    """One table short enough to fit the rail without scrolling at 1280x800 (measured on the page): the Palmer value
-    with its rank, the driest year on record, the 3- and 12-month precipitation ranks (the months ending in the
-    latest month), and the Drought Monitor weeks since 2000."""
-    fips, name = place_fips(place), place_name(place)
-    head = head_html(f"How rare is this {'for' if place is None else 'in'} {name}")
-    pdsi = series_of(fips, "pdsi")
-    if not RARE_MONTH or not pdsi:
-        return panel_html(head, empty_html("No history from NOAA for this place yet. See Sources."))
-    v = value_in(pdsi, RARE_MONTH)
-    rank = rank_in_history(pdsi, RARE_MONTH)
-    record = driest_on_record(pdsi, RARE_MONTH)
-    month = f"{dt.date(2000, int(RARE_MONTH[5:7]), 1):%b}"
-    # Statewide this is NOAA's statewide index (its divisions weighted by area), not the plain county average of the
-    # Palmer view; the chart line under it says "NOAA statewide Palmer index".
-    rows = [(f"Palmer index, {short_month(RARE_MONTH)}", f"{v:+.2f}, {rank_text(rank)}" if is_num(v) else NA,
-             is_rare_dry(rank)),
-            (f"Driest {month} since {RARE_FIRST_YEAR}", f"{record[0]} ({record[1]:+.2f})" if record else NA, False)]
-    for series, months in (("pcp3", 3), ("pcp12", 12)):
-        s = series_of(fips, series)
-        total, total_rank = value_in(s, RARE_MONTH), rank_in_history(s, RARE_MONTH)
-        text = f"{inches(total)}, {rank_text(total_rank)}" if is_num(total) else NA
-        rows.append((f"{months}-month precipitation", text, is_rare_dry(total_rank)))
-    rows += drought_monitor_rows(fips)
-    rule = small_html(RED_RULE) if any(r[2] for r in rows) else ""
-    return panel_html(head, rows_html(rows), rule)
-
-
-def drought_monitor_rows(fips):
-    """Drought Monitor weeks since 2000. Statewide counts the weeks with drought in any county, and leaves out the
-    current run so the statewide panel (shorter, under a longer takeaway) fits too."""
-    weeks = dm_worst_by_week(fips)
-    label = "Any drought since 2000" if fips == STATE_FIPS else "In drought since 2000"
-    if not weeks:
-        return [(label, NA, False)]
-    in_drought_weeks, total, longest, current = drought_runs(weeks)
-    rows = [(label, f"{round(100 * in_drought_weeks / total)}% of {total:,} weeks", False),
-            ("Longest run", run_text(longest), False)]
-    if current and fips != STATE_FIPS:
-        rows.append(("Current run", f"{current} weeks" if current > 1 else "1 week", False))
-    return rows
 
 
 def rare_chart_title(place):
@@ -406,7 +304,7 @@ def rare_chart():
 
 
 # ---------------------------------------------------------------- the map view, legend and Sources rows
-def hover_line(rank):
+def rare_hover_line(rank):
     """The county tooltip's line in this view (site/js/features/rare.js): '3rd driest November since 1895'."""
     if rank is None or not RARE_MONTH:
         return NA
@@ -420,7 +318,7 @@ def rare_view_file():
     for fips in county_fips():
         s = series_of(fips, "pdsi")
         rank = rank_in_history(s, RARE_MONTH) if s and RARE_MONTH else None
-        by_fips[fips], hover[fips] = rare_class(rank), hover_line(rank)
+        by_fips[fips], hover[fips] = rare_class(rank), rare_hover_line(rank)
     return {"classes": [[c, l] for c, l in RARE_CLASSES], "fips": by_fips, "hover": hover}
 
 
@@ -440,23 +338,18 @@ def rare_history_latest():
     return pd.Period(RARE_MONTH, "M").end_time.date(), 42, month_name(RARE_MONTH)
 
 
-def rare_dm_latest():
-    weeks = sorted(dm_worst_by_week(STATE_FIPS))
-    return (weeks[-1], 9, f"Weeks since 2000 to {day_text(weeks[-1])}") if weeks else (None, 9, NA)
-
-
 add_view("Drought", RARE_VIEW, "How rare is this", "counties", classes=RARE_CLASSES, after="eddi", module="rare")
 add_file(f"views/{RARE_VIEW}.json", rare_view_file())
-# Without NOAA's history there is no chart of its own, so the view keeps the Drought topic's chart and its lines.
-add_view_panels(RARE_VIEW, rare_numbers, chart_title=rare_chart_title if RARE_MONTH else None,
+# Without NOAA's history the chart says that there is none.
+# The numbers are g_palmer.py's (rare_card).
+add_view_panels(RARE_VIEW, lambda place: "", chart_title=rare_chart_title if RARE_MONTH else None,
                 chart_note=(lambda place: RARE_CHART_NOTE) if RARE_MONTH else None)
 add_legend(RARE_VIEW, rare_legend())
 if RARE_MONTH:
     # a file of its own (charts/rare_palmer.json), loaded only when the view opens: 132 years for 116 places
     add_chart("rare_palmer", rare_chart(), views=(RARE_VIEW,), own_file=True)
+else:
+    add_file("charts/rare_palmer.json", {"weeks": [], "places": {}})     # the view's chart reads it and says there is none
 add_source(("rare_history",), "How rare is this: Palmer index and precipitation since 1895",
            "National Oceanic and Atmospheric Administration, National Centers for Environmental Information, Climate "
            "at a Glance (county and statewide time series)", "Monthly", rare_history_latest)
-add_source(("rare_dm",), "How rare is this: Drought Monitor weeks since 2000",
-           "U.S. Drought Monitor: National Drought Mitigation Center (University of Nebraska-Lincoln), U.S. Department "
-           "of Agriculture, National Oceanic and Atmospheric Administration", "Weekly", rare_dm_latest)

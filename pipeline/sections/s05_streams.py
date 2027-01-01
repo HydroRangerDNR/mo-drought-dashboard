@@ -44,7 +44,8 @@ def site_title(name):
         low = "near" if w.lower() == "nr" else w.lower()
         words.append(low if i > 0 and low in SMALL_WORDS else
                      w[:1].upper() + w[1:].lower() if (w.isupper() or w.islower()) else w)
-    return " ".join(words)
+    # GitHub version: the department's own name, and "above", which the USGS shortens to "AB"
+    return re.sub(r"(?<=\w) Ab\b", " above", " ".join(words)).replace("Modnr", "MoDNR")
 
 
 def site_county(counties, info):
@@ -60,25 +61,30 @@ def flow_statistics(site_ids):
     """Day-of-year flow percentiles (5th..95th) per gage, cached; each gage is refreshed every 30 days. The legacy
     USGS statistics service answers 10 gages per request; gages it misses use the newer statistics API."""
     cache = load_cache("flow_stats.json") or {}
-    need = [s for s in site_ids if (TODAY - to_date(cache.get(s, {}).get("fetched", "2000-01-01"))).days >= 30]
+    # GitHub version: "all" marks gages asked for with every statistic (see below); the others are asked again once.
+    need = [s for s in site_ids if (TODAY - to_date(cache.get(s, {}).get("fetched", "2000-01-01"))).days >= 30
+            or not cache.get(s, {}).get("all")]
     nums = [s.split("-", 1)[1] for s in need]
     for i in range(0, len(nums), 10):
         try:
             txt = http_get(USGS_LEGACY_STATS, {"format": "rdb", "sites": ",".join(nums[i:i + 10]), "statReportType": "daily",
-                                               "statTypeCd": "P05,P10,P25,P50,P75,P90,P95", "parameterCd": "00060"},
+                                               # asked for by name, the 90th percentile comes back blank for every gage
+                                               "statTypeCd": "all", "parameterCd": "00060"},
                            expect="text", timeout=240, tries=2)
         except (RuntimeError, ValueError) as e:     # the newer API below covers these gages
             log("  legacy statistics request failed:", str(e)[:120])
             continue
         lines = [l for l in txt.splitlines() if l and not l.startswith("#")]
         header = lines[0].split("\t") if lines else []
+        fresh = {}      # GitHub version: a new answer replaces the saved one (setdefault below kept the old values)
         for line in lines[2:]:
             r = dict(zip(header, line.split("\t")))
-            rec = cache.setdefault("USGS-" + r["site_no"], {"doy": {}, "years": 0})
+            rec = fresh.setdefault("USGS-" + r["site_no"], {"doy": {}, "years": 0, "all": True})
             rec["fetched"] = TODAY.isoformat()
             key = f"{int(r['month_nu']):02d}-{int(r['day_nu']):02d}"
             rec["doy"].setdefault(key, [float(r[f"p{p:02d}_va"]) if r.get(f"p{p:02d}_va") else None for p in PCTS])
             rec["years"] = max(rec["years"], int(r.get("count_nu") or 0))
+        cache.update(fresh)
     missing = [s for s in need if cache.get(s, {}).get("fetched") != TODAY.isoformat()][:60]
 
     def newer_api(sid):
@@ -96,7 +102,7 @@ def flow_statistics(site_ids):
         return {"doy": doy, "years": years, "fetched": TODAY.isoformat()}
     for sid, r in parallel(newer_api, missing, workers=3):
         if not isinstance(r, Exception):   # a failed request is retried on the next run
-            cache[sid] = r
+            cache[sid] = {**r, "all": True}
     save_cache("flow_stats.json", cache)
     return cache
 

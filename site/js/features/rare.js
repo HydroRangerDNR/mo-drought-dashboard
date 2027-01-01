@@ -1,11 +1,8 @@
-// How rare is this (feature F5). While its map view is on screen:
-//   - the county tooltip says where the county's Palmer index for the latest month ranks among the same month of every
-//     year since 1895 ("3rd driest November since 1895"); those lines come with the view's file (views/rare.json,
-//     "hover"), written by pipeline/features/f_rare.py;
-//   - a block in the right card (#data-extra, or a floating box of its own before the page has that card) gives the
-//     context: one bar for the same month of every year with this year outlined and the Palmer scale's bands behind
-//     them, how many years were this dry (or wet) and when it last happened, the Palmer scale in plain words with the
-//     years counted on each step, and the same month in past Missouri droughts.
+// How rare is this (feature F5). While its map view is on screen, a block in the right card (#data-extra, or a floating
+// box of its own before the page has that card) gives the context: one bar for the same month of every year with this
+// year outlined and the Palmer scale's bands behind them, how many years were this dry (or wet) and when it last
+// happened, the Palmer scale in plain words with the years counted on each step, and the same month in past Missouri
+// droughts.
 // Every number in the block is counted here from the view's chart file (charts/rare_palmer.json, the same file the
 // page's Palmer chart loads, so it is no second download), for the selected county or for Missouri.
 // The page draws the view, its legend, rail and chart itself.
@@ -43,7 +40,6 @@ const SINCE = 1950;        // past droughts listed: the ones that began in or af
 let ctx = null;
 let chart = null;          // charts/rare_palmer.json once loaded
 let classes = null;        // views/rare.json "classes": [[color, label], ...]
-let hoverLines = null;     // fips -> tooltip line
 let names = {};            // fips -> county name (places.json)
 let block = null;          // the block now on the page
 let picked = null;         // a year the reader picked (a bar, a past drought, the "last" year), or null for the latest
@@ -431,11 +427,6 @@ function addStyleSheet() {
   document.head.append(link);
 }
 
-function countyText({ kind, properties }) {
-  const line = kind === 'county' && hoverLines ? hoverLines[properties.fips] : null;
-  return line ? { title: properties.county_name, line } : null;
-}
-
 export function setup(context) {
   ctx = context;
   addStyleSheet();
@@ -452,7 +443,6 @@ export async function onView(viewKey, context) {
   ctx = context;
   active = context.active;
   if (!active) {
-    context.setHoverText(null);
     removeBlock();
     return;
   }
@@ -461,13 +451,11 @@ export async function onView(viewKey, context) {
   // The same files the map view and the page's chart load, so this is no second download.
   const [file, palmer, places] = await Promise.all([context.data.optional(info.file),
     chartFile ? context.data.optional(chartFile) : null, context.data.optional('places.json')]);
-  hoverLines = (file && file.hover) || {};
   classes = (file && file.classes) || null;
   chart = palmer && palmer.weeks && palmer.places ? palmer : null;
   Object.entries(places || {}).forEach(([fips, p]) => { names[fips] = p.county_name; });
   // The reader may have left the view while the files loaded.
   if (context.currentView() === viewKey) {
-    context.setHoverText(countyText);
     draw();
   }
 }

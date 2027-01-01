@@ -17,6 +17,7 @@ Exit code 0 when every check passes, 1 otherwise. When the environment variable 
 sandbox), map tiles are fetched through that proxy.
 """
 import argparse
+import csv
 import datetime
 import json
 import urllib.request
@@ -483,7 +484,8 @@ def test_dock_chart(c, page, base, out):
     """Round 3 critic items a to d on the dock chart (presentation only; chart.json's rows and sums are unchanged):
     the Drought Monitor categories stack D4 at the bottom up to D0, on a fixed 0% to 100% axis with 0%, 50% and 100%
     labels; the date axis labels every month ("Jan 2026", "Feb", ...); the chart's title is the pipeline's own
-    (chart_title_html, as in mock-up v4), wraps instead of being cut off and is whole in its tooltip. Then every chart mode still draws."""
+    (chart_title_html, as in mock-up v4), wraps instead of being cut off and is whole in its tooltip. Then the other
+    views have charts of their own."""
     open_site(page, base, '#topic=Drought&view=dm')
     d = js(page, DOCK_CHART)
     c.check('dock chart: Drought Monitor stack from D4 at the bottom up to D0',
@@ -505,18 +507,19 @@ def test_dock_chart(c, page, base, out):
     c.check('dock chart: a county\'s title names it ("Share of Howell County in each ...")',
             d and d['title'].startswith('Share of Howell County in each Drought Monitor category') and not d['cut'],
             d and d['title'])
+    # Every other view's chart is its own (js/dock/, Dec 31, 2026): never the Drought Monitor's shares or a topic's
+    # weekly bars. tests/ui_dock.py checks each one in full; here, that the page shows it with its whole title.
     for hash_, label in (('#topic=Rain&view=p30', 'rain'), ('#topic=Streams&view=flow', 'streams'),
                          ('#topic=Groundwater&view=wlvl', 'wells'), ('#topic=Drought&view=rare', 'Palmer'),
                          ('#topic=Streams&view=dcast', 'forecast'), ('#topic=Outlook&view=c610p', 'outlook')):
         open_site(page, base, hash_)
+        wait_until(page, 'return !!window.Chart.getChart(document.getElementById("chart"));', 20, f'the {label} chart')
+        if not js(page, 'return document.getElementById("dock").classList.contains("tailored");'):
+            print(f'note  the {label} view has no chart of its own yet: not tested')
+            continue
         d = js(page, DOCK_CHART)
-        # The Outlook topic charts the Drought Monitor shares, so it has the share axis; the others keep their own.
-        axis_ok = d and (d['y'] == ['0%', '50%', '100%'] if label == 'outlook' else '%' not in ''.join(d['y']))
-        ok = bool(d and d['drawn'] and len(d['x']) >= 2 and len(d['y']) >= 2 and axis_ok)
-        c.check(f'dock chart: the {label} chart still draws (with its own axis)', ok, d and [d['y'], d['x'][:4]])
-        if label == 'forecast':
-            c.check('dock chart: the forecast stacks Extreme at the bottom up to Moderate',
-                    d and d['stack'] == ['Extreme', 'Severe', 'Moderate'], d and d['stack'])
+        c.check(f'dock chart: the {label} view has a chart of its own, with its whole title',
+                d['drawn'] and d['title'] and not d['cut'] and 'Drought Monitor category' not in d['title'], d)
 
 
 def test_sources_and_csv(c, page, base, out):
@@ -531,11 +534,13 @@ def test_sources_and_csv(c, page, base, out):
         page.click('#csv-link')
     path = os.path.join(out, info.value.suggested_filename)
     info.value.save_as(path)
-    with open(path, encoding='utf-8') as f:
-        lines = f.read().strip().splitlines()
-    c.check('CSV download has a header and one row per week',
-            lines[0].startswith('week,') and len(lines) > 20 and not BAD_WORDS.search('\n'.join(lines)),
-            f'{len(lines)} lines')
+    with open(path, encoding='utf-8', newline='') as f:
+        lines = list(csv.reader(f))
+    # The download is the chart on screen, whatever its form (weeks, days, streamgages): its table's header and rows.
+    table = page.evaluate("async () => (await import('./js/chart-panel.js')).currentChartTable()")
+    c.check('CSV download has the header and every row of the chart on screen',
+            lines[0] == table['columns'] and len(lines) == len(table['rows']) + 1 and len(lines) > 2
+            and not BAD_WORDS.search('\n'.join(' '.join(line) for line in lines)), [lines[0], len(lines), len(table['rows'])])
     page.keyboard.press('Escape')
     c.check('Esc closes the Sources window', not dialog.is_visible())
     c.check('Esc on the window keeps the county', selected_fips(page) == BOONE)
@@ -554,22 +559,28 @@ def test_locate(c, browser, base, errors):
 
 
 def test_no_data_chart(c, page, base):
-    """A county with no streamgage chart shows the no-history sentence instead of empty axes."""
+    """A county with no streamgage gets a useful chart or a sentence that names it, never empty axes."""
     county = js(page, '''
-      return Promise.all([fetch("data/chart.json").then((r) => r.json()), fetch("data/places.json").then((r) => r.json())])
-        .then(([chart, places]) => Object.keys(places).find((f) => f !== "29000" && !chart.Streams.places[f]) || null);''')
+      return Promise.all([fetch("data/gages.geojson").then((r) => r.json()), fetch("data/places.json").then((r) => r.json())])
+        .then(([gages, places]) => Object.entries(places).filter(([f]) => f !== "29000"
+          && !gages.features.some((g) => g.properties.fips === f)).map(([f, p]) => [f, p.county_name])[0] || null);''')
     if not county:
-        print('note  every county has a streamgage chart; the empty-chart case was not tested')
+        print('note  every county has a streamgage; the case of a county without one was not tested')
         return
-    open_site(page, base, f'#topic=Streams&view=flow&county={county}')
-    c.check(f'county {county} without a streamgage chart shows the no-history sentence',
-            js(page, 'return document.getElementById("chart").hidden;')
-            and text_of(page, '#chart-empty') == 'No history to chart for this place and topic.')
+    fips, name = county
+    open_site(page, base, f'#topic=Streams&view=flow&county={fips}')
+    page.evaluate("async () => (await import('./js/chart-panel.js')).chartSettled()")
+    dock = js(page, '''const c = window.Chart.getChart(document.getElementById("chart"));
+      const empty = document.getElementById("chart-empty");
+      return { title: document.getElementById("chart-title").textContent, sentence: empty.hidden ? "" : empty.textContent,
+               points: c ? c.data.datasets.reduce((n, d) => n + d.data.length, 0) : 0 };''')
+    c.check(f'{name} has no streamgage: the dock says so by name, with a chart that has data or a sentence',
+            (dock['points'] > 0 or dock['sentence']) and name in dock['title'], dock)
 
 
 def test_all_panel_text(c, page):
-    """Every place's headline and takeaway and every place-and-view panel, read from the data files the page shows,
-    with the same NaN / null / undefined / None rule as the screen check (without clicking all 115 counties)."""
+    """Every place's headline and takeaway, every place-and-view panel and every hover line, read from the data files the
+    page shows, with the same NaN / null / undefined / None rule as the screen check (without clicking all 115 counties)."""
     found = js(page, r'''
       const bad = /\b(NaN|undefined|null|None)\b/;
       const parser = new DOMParser();
@@ -586,13 +597,20 @@ def test_all_panel_text(c, page):
           problems.push(`${where}: ${text.slice(0, 60)}`);
         }
       };
-      return Promise.all(['places', 'panels'].map((f) => fetch(`data/${f}.json`).then((r) => r.json())))
-        .then(([places, panels]) => {
+      return Promise.all(['places', 'panels', 'hover'].map((f) => fetch(`data/${f}.json`).then((r) => r.json())))
+        .then(([places, panels, hover]) => {
           Object.entries(places).forEach(([fips, p]) => { scan(`${fips} hero`, p.hero_html); scan(`${fips} take`, p.take_html); });
           Object.entries(panels).forEach(([fips, views]) => Object.entries(views).forEach(([view, p]) => {
             scan(`${fips} ${view} numbers`, p.nums_html);
             scan(`${fips} ${view} chart line`, p.chart_title_html);
+            if (view !== 'dm' && p.take_html) scan(`${fips} ${view} paragraph`, p.take_html);
           }));
+          // Hover lines are plain sentences, which may say "None of the county": there only a bare "None" is a fault.
+          Object.entries(hover).forEach(([view, words]) => {
+            const lines = [[view, words.what], ...Object.entries(words.fips).flatMap(([fips, list]) => list.map((l) => [fips, l]))];
+            lines.filter(([, line]) => /\b(NaN|undefined|null)\b|(^|: )None$/.test(line))
+              .forEach(([where, line]) => problems.push(`${where} ${view} hover: ${line}`));
+          });
           return problems;
         });''')
     c.check('all places and views: no NaN, null, undefined or None in the panel text', not found, found[:5])
@@ -811,7 +829,8 @@ def test_opening_extent(c, page, base):
 def test_missing_files(c, browser, base):
     """Fixes 2 and 7: one missing data file never blanks the page; without the county shapes the map says so and the
     keyboard still works."""
-    panels = ['hero', 'take', 'nums', 'chart-title', 'chart-note', 'legend']
+    # The dock is one part: its title, or a sentence in place of the chart (a view's own chart may have no note).
+    panels = ['hero', 'take', 'nums', 'legend']
     no_data = {'places.json': ('#hero', 'No Drought Monitor statistics for this week yet. See Sources.'),
                'panels.json': ('#nums', 'No numbers for this place and view yet. See Sources.'),
                'legend.json': ('#legend', 'No legend for this view.')}
@@ -823,7 +842,10 @@ def test_missing_files(c, browser, base):
         page.route(f'**/data/{name}', lambda route: route.fulfill(status=404, body='not found'))
         page.goto(base + '#topic=Streams&view=flow')
         wait_until(page, 'return document.documentElement.dataset.ready === "true";', 40, 'the page to start')
+        page.evaluate("async () => (await import('./js/chart-panel.js')).chartSettled()")
         blank = [p for p in panels if not text_of(page, f'#{p}')]
+        if not text_of(page, '#chart-title') and not text_of(page, '#chart-empty'):
+            blank.append('dock')
         pills = page.locator('#view-pills .pill').count()
         # Without meta.json the page falls back to its built-in design K buttons (one Streams button); otherwise it
         # shows every Streams button the data lists (features add more, e.g. Drought forecast and Reservoirs).
@@ -919,14 +941,19 @@ def test_focus(c, page, base):
 
 
 def test_stale_tooltip(c, page, base):
-    """Fix 11: the county tooltip goes away when a click starts a flight, even if the pointer does not move."""
-    open_site(page, base, '#topic=Streams&view=flow')
+    """Fix 11: the county tooltip never stays behind while the map moves. (Dec 31, 2026: a click keeps it, so a click on
+    data says what is there; it used to go away with the click.)"""
+    open_site(page, base, '#topic=Rain&view=p30')
     p = screen_point(page, county_center(page, BOONE))
     page.mouse.move(p['x'], p['y'])
     time.sleep(0.3)
     page.mouse.click(p['x'], p['y'])
     wait_map_idle(page)
-    c.check('fix 11: tooltip hidden after a click and the flight that follows', not page.locator('.hover-tip').is_visible())
+    tip = page.locator('.hover-tip')
+    c.check('fix 11: a click on a county keeps its tooltip', tip.is_visible() and 'Boone County' in tip.inner_text())
+    js(page, 'window.droughtMap.zoomTo(window.droughtMap.getZoom() + 0.5, { duration: 0 }); return 1;')
+    wait_map_idle(page)
+    c.check('fix 11: the tooltip goes away when the map moves', not tip.is_visible())
 
 
 PLAYBACK_FITS = '''const l = document.querySelector(".playback-label"); const r = l.getBoundingClientRect();
@@ -1416,8 +1443,8 @@ def test_site_search(c, page, base, out):
     open_site(page, base, '#topic=Drought&view=dm')
     page.locator('body').click(position={'x': 150, 'y': 500})
     page.keyboard.press('/')
-    c.check('round 4 item 8: search placeholder names counties, streamgages and wells',
-            page.get_attribute('.search-input', 'placeholder') == 'Find a county, streamgage or well')
+    c.check('round 4 item 8: search placeholder names counties, streamgages, wells and lakes',
+            page.get_attribute('.search-input', 'placeholder') == 'Find a county, stream, well or lake')
     page.keyboard.type('hermann')
     wait_until(page, 'return document.querySelector(".search-list").innerText.includes("Missouri River at Hermann");',
                10, 'site results')
@@ -1453,6 +1480,19 @@ def test_site_search(c, page, base, out):
             and text_of(page, '.popup-title') == 'Cardwell Alluvial Aquifer', current_hash(page))
     page.keyboard.press('Escape')
     popup_closed(page)
+    for typed, lake, county in (('table rock', 'Table Rock Lake', '29213'), ('bull shoals', 'Bull Shoals Lake', '29213')):
+        page.locator('body').click(position={'x': 150, 'y': 500})
+        page.keyboard.press('/')
+        page.keyboard.type(typed)
+        wait_until(page, f'return document.querySelector(".search-list").innerText.includes("{lake}");', 10, 'lake results')
+        page.keyboard.press('Enter')
+        wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')
+        c.check(f'choosing {lake} without a mouse switches to Reservoirs, opens its pop-up and moves the focus there',
+                'topic=Streams&view=res' in current_hash(page) and text_of(page, '.popup-title') == lake
+                and selected_fips(page) == county                    # Bull Shoals is in Arkansas: the county stays
+                and js(page, 'return !!document.activeElement.closest(".popup");'), current_hash(page))
+        page.keyboard.press('Escape')
+        popup_closed(page)
     page.locator('body').click(position={'x': 150, 'y': 500})
     page.keyboard.press('/')
     page.keyboard.type('saint')

@@ -130,9 +130,14 @@ def test_point_view(c, u, browser, base, out, errors):
     c.check('v2: page 2 of a point pop-up is its county', u.text_of(page, '.popup-title') == 'Boone County')
     page.screenshot(path=f'{out}/v2-point-popup.png')
     c.check('v2: clicks on points never move the map', u.camera(page) == start)
-    c.check('v2: rail lines show under the takeaway for the selected place',
-            u.js(page, 'const r = document.querySelector("#take .rail-lines"); return r ? r.innerText : "";')
-            == 'Test rail line for Boone County.')
+    # The rail lines (drought statements) are about drought as a whole: the Drought Monitor view shows them, a view about
+    # one dataset does not (Dec 31, 2026).
+    lines = 'const r = document.querySelector("#take .rail-lines"); return r ? r.innerText : "";'
+    c.check('v2: rail lines are left out on a view about its own dataset', u.js(page, lines) == '')
+    page.keyboard.press('Escape')
+    pick_view(u, page, 'dm')
+    c.check('v2: rail lines show under the takeaway for the selected place', u.js(page, lines) == 'Test rail line for Boone County.')
+    pick_view(u, page, fx.POINTS_KEY)
 
     q = u.screen_point(page, BULL_SHOALS)
     page.mouse.click(q['x'], q['y'])
@@ -177,6 +182,8 @@ def test_counties_view(c, u, browser, base, out, errors):
         time.sleep(0.3)
     c.check('v2: points and counties views are preloaded after the first map is drawn', ready)
     chart = chart_facts(u, page)
+    c.check('v2: rail lines for statewide (two lines)',
+            u.js(page, 'return document.querySelectorAll("#take .rail-lines > div").length;') == 2)
     pick_view(u, page, fx.COUNTIES_KEY)
     shown = layer_state(u, page, f'view-{fx.COUNTIES_KEY}')
     old = layer_state(u, page, 'view-dm')
@@ -202,8 +209,6 @@ def test_counties_view(c, u, browser, base, out, errors):
     c.check('v2: the counties view chart: yearly stacked bars',
             facts and facts['type'] == 'bar' and facts['label'].startswith('Yearly chart: Test moderate, Test high'),
             json.dumps(facts)[:200])
-    c.check('v2: rail lines for statewide (two lines)',
-            u.js(page, 'return document.querySelectorAll("#take .rail-lines > div").length;') == 2)
     page.screenshot(path=f'{out}/v2-counties-view.png')
     start = u.camera(page)
     boone = u.county_center(page, '29019')
@@ -498,6 +503,11 @@ def test_installable_app(c, u, browser, base, out, errors):
         missing = [f for f in wanted if f not in stored['data']]
         c.check(f'v2 app: round 4: the Drought forecast, Compare list, charts and {len(lakes)} lake records are stored '
                 'after one visit', not missing and len(lakes) >= 13 and charts, missing)
+        # Dec 31, 2026: and the data of every view's own chart (meta.dock_files) and the map's hover words.
+        dock = u.js(page, 'return fetch("data/meta.json").then((r) => r.json()).then((m) => m.dock_files || []);')
+        missing = [f for f in ['hover.json'] + dock if f not in stored['data']]
+        c.check(f'v2 app: the {len(dock)} files of the views\' charts and the hover words are stored after one visit',
+                dock and not missing, missing[:5])
         # A streamgage record opened while online is kept for offline use.
         u.js(page, f'return fetch("data/hydro/{u.HINKSON}.json").then((r) => r.ok);')
 
@@ -569,8 +579,8 @@ def test_installable_app(c, u, browser, base, out, errors):
                            ' return !!b && b.textContent.trim() === "Compare";', 15, 'the Compare button')
         c.check('v2 app: round 4: offline, the Compare button is there', True)
         u.js(page, 'location.hash = "#topic=Drought&view=rare"; return 1;')
-        u.wait_until(page, 'const c = Chart.getChart(document.getElementById("chart"));'
-                           ' return !!c && c.config.type === "line";', 15, 'the How rare chart')
+        u.wait_until(page, 'return document.documentElement.dataset.view === "rare"'
+                           ' && !!Chart.getChart(document.getElementById("chart"));', 15, 'the How rare chart')
         c.check('v2 app: round 4: offline, the How rare is this chart draws', True)
         u.js(page, 'location.hash = "#topic=Streams&view=res"; return 1;')
         u.wait_until(page, 'return window.droughtMap.queryRenderedFeatures({ layers: ["view-res"] }).length > 0;', 20,
@@ -844,19 +854,20 @@ def rail(u, page):
 
 
 def test_rail(c, u, browser, base, out, errors):
-    """Round 4 item 1: a "tall" view's numbers take the chart's space; an overflowing rail panel shows it scrolls, can
-    be scrolled with the keyboard and fades at the bottom while more is below; a panel that fits is unchanged."""
+    """Round 4 item 1: an overflowing rail panel shows it scrolls, can be scrolled with the keyboard and fades at the
+    bottom while more is below; a panel that fits is unchanged. (A "tall" view, such as Plan indices, used to hide the
+    chart to give its numbers the room; since Dec 31, 2026 every view has a chart of its own, that one too.)"""
     page = u.new_page(browser, u.DESKTOP, errors)
     u.open_site(page, base, '#topic=Drought&view=plan')
+    drawn = 'const c = Chart.getChart(document.getElementById("chart")); return !!c && c.width > 100;'
+    u.wait_until(page, drawn, 10, 'the Plan indices chart')
     facts = rail(u, page)
-    c.check('round 4: a "tall" view (Plan indices) hides the chart line, chart and note; the numbers get their space',
-            facts['tall'] and not facts['chart'] and not facts['title']['shown'] and not facts['note']['shown']
-            and facts['nums']['height'] > 400, facts)
+    c.check('round 4: a "tall" view (Plan indices) marks its data card and keeps its chart and title',
+            facts['tall'] and facts['chart'] and facts['title']['shown'], facts)
     pick_view(u, page, 'dm')
     facts = rail(u, page)
-    drawn = u.js(page, 'const c = Chart.getChart(document.getElementById("chart")); return !!c && c.width > 100;')
-    c.check('round 4: leaving the tall view brings the chart line, chart and note back, with the chart drawn',
-            not facts['tall'] and facts['chart'] and facts['title']['shown'] and drawn, facts)
+    c.check('round 4: leaving the tall view unmarks the card, with that view\'s chart drawn',
+            not facts['tall'] and facts['chart'] and facts['title']['shown'] and u.js(page, drawn), facts)
     # Long and short text in the numbers panel (as a view with many rows, and one with few).
     u.js(page, '''document.getElementById('nums').innerHTML = Array.from({ length: 40 }, (_, i) =>
       `<div>Row ${i + 1}</div>`).join(''); return 1;''')
@@ -1010,6 +1021,8 @@ def test_preload_and_fonts(c, u, browser, base, out, errors):
     """Round 4 items 7 and 8: after the first map, the other views and the views' own data are loaded in idle moments
     (the Drought forecast data among them); the unused weight-600 font file is neither preloaded nor fetched."""
     page = u.new_page(browser, u.DESKTOP, errors)
+    asked = []   # (the browser's own list of resources stops at 250, which the map tiles alone can fill)
+    page.on('request', lambda request: asked.append(request.url))
     u.open_site(page, base, '#topic=Drought&view=dm')
     views = u.js(page, '''return fetch("data/meta.json").then((r) => r.json()).then((m) => m.view_buttons
       .map((b) => b.key).filter((k) => !["flow", "wlvl", "wtr"].includes(k)));''')
@@ -1018,13 +1031,20 @@ def test_preload_and_fonts(c, u, browser, base, out, errors):
     while time.time() < end and not ready:
         ready = u.js(page, f'return {json.dumps(views)}.every((k) => !!window.droughtMap.getLayer("view-" + k));')
         time.sleep(0.5)
-    fetched = u.js(page, '''return performance.getEntriesByType("resource").map((e) => e.name)
-      .filter((n) => n.includes("/data/")).map((n) => n.split("/data/")[1]);''')
+    fetched = [url.split('/data/')[1] for url in asked if '/data/' in url]
     c.check('round 4: every view\'s file is loaded and its layer added in idle moments after the first map',
             ready, views)
-    c.check('round 4: the Drought forecast data and the Compare list are loaded in idle moments; a chart in a file '
-            'of its own stays on demand', all(f in fetched for f in ('dcast/sites.json', 'compare/index.json'))
-            and not any(f.startswith('charts/') for f in fetched), sorted(fetched)[:12])
+    c.check('round 4: the Drought forecast data and the Compare list are loaded in idle moments',
+            all(f in fetched for f in ('dcast/sites.json', 'compare/index.json')), sorted(fetched)[:12])
+    # Dec 31, 2026: every view's own chart (js/dock/) with its files too, so a chart shows at once.
+    end = time.time() + 180   # drawing each view once out of sight takes long without a graphics card
+    modules = u.js(page, "return import('./js/dock/index.js').then((m) => [...new Set(Object.values(m.DOCK_CHARTS))]);")
+    waiting = modules
+    while time.time() < end and waiting:
+        waiting = [m for m in modules if not any(url.endswith(f'/js/dock/{m}.js') for url in asked)]
+        u.js(page, 'return 1;')   # lets Playwright hand over the requests made meanwhile
+        time.sleep(0.5)
+    c.check('every view\'s chart is loaded in idle moments', not waiting, waiting)
     fonts = u.js(page, '''return { preload: [...document.querySelectorAll('link[rel=preload]')].map((l) => l.href),
       fetched: performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.includes("/fonts/")) };''')
     c.check('round 4: the weight-600 font file is neither preloaded nor fetched (weight 600 uses the 700 file)',

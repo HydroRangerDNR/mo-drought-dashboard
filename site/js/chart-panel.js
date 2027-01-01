@@ -1,23 +1,29 @@
-// The chart in the bottom dock (Chart.js). Like the Dashboards serial chart it replaces: stacked bars, one color per
-// series, no legend, about five value ticks, month labels on the date axis ("2026" at January, then "Mar", "May",
-// ...), a tooltip with the series, week and value, and a vertical cursor line.
-// Which data: the current map view's chart when meta.chart_view_data names one, otherwise the topic's
-// (meta.chart_topic_data; the Outlook topic charts the Drought data). A chart is read from chart.json, or, when
-// meta.chart_files names a file of its own for it, from that file, loaded when first shown. A chart may also ask for
-// lines ("type": "line"), months or years in place of weeks ("x"), and shaded periods with a small label ("marks",
-// such as the 1954 and 2012 droughts). A long record (back to 1895) gets year or decade labels spaced to fit the
-// chart, and is drawn without animation and with Chart.js's line thinning, so it stays quick. A place with no values
-// at all shows the "no history" sentence instead of empty axes.
+// The chart in the bottom dock (Chart.js). Every map view has a chart made for its data, a module in js/dock/ (index.js
+// there lists them): this file asks for the current view's chart, draws it with its title, color key and note, and
+// links it to the map (map-link.js). (A module that fails, or has nothing for the view, says so in a sentence: another
+// dataset's chart never takes its place.)
+// The Drought Monitor's chart, the weekly share in each category, is drawn here from chart.json (the "built-in" chart
+// below), because it is also the look-back's slider (chart-scrub.js): stacked bars, one color per series, a few value
+// ticks, month labels on the date axis, a tooltip with the series, week and value, and a vertical cursor line. A place
+// with no values at all shows the "no history" sentence instead of empty axes.
+// The built-in chart can also draw lines ("type": "line"), months or years in place of weeks ("x"), shaded periods with
+// a small label ("marks") and a chart in a file of its own, for a view that has no module but names a chart in
+// meta.chart_view_data. No map view does any more: only the made-up views of tests/v2_fixture.py use this.
 import { state, onStateChange } from './state.js';
 import { dayText, parseDay, monthName, numberText } from './text.js';
 import { loadJSON, isConnectionError } from './data.js';
+import { dayNumber, periodEnd, markDay, isMultiYear, dateTicks, dateLabel } from './chart-time.js';
 import { NEEDS_CONNECTION } from './connection.js';
-import { scrubHandle, attachScrub, refreshScrub } from './chart-scrub.js';
+import { scrubHandle, attachScrub } from './chart-scrub.js';
+import { drawChartLine, setChartLine } from './panels.js';
+import { onMapHover } from './map-link.js';
+import { hasDockChart, loadDockChart, buildDockChart, preloadDockCharts, letGo } from './dock/render.js';
 
 let meta = null;
 let chartData = null;
 let chart = null;
-let drawnKey = null;
+let drawn = null;         // what is on screen: { kind: 'view' (the chart of a module) or 'built-in', view, fips }
+let drawnKey = null;      // the built-in chart drawn last (chart.json key), or null after a module's chart
 // Charts in files of their own (meta.chart_files): chart key -> the file's chart, once loaded.
 const fileCharts = new Map();
 const failedFiles = new Map(); // chart key -> true when the file could not be fetched for want of a connection
@@ -29,17 +35,14 @@ const PERIOD_ADJECTIVE = { week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 const ANIMATE_MAX = 600;
 // Below this height (px) of the value axis, the chart shows only its end and zero labels (afterBuildTicks).
 const SHORT_CHART_PX = 90;
-// Charts of shares of the place, in percent (the Drought Monitor categories): a fixed 0 to 100% axis labeled 0%, 50%
-// and 100%, so a bar's height reads as a share at a glance. Only how it is drawn; the values are the chart's own.
-const SHARE_CHARTS = ['Drought'];
+// The Drought Monitor's chart in chart.json. Its values are shares of the place, in percent: a fixed 0 to 100% axis
+// labeled 0%, 50% and 100%, so a bar's height reads as a share at a glance.
+const DM_CHART = 'Drought';
 const SHARE_STEP = 50;
-// A monthly date axis needs about this many pixels per month for its labels; narrower, it labels every other month.
-const MONTH_PX = 44;
 
-// The chart.json key of the chart for the current view and topic.
+// The chart.json key of the current view's built-in chart; null when it has none.
 function chartKey() {
-  const byView = (meta.chart_view_data || {})[state.view];
-  return byView || (meta.chart_topic_data || {})[state.topic] || state.topic;
+  return state.view === 'dm' ? DM_CHART : (meta.chart_view_data || {})[state.view] || null;
 }
 
 function chartFile(key) {
@@ -100,22 +103,11 @@ export function currentChartSeries() {
     type: entry.type === 'line' ? 'line' : 'bar',
     x: PERIODS.includes(entry.x) ? entry.x : 'week',
     marks: Array.isArray(entry.marks) ? entry.marks : [],
-    // Feature F5 (How rare is this): a chart may ask for a fixed number of decimals in its tooltip (the Palmer index
-    // has two, as in the rail); otherwise the tooltip shows at most one, as the Dashboards chart did.
-    decimals: Number.isInteger(entry.decimals) ? entry.decimals : null,
   };
 }
 
-// A tooltip value: with the chart's own decimals when it names them, else numberText's.
-function tooltipNumber(value, decimals) {
-  if (decimals === null || !Number.isFinite(value)) {
-    return numberText(value);
-  }
-  return value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-}
-
-// A "nice" step (1, 2 or 5 times a power of ten) of at least a sixth of the range, so the axis shows about five labels
-// (0, 20, 40, 60, 80 for the Drought Monitor shares; 0, -1, ... -4 feet for groundwater), as the Dashboards chart did.
+// A "nice" step (1, 2 or 5 times a power of ten) of at least a sixth of the range, so the axis shows about five labels.
+// (The Drought Monitor's axis is fixed: SHARE_STEP.)
 function niceStep(range) {
   const rough = range / 6;
   const power = 10 ** Math.floor(Math.log10(rough));
@@ -160,28 +152,6 @@ function lineRange(series) {
   return { low: Math.floor(low / step) * step, high: Math.ceil(high / step) * step, step };
 }
 
-// ------------------------------------------------------------------ the date axis
-// The date axis counts days. A bar covers its period, from the period's first day to the next period's, as on the
-// Dashboards date axis, so labels sit at the true start of each month or year.
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function dayNumber(isoDay) {
-  const d = parseDay(isoDay);
-  return d ? Date.UTC(d.year, d.month, d.day) / DAY_MS : NaN;
-}
-
-// The first day after a period that starts on `day` (a day number).
-function periodEnd(day, x) {
-  if (x === 'week') {
-    return day + 7;
-  }
-  const d = new Date(day * DAY_MS);
-  const next = x === 'year'
-    ? Date.UTC(d.getUTCFullYear() + 1, 0, 1)
-    : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
-  return next / DAY_MS;
-}
-
 // "Week of Dec 1, 2026", "Dec 2026" or "2026" (tooltip titles, the chart's description).
 function periodText(isoDay, x) {
   const d = parseDay(isoDay);
@@ -192,94 +162,6 @@ function periodText(isoDay, x) {
     return String(d.year);
   }
   return x === 'month' ? `${monthName(d.month)} ${d.year}` : `Week of ${dayText(isoDay)}`;
-}
-
-// A mark's date as a day number: "1954", "1954-06" or "1954-06-15". An end date given as a year or a month means the
-// end of that year or month, so {"from": "1953", "to": "1956"} shades 1953 through 1956.
-function markDay(text, isEnd) {
-  const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec(String(text || ''));
-  if (!m) {
-    return NaN;
-  }
-  const year = Number(m[1]);
-  const month = m[2] ? Number(m[2]) - 1 : null;
-  const day = m[3] ? Number(m[3]) : null;
-  if (!isEnd) {
-    return Date.UTC(year, month ?? 0, day ?? 1) / DAY_MS;
-  }
-  if (day !== null) {
-    return Date.UTC(year, month, day) / DAY_MS + 1;
-  }
-  return (month !== null ? Date.UTC(year, month + 1, 1) : Date.UTC(year + 1, 0, 1)) / DAY_MS;
-}
-
-// Ticks at the first day of every month (step 1), or of every other month (step 2: Jan, Mar, May, ...), between first
-// and last (day numbers).
-function monthTicks(first, last, step) {
-  const ticks = [];
-  const start = new Date(first * DAY_MS);
-  let year = start.getUTCFullYear();
-  let month = start.getUTCMonth() + 1;
-  for (;;) {
-    if (month > 11) {
-      year += 1;
-      month -= 12;
-    }
-    const day = Date.UTC(year, month, 1) / DAY_MS;
-    if (day > last) {
-      return ticks;
-    }
-    if (month % step === 0) {
-      ticks.push({ value: day });
-    }
-    month += 1;
-  }
-}
-
-// Ticks on January 1 every `step` years (years divisible by the step: 1900, 1920, ...).
-function yearTicks(first, last, step) {
-  const ticks = [];
-  const firstYear = new Date(first * DAY_MS).getUTCFullYear();
-  for (let year = Math.ceil(firstYear / step) * step; ; year += step) {
-    const day = Date.UTC(year, 0, 1) / DAY_MS;
-    if (day > last) {
-      return ticks;
-    }
-    if (day >= first) {
-      ticks.push({ value: day });
-    }
-  }
-}
-
-// Up to about two and a half years: every month, or every other month where months are too narrow for a label. Longer: whole years, every 1, 2
-// or 5 years, or every decade or two for a record back to 1895, whichever leaves about 40 px per label.
-const YEAR_STEPS = [1, 2, 5, 10, 20, 50];
-const LABEL_PX = 40;
-
-function isMultiYear(first, last) {
-  return (last - first) / 365.25 > 2.5;
-}
-
-function dateTicks(first, last, width) {
-  if (!isMultiYear(first, last)) {
-    const months = (last - first) / 30.44;
-    return monthTicks(first, last, width / months >= MONTH_PX ? 1 : 2);
-  }
-  const years = (last - first) / 365.25;
-  const fit = Math.max(1, Math.floor(width / LABEL_PX));
-  const step = YEAR_STEPS.find((s) => years / s <= fit) || YEAR_STEPS[YEAR_STEPS.length - 1];
-  return yearTicks(first, last, step);
-}
-
-// "Jan 2026" at January and on the first label (so the axis always names its year), the short month name elsewhere;
-// just the year on a multi-year axis.
-function dateLabel(day, multiYear, isFirst) {
-  const date = new Date(day * DAY_MS);
-  if (multiYear) {
-    return String(date.getUTCFullYear());
-  }
-  const month = monthName(date.getUTCMonth());
-  return date.getUTCMonth() === 0 || isFirst ? `${month} ${date.getUTCFullYear()}` : month;
 }
 
 // ------------------------------------------------------------------ drawing helpers (Chart.js plugins)
@@ -308,9 +190,6 @@ const cursorLine = {
 // Shaded periods behind the bars or lines (at least 2 px wide, so a short spell still shows on a long record), each
 // with a small label just above the plot. A label that would run into one already placed is left out; a mark with no
 // label continues the labeled spell before it (it is shaded, not labeled).
-// Feature F5 (How rare is this): labels are placed in the order of their mark's "priority" (1 first; marks without
-// one follow in list order), so on a narrow chart the worst droughts keep their labels (1953-1957, 1980-1981, 2012)
-// instead of whichever comes first from the left. Marks listed by time with no priority are labeled as before.
 const MARK_MIN_PX = 2;
 const LABEL_GAP_PX = 4;
 
@@ -325,8 +204,8 @@ function periodMarks(marks) {
       ctx.font = `10px ${AXIS_FONT.family}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      const wanted = []; // { label, center, width, priority, order }
-      marks.forEach((mark, order) => {
+      const placed = []; // [left, right] of each label drawn
+      marks.forEach((mark) => {
         let a = Math.max(left, scale.getPixelForValue(mark.from));
         let b = Math.min(right, scale.getPixelForValue(mark.to));
         if (!(b > a - MARK_MIN_PX) || a > right || b < left) {
@@ -339,36 +218,29 @@ function periodMarks(marks) {
         }
         ctx.fillStyle = 'rgba(76, 88, 104, 0.13)';
         ctx.fillRect(a, top, b - a, bottom - top);
-        if (mark.label) {
-          const width = ctx.measureText(mark.label).width;
-          const center = Math.min(Math.max((a + b) / 2, width / 2 + 1), c.width - width / 2 - 1);
-          wanted.push({ label: mark.label, center, width, priority: mark.priority, order });
-        }
-      });
-      const placed = []; // [left, right] of each label drawn
-      wanted.sort((p, q) => p.priority - q.priority || p.order - q.order).forEach((w) => {
-        const l = w.center - w.width / 2;
-        const r = w.center + w.width / 2;
-        if (placed.some(([pl, pr]) => l < pr + LABEL_GAP_PX && r > pl - LABEL_GAP_PX)) {
+        const width = ctx.measureText(mark.label).width;
+        const center = Math.min(Math.max((a + b) / 2, width / 2 + 1), c.width - width / 2 - 1);
+        const [l, r] = [center - width / 2, center + width / 2];
+        if (!mark.label || placed.some(([pl, pr]) => l < pr + LABEL_GAP_PX && r > pl - LABEL_GAP_PX)) {
           return;
         }
         placed.push([l, r]);
         ctx.fillStyle = '#4C5868';
-        ctx.fillText(w.label, w.center, top - 2);
+        ctx.fillText(mark.label, center, top - 2);
       });
       ctx.restore();
     },
   };
 }
 
-// ------------------------------------------------------------------ the chart
+// ------------------------------------------------------------------ the built-in chart
 function chartConfig(data) {
   const starts = data.weeks.map(dayNumber);
   const first = starts[0];
   const last = periodEnd(starts[starts.length - 1], data.x);
   const multiYear = isMultiYear(first, last);
   const isLine = data.type === 'line';
-  const isShare = !isLine && SHARE_CHARTS.includes(data.key);
+  const isShare = data.key === DM_CHART;
   const { low, high, step } = isShare ? { low: 0, high: 100, step: SHARE_STEP }
     : isLine ? lineRange(data.series) : stackRange(data.series, data.weeks.length);
   const unit = isShare ? '%' : '';
@@ -378,12 +250,7 @@ function chartConfig(data) {
   const stackWorstFirst = !isLine && data.series.length > 1;
   const valueCount = data.series.length * data.weeks.length;
   const marks = data.marks
-    .map((m) => ({
-      from: markDay(m.from, false),
-      to: markDay(m.to, true),
-      label: m.label ? String(m.label) : '',
-      priority: Number.isFinite(m.priority) ? m.priority : Infinity,
-    }))
+    .map((m) => ({ from: markDay(m.from, false), to: markDay(m.to, true), label: m.label ? String(m.label) : '' }))
     .filter((m) => Number.isFinite(m.from) && Number.isFinite(m.to));
   // Each value sits in the middle of its period. `i` is its place in the list (the line thinning drops points, so the
   // tooltip cannot count on the position of the point it shows).
@@ -446,7 +313,7 @@ function chartConfig(data) {
           itemSort: (a, b) => (stackWorstFirst ? b.datasetIndex - a.datasetIndex : a.datasetIndex - b.datasetIndex),
           callbacks: {
             title: (items) => (items.length ? periodText(data.weeks[items[0].raw.i], data.x) : ''),
-            label: (item) => `${item.dataset.label}: ${tooltipNumber(item.raw.y, data.decimals)}${unit}`,
+            label: (item) => `${item.dataset.label}: ${numberText(item.raw.y)}${unit}`,
           },
         },
       },
@@ -502,11 +369,45 @@ function chartConfig(data) {
   };
 }
 
-// The rail chart as it is drawn now, as a new Chart.js config, for the printed page (features/print.js draws it again
-// at print resolution); null when the chart shows no data.
-export function chartConfigNow() {
+// What the dock shows for the view and place the page is on: 'view' (the chart of the view's module), 'built-in' (the
+// chart of this file), or null (a sentence, or the chart is still loading and an older one may be on screen).
+function onScreen() {
+  return chart && drawn && drawn.view === dockView() && drawn.fips === state.fips ? drawn.kind : null;
+}
+
+// The chart on screen as a new Chart.js config, for the printed page (features/print.js draws it again at print
+// resolution, width x height px); null when the dock shows a sentence or is still loading its chart.
+export function chartConfigNow(width, height) {
+  const at = onScreen();
+  if (at === 'view') {
+    const spec = buildDockChart(shown.loaded, { ...shown.place, width, height, phone: false, print: true });
+    return spec && spec.config ? spec.config : null;
+  }
+  return at === 'built-in' ? chartConfig(currentChartSeries()) : null;
+}
+
+// The note of the chart as printed: a view's own chart is asked again for the printed page, where there is nothing to
+// point at or click. Null for the built-in chart, whose note is the one on screen.
+export function chartNoteForPrint() {
+  return onScreen() === 'view' ? buildDockChart(shown.loaded, { ...shown.place, phone: false, print: true }).note || '' : null;
+}
+
+// The numbers behind the chart on screen, for the CSV download: { columns, rows }, or null when there is no chart. A
+// module's chart gives its table; the built-in chart has a row per period: its first day (in a column named "week",
+// "month" or "year"), then a column per series, empty where a period has no value.
+export function currentChartTable() {
+  const at = onScreen();
+  if (at === 'view') {
+    return shown.spec.table || null;
+  }
+  if (at !== 'built-in') {
+    return null;
+  }
   const data = currentChartSeries();
-  return data ? chartConfig(data) : null;
+  return {
+    columns: [data.x, ...data.series.map((s) => s.name)],
+    rows: data.weeks.map((week, i) => [week, ...data.series.map((s) => s.values[i])]),
+  };
 }
 
 // "Dec 1, 2026", "Dec 2026" or "2026": the first and last period in the chart's description.
@@ -514,56 +415,254 @@ function spanText(isoDay, x) {
   return x === 'week' ? dayText(isoDay) : periodText(isoDay, x);
 }
 
-function draw() {
-  const canvas = document.getElementById('chart');
-  const empty = document.getElementById('chart-empty');
-  const key = chartKey();
-  // A chart in a file of its own: blank until the file is in (then this runs again).
-  const loading = Boolean(chartFile(key)) && !fileCharts.has(key) && !failedFiles.has(key);
-  if (loading && drawnKey !== key) {
-    loadChartFile(key);
-  }
-  const data = loading ? null : currentChartSeries();
-  drawnKey = key;
+function clearChart() {
   if (chart) {
     chart.destroy();
     chart = null;
   }
+  drawn = null;
+  shown = null;
+  letGo();
   attachScrub(null);
-  if (!data) {
-    canvas.hidden = true;
-    empty.hidden = false;
-    // Offline, a chart file that was never stored on this device says so, not that there is no history.
-    const noHistory = failedFiles.get(key) ? NEEDS_CONNECTION : (meta.no_data || {}).chart || '';
-    empty.textContent = chartData && !loading ? noHistory : '';
+}
+
+function showSentence(text) {
+  document.getElementById('chart').hidden = true;
+  const empty = document.getElementById('chart-empty');
+  empty.hidden = false;
+  empty.textContent = text;
+}
+
+function showCanvas(description) {
+  const canvas = document.getElementById('chart');
+  canvas.hidden = false;
+  canvas.setAttribute('aria-label', description);
+  document.getElementById('chart-empty').hidden = true;
+  return canvas;
+}
+
+// The Drought Monitor's chart (or one named in meta.chart_view_data, for a view without a module).
+function drawBuiltInChart() {
+  const key = chartKey();
+  if (!key) {
+    showSentenceAlone((meta.no_data || {}).chart || '');
     return;
   }
-  canvas.hidden = false;
-  empty.hidden = true;
+  // A chart in a file of its own: blank until the file is in (then this runs again).
+  if (chartFile(key) && !fileCharts.has(key) && drawnKey !== key) {
+    loadChartFile(key);
+  }
+  const loading = Boolean(chartFile(key)) && !fileCharts.has(key) && !failedFiles.has(key);
+  const data = loading ? null : currentChartSeries();
+  drawnKey = key;
+  clearChart();
+  document.getElementById('dock').classList.remove('tailored');
+  drawChartLine();
+  if (!data) {
+    // Offline, a chart file that was never stored on this device says so, not that there is no history.
+    const noHistory = failedFiles.get(key) ? NEEDS_CONNECTION : (meta.no_data || {}).chart || '';
+    showSentence(chartData && !loading ? noHistory : '');
+    return;
+  }
   const series = data.series.map((s) => s.name).join(', ');
   const from = spanText(data.weeks[0], data.x);
   const to = spanText(data.weeks[data.weeks.length - 1], data.x);
-  canvas.setAttribute('aria-label', `${PERIOD_ADJECTIVE[data.x]} chart: ${series}, ${from} to ${to}`);
+  const canvas = showCanvas(`${PERIOD_ADJECTIVE[data.x]} chart: ${series}, ${from} to ${to}`);
   chart = new window.Chart(canvas, chartConfig(data));
+  drawn = { kind: 'built-in', view: dockView(), fips: state.fips };
   attachScrub(chart);
+}
+
+// ------------------------------------------------------------------ the views' own charts (js/dock/)
+const PHONE = window.matchMedia('(max-width: 900px)');
+const REBUILD_WIDTH = 60;   // a chart is laid out again (labels, bars per column) when its width or height changes by
+const REBUILD_HEIGHT = 12;  // this many px
+const BLANK_AFTER_MS = 200; // while a new view's chart loads, the old view's chart goes away after this long
+const LOADING = 'Loading the chart.';
+const FAILED = 'The chart could not be drawn. Please reload the page.';
+
+let mode = null;           // a mode that takes the place of the view's chart ("change", features/change.js), or null
+let counties = new Map();  // fips -> the county's properties (counties.geojson; its names alone without that file)
+let shown = null;          // the view chart on screen: { loaded, place, spec, width, height (of its box, px) }
+let draws = 0;             // counts draws, so a slow file never draws over a newer view
+let settled = Promise.resolve();   // done when the last draw asked for is on screen
+let mapPlace = null;       // the place under the pointer on the map (map-link.js), or null
+
+function dockView() {
+  return mode || state.view;
+}
+
+// The name of the chart's dataset: the map view's key, or "change" (Better or worse).
+export function currentChartView() {
+  return dockView();
+}
+
+// Resolves when the chart of the view and place on the page is drawn (or its sentence shown).
+export async function chartSettled() {
+  let waiting;
+  do {
+    waiting = settled;
+    await waiting;
+  } while (waiting !== settled);
+}
+
+// The counties by FIPS code. Without their shapes (counties.geojson) the charts still need their names, which
+// places.json has: a county's chart must never call it "Missouri".
+function countyList(shapes, places) {
+  if (shapes && shapes.features) {
+    return new Map(shapes.features.map((f) => [f.properties.fips, f.properties]));
+  }
+  return new Map(Object.entries(places || {}).filter(([fips]) => fips !== meta.statewide_fips)
+    .map(([fips, { county, county_name }]) => [fips, { fips, county, county_name }]));
+}
+
+// The place and room a chart is built for (js/dock/README.md). The name is null for a county no file names.
+function placeNow() {
+  const box = document.getElementById('chart-box').getBoundingClientRect();
+  const statewide = state.fips === meta.statewide_fips;
+  const county = statewide ? null : counties.get(state.fips) || null;
+  return {
+    view: dockView(), fips: state.fips, statewide, county, counties, meta, phone: PHONE.matches, print: false,
+    name: statewide ? 'Missouri' : (county && county.county_name) || null, width: box.width, height: box.height,
+  };
+}
+
+// Builds a view's chart for the room it really gets: the line above it (a title of one line or two, a color key) is
+// put up first, because it decides how tall the chart is.
+function buildToFit(loaded, place) {
+  const first = buildDockChart(loaded, place);
+  if (!first) {
+    throw new Error('its module gave no chart and no sentence');
+  }
+  document.getElementById('dock').classList.add('tailored');
+  setChartLine(first);
+  const room = placeNow();
+  if (room.width === place.width && room.height === place.height) {
+    return { spec: first, place };
+  }
+  const spec = buildDockChart(loaded, room);
+  setChartLine(spec);
+  return { spec, place: room };
+}
+
+async function drawViewChart() {
+  const mine = draws;
+  const blank = setTimeout(() => {
+    if (mine === draws) {
+      showSentenceAlone(LOADING);
+    }
+  }, BLANK_AFTER_MS);
+  const asked = placeNow();
+  try {
+    if (!asked.name) {
+      throw new Error(`no file names the county ${asked.fips}`);
+    }
+    const loaded = await loadDockChart(asked);
+    if (mine === draws) {
+      showViewChart(loaded, asked);
+    }
+  } catch (error) {
+    console.warn(`The chart of the ${asked.view} view could not be drawn.`, error);
+    if (mine === draws) {
+      // Never another chart in its place: that one would be about another dataset.
+      showSentenceAlone(navigator.onLine ? FAILED : NEEDS_CONNECTION);
+    }
+  } finally {
+    clearTimeout(blank);
+  }
+}
+
+function showSentenceAlone(text) {
+  clearChart();
+  setChartLine({});
+  showSentence(text);
+}
+
+function showViewChart(loaded, asked) {
+  const { spec, place } = buildToFit(loaded, asked);
+  clearChart();
+  drawnKey = null;
+  if (!spec.config) {
+    showSentence(loaded.offline ? NEEDS_CONNECTION : spec.empty || (meta.no_data || {}).chart || '');
+    return;
+  }
+  const canvas = showCanvas([spec.title, spec.summary].filter(Boolean).join('. '));
+  chart = new window.Chart(canvas, spec.config);
+  drawn = { kind: 'view', view: place.view, fips: place.fips };
+  const box = document.getElementById('chart-box');
+  shown = { loaded, place, spec, width: box.clientWidth, height: box.clientHeight };
+  markMapPlace();
+  // The Drought Monitor's look-back handle belongs to its own chart, not to a mode's (chart-scrub.js goes by the view).
+  attachScrub(mode ? null : chart);
+}
+
+function draw() {
+  draws += 1;
+  if (hasDockChart(dockView())) {
+    settled = drawViewChart();
+  } else {
+    drawBuiltInChart();
+    settled = Promise.resolve();
+  }
+}
+
+// Shows the chart of a mode in place of the view's (null: the view's again). Draws again also for the same mode, for a
+// mode whose chart follows a setting of its own (the start week of Better or worse).
+export function setDockMode(name) {
+  if (name || mode) {
+    mode = name;
+    draw();
+  }
+}
+
+function followSize() {
+  const box = document.getElementById('chart-box');
+  if (!('ResizeObserver' in window)) {
+    return;
+  }
+  new ResizeObserver(() => {
+    if (shown && box.clientWidth && (Math.abs(box.clientWidth - shown.width) > REBUILD_WIDTH
+      || Math.abs(box.clientHeight - shown.height) > REBUILD_HEIGHT)) {
+      draw();
+    }
+  }).observe(box);
+}
+
+// The place under the pointer on the map gets an outline in the chart (dock/render.js mapMark).
+function markMapPlace() {
+  if (chart && shown && shown.spec.elementsOf && chart.$mapPlace !== mapPlace) {
+    chart.$mapPlace = mapPlace;
+    chart.draw();
+  }
+}
+
+// Loads every view's chart in idle moments, so switching views later shows the chart at once (main.js).
+export function preloadCharts() {
+  return preloadDockCharts(placeNow());
 }
 
 export async function setupChart(metaData) {
   meta = metaData;
   window.Chart.defaults.font.family = AXIS_FONT.family;
-  try {
-    chartData = await loadJSON('chart.json');
-  } catch (error) {
-    console.warn('Chart data could not be loaded.', error);
-    chartData = {};
-  }
+  const [charts, shapes, places] = await Promise.all([
+    loadJSON('chart.json').catch((error) => {
+      console.warn('Chart data could not be loaded.', error);
+      return {};
+    }),
+    loadJSON('counties.geojson').catch(() => null),
+    loadJSON('places.json').catch(() => null),
+  ]);
+  chartData = charts;
+  counties = countyList(shapes, places);
   draw();
-  onStateChange((s, changed) => {
-    // A new place always redraws; a new topic or view only when it charts other data.
-    if (changed.fips || chartKey() !== drawnKey) {
-      draw();
-    } else if (changed.view) {
-      refreshScrub();   // the same chart, but the drag handle shows on some views only (chart-scrub.js)
-    }
+  // A font that arrives late (main.js waits a second for it) is in the page's text at once but not in a drawn canvas.
+  if (document.fonts.status !== 'loaded') {
+    document.fonts.ready.then(draw);
+  }
+  followSize();
+  onMapHover((place) => {
+    mapPlace = place;
+    markMapPlace();
   });
+  onStateChange(draw);
 }

@@ -119,7 +119,8 @@ function isColor(value) {
 // A points view: each point with its own shape, color and size (defaults: a white 10 pt circle).
 function pointLayer(geojson, project) {
   const group = svgElement('g');
-  (geojson.features || []).forEach((f) => {
+  // Of several points on one spot the screen shows the first in the file on top (the newest report), so it is drawn last.
+  [...(geojson.features || [])].reverse().forEach((f) => {
     if (!f.geometry || f.geometry.type !== 'Point') {
       return;
     }

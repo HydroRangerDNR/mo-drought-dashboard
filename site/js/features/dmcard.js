@@ -5,16 +5,19 @@
 //      or worse use), whose county_worst is each county's worst category covering 10% or more (the dashboard's rule).
 //      While Better or worse is on, its own lists take this place, as in the mock-up (dmcard.css, .change-on; a page
 //      opened with change= in its address leaves the list out from the start).
-//   2. The pipeline's row "Counties worse / better than 4 weeks ago | 0 / 83" reads as the mock-up words it,
-//      "Counties since 4 weeks ago | 83 better, 0 worse", with the pipeline's own words as the row's tooltip.
-//      Only a row whose label and value match exactly is rewritten; anything else is left as the pipeline wrote it.
+//   2. The pipeline's row "Counties worse / better than 4 weeks ago | 0 / 80" becomes "Counties since 4 weeks ago |
+//      72 better, none worse", counted from dm_weekly.json as Better or worse counts: a county moved when its
+//      category did. (The pipeline counts by a finer score of the area in each category, so a county can be better
+//      there and still D3; two counts for the same weeks side by side read as a mistake.) Only a row whose label and
+//      value match exactly is rewritten, and only when the file has both weeks; otherwise it stays as it is.
 
 const VIEW = 'dm';
 const LIST_LENGTH = 6;
 const RECENT_WEEKS = 13;
 const NO_DROUGHT = '#E1E8EE';     // a week with no category (the mock-up's gray)
 const ROW_LABEL = /^Counties worse \/ better than (\d+) weeks? ago$/;
-const ROW_VALUE = /^(\d+) \/ (\d+)$/;
+const ROW_VALUE = /^\d+ \/ \d+$/;
+const DAY_MS = 86400000;
 
 let ctx = null;
 let weekly = null;   // dm_weekly.json
@@ -38,11 +41,13 @@ function shortDay(iso) {
 }
 
 // ------------------------------------------------------------------ 1. the most severe counties
-// [{ fips, name, weeks, now }] for the counties in the worst category now, worst first.
+// [{ fips, name, weeks, now }] for the counties in the worst category now, worst first. A county's week is null when its
+// file was late (null >= 0 is true in JavaScript, so every test here asks for a whole number).
 export function mostSevere(data, countyNames) {
-  const recent = (weeks) => weeks.slice(-RECENT_WEEKS).reduce((sum, k) => sum + k, 0);
+  const recent = (weeks) => weeks.slice(-RECENT_WEEKS).reduce((sum, k) => sum + (Number.isInteger(k) ? k : 0), 0);
   return Object.entries(data.county_worst)
     .map(([fips, weeks]) => ({ fips, name: countyNames[fips] || fips, weeks, now: weeks[weeks.length - 1] }))
+    .filter((county) => Number.isInteger(county.now))
     .sort((a, b) => b.now - a.now || recent(b.weeks) - recent(a.weeks) || a.name.localeCompare(b.name))
     .slice(0, LIST_LENGTH);
 }
@@ -53,6 +58,9 @@ function strip(weeks) {
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('aria-hidden', 'true');
   weeks.forEach((k, i) => {
+    if (!Number.isInteger(k)) {
+      return;   // no value that week: a gap, not the gray of no drought
+    }
     const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
     Object.entries({ x: i, y: 0, width: 0.93, height: 1, fill: k >= 0 ? weekly.colors[k] : NO_DROUGHT })
       .forEach(([name, value]) => rect.setAttribute(name, value));
@@ -122,36 +130,39 @@ function draw() {
 }
 
 // ------------------------------------------------------------------ 2. the worse / better row
-// "Counties worse / better than 4 weeks ago | 0 / 83" -> "Counties since 4 weeks ago | 83 better, 0 worse" (mock-up v4).
-export function rewriteChangeRow(root) {
+// How many counties are in a better and a worse category in the latest week than `back` weeks before it (-1, no
+// drought, to 4, D4), or null when the file lacks that week.
+export function categoryChanges(data, back) {
+  const last = data.weeks.length - 1;
+  const then = data.weeks.findIndex((week) => Date.parse(data.weeks[last]) - Date.parse(week) === back * 7 * DAY_MS);
+  if (then < 0) {
+    return null;
+  }
+  const steps = Object.values(data.county_worst).filter((weeks) => Number.isInteger(weeks[then]) && Number.isInteger(weeks[last]))
+    .map((weeks) => weeks[last] - weeks[then]);
+  return steps.length ? { better: steps.filter((n) => n < 0).length, worse: steps.filter((n) => n > 0).length,
+    from: data.weeks[then], to: data.weeks[last] } : null;
+}
+
+function rewriteChangeRow(root) {
   root.querySelectorAll('tr').forEach((row) => {
-    const cells = row.cells;
-    if (cells.length !== 2) {
+    const [label, value] = row.cells;
+    const found = row.cells.length === 2 && ROW_VALUE.test(value.textContent.trim()) && ROW_LABEL.exec(label.textContent.trim());
+    const changes = found && categoryChanges(weekly, Number(found[1]));
+    if (!changes) {
       return;
     }
-    const label = ROW_LABEL.exec(cells[0].textContent.trim());
-    const value = ROW_VALUE.exec(cells[1].textContent.trim());
-    if (!label || !value) {
-      return;
-    }
-    const [, weeks] = label;
-    const [, worse, better] = value;
-    // The pipeline's words stay readable as the tooltip of both cells (project rule: pipeline text is shown as written).
-    const pipelineWords = `${label[0]}: ${value[0]}`;
-    cells[0].textContent = `Counties since ${weeks} ${weeks === '1' ? 'week' : 'weeks'} ago`;
-    cells[1].textContent = `${better} better, ${worse} worse`;
-    cells[0].title = pipelineWords;
-    cells[1].title = pipelineWords;
+    const { better, worse } = changes;
+    label.textContent = `Counties since ${found[1]} ${found[1] === '1' ? 'week' : 'weeks'} ago`;
+    value.textContent = `${better || 'None'} better, ${worse || 'none'} worse`;   // short: the value column never wraps
+    label.title = `Counties whose category changed from ${shortDay(changes.from)} to ${shortDay(changes.to)}`;
   });
 }
 
+// The page rewrites the numbers on every change of view or place; the row is rewritten after each.
 function watchNumbers() {
   const nums = document.getElementById('nums');
-  if (!nums) {
-    return;
-  }
   rewriteChangeRow(nums);
-  // The page rewrites the numbers on every change of view or place; the row is rewritten after each.
   new MutationObserver(() => rewriteChangeRow(nums)).observe(nums, { childList: true, subtree: true });
 }
 
@@ -170,11 +181,13 @@ function addStyleSheet() {
 
 export async function setup(context) {
   ctx = context;
-  watchNumbers();
   const [data, places] = await Promise.all([ctx.data.optional('dm_weekly.json'), ctx.data.optional('places.json'),
     addStyleSheet()]);
   weekly = data && data.county_worst && data.weeks ? data : null;
   Object.entries(places || {}).forEach(([fips, p]) => { names[fips] = p.county_name; });
+  if (weekly) {
+    watchNumbers();
+  }
   ctx.state.subscribe(draw);
   window.addEventListener('hashchange', draw);
   draw();

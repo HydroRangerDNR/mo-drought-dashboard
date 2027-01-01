@@ -9,16 +9,19 @@ import { setupSidebar, drawSidebar } from './sidebar.js';
 import { FALLBACK_META } from './fallback-meta.js';
 import { setupPanels } from './panels.js';
 import { setupRailScroll } from './rail-scroll.js';
-import { setupChart } from './chart-panel.js';
+import { setupChart, preloadCharts } from './chart-panel.js';
 import { setupSources, openSources } from './sources.js';
 import { createMap, fitHome, refitHomeIfUnmoved } from './map-setup.js';
 import { setupMapControls } from './map-controls.js';
 import { setupScaleBar } from './scale-bar.js';
 import { setupViews, showView, preloadViews, isSiteView } from './map-views.js';
-import { setupHover } from './map-hover.js';
+import { setupHover, hoverPlace } from './map-hover.js';
+import { setupViewWords } from './view-words.js';
+import { connectMap } from './map-link.js';
 import { setupHydroWindow } from './hydrographs.js';
 import {
-  setupSelection, selectCounty, selectSite, zoomToSelection, zoomToItem, panToItem, ringSite, openModulePopup,
+  setupSelection, selectCounty, selectSite, selectPoint, openPlace, zoomToSelection, zoomToItem, panToItem, ringSite,
+  openModulePopup,
 } from './map-select.js';
 import { setupMenu, closeMenu } from './menu.js';
 import { startFeatures, featureMenuItems, mountFeatureCards, viewHasCards } from './features.js';
@@ -41,8 +44,8 @@ function placeCodes(data) {
 
 // Data files that views read besides their shapes, loaded in idle moments after the first map so that the first
 // switch to such a view does not wait for them: the feature modules' data (the Drought forecast weeks, the Compare
-// weeks list). The charts in files of their own (meta.chart_files) stay on demand, loaded when their view opens. The
-// service worker (sw.js START_DATA) stores all of these for offline use.
+// weeks list). The views' charts and their files follow (preloadCharts). The service worker (sw.js) stores all of
+// these for offline use.
 function viewDataFiles() {
   return ['dcast/sites.json', 'compare/index.json'];
 }
@@ -77,13 +80,17 @@ async function setupMap(data) {
     onPanTo: panToItem,
     fallbackFocus: () => map.getCanvas(),
   });
-  const sites = Promise.all([loadOptional('gages.geojson'), loadOptional('wells.geojson')])
-    .then(([gages, wells]) => ({ gages, wells }));
+  const sites = Promise.all([loadOptional('gages.geojson'), loadOptional('wells.geojson'), loadOptional('views/res.geojson')])
+    .then(([gages, wells, lakes]) => ({ gages, wells, lakes }));
   // Search lives in the top bar (layout 1A), not on the map.
   setupSearch(document.getElementById('topbar-search'), counties.features, sites, {
     pickCounty: (fips, from) => selectCounty(fips, { returnFocus: from }),
     // A site found by search opens in its own map view (streamflow, or well level unless a well view is showing).
     pickSite: (feature, kind, from) => {
+      if (kind === 'lake') {
+        selectPoint(feature, 'res', { patch: { topic: 'Streams', view: 'res' }, returnFocus: from });
+        return;
+      }
       let patch = {};
       if (kind === 'gage' && state.view !== 'flow') {
         patch = { topic: 'Streams', view: 'flow' };
@@ -95,11 +102,13 @@ async function setupMap(data) {
   });
   setupLocate(controls.card, counties, (fips, from) => selectCounty(fips, { returnFocus: from }));
   setupViews(map, data.meta, reducedMotion);
+  setupViewWords();
   setupHover(map, controls.tooltip, { reducedMotion });
   setupSelection(map, data.meta, counties, {
     reducedMotion,
     extraCards: { mount: mountFeatureCards, wide: viewHasCards },
   });
+  connectMap({ point: hoverPlace, open: openPlace });
   setupHydroWindow();
   // The playback is the first mode button of the chart dock.
   // The playback buttons make the dock taller on a phone; fit the opening view again to the open area that is left,
@@ -129,7 +138,7 @@ async function setupMap(data) {
   map.once('idle', () => {
     const views = data.meta.view_buttons.map((b) => b.key).filter((key) => !isSiteView(key));
     const mine = views.filter((key) => data.meta.view_buttons.find((b) => b.key === key).topic === state.topic);
-    preloadViews([...mine, ...views.filter((key) => !mine.includes(key))], viewDataFiles());
+    preloadViews([...mine, ...views.filter((key) => !mine.includes(key))], viewDataFiles()).then(preloadCharts);
   });
   onStateChange((s, changed) => {
     if (changed.view) {
@@ -144,7 +153,7 @@ async function setupMap(data) {
 }
 
 async function start() {
-  // Draw the buttons and the sidebar note at once from the built-in copy, and show them once the fonts are in (or after
+  // Draw the buttons at once from the built-in copy, and show them once the fonts are in (or after
   // a second at most), so nothing on the page moves when the fonts or the data arrive.
   const asked = requestedView(FALLBACK_META.view_buttons);
   drawHeader(FALLBACK_META.topics, asked.topic);

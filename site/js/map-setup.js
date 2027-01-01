@@ -45,6 +45,10 @@ function labelPoints(counties) {
   };
 }
 
+// Mercer and Wright: their labels stand 3 px right of the county's label point, where there is free room. At the opening
+// view they touch the label of the county to their left (Harrison, Webster) by a pixel, and would be left out for it.
+const NUDGED_LABELS = ['29129', '29229'];
+
 function siteLayer(id, source, imagePrefix, classField, fallbackClass) {
   return {
     id,
@@ -178,6 +182,7 @@ function mapStyle(counties, outline) {
           // alphabetical order of the county names, which gives the Esri screenshots' set of labels.
           'icon-allow-overlap': false,
           'icon-padding': 0,
+          'icon-offset': ['match', ['get', 'fips'], NUDGED_LABELS, ['literal', [3, 0]], ['literal', [0, 0]]],
           'symbol-sort-key': ['get', 'order'],
         },
       },
@@ -261,8 +266,8 @@ export function fitHome(map, bbox, duration = 0) {
   }
 }
 
-// After a change of map view: the chart dock is hidden on views with a tall data card (plan, res), so the open area
-// changes. If the map still shows the opening view, fit it again, so the dock never covers the south of the state; a
+// After a change of map view the cards and the dock can have another height, so the open area changes. If the map still
+// shows the opening view, fit it again, so the dock never covers the south of the state; a
 // map that the reader or the page has moved stays where it is.
 export function refitHomeIfUnmoved(map, bbox) {
   if (!lastHome) {

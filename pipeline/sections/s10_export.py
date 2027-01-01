@@ -140,34 +140,31 @@ def panels_json():
     out = {}
     for row in VIEW_ROWS:
         out.setdefault(row["fips"], {})[row["view_key"]] = {
-            "nums_html": row["nums_html"], "chart_title_html": row["chart_title_html"], "chart_note": row["chart_note"]}
+            "nums_html": row["nums_html"], "chart_title_html": row["chart_title_html"], "chart_note": row["chart_note"],
+            **({"take_html": row["take_html"]} if row.get("take_html") else {})}      # the view's own (tailor_view, 9d)
     return out
 
 
 # ---------------------------------------------------------------- the chart
 def chart_json():
-    """The chart rows of section 9, summed the way the Dashboards chart summed them: statewide = every row (county rows
-    plus the statewide offset rows), a county = only its own rows. Weeks with no rows stay null (no bar)."""
-    colors = dict(zip(DM_NAMES, DM_COLORS))
-    sums = {}       # topic -> place -> series -> week -> value
+    """The Drought Monitor's chart (site/js/chart-panel.js) from the chart rows of section 9, summed the way the
+    Dashboards chart summed them: statewide = every row (county rows plus the statewide offset rows), a county = only
+    its own rows. Weeks with no rows stay null (no bar). The rows of the other topics are left out: every other view
+    has a chart of its own, drawn from data of its own (site/js/dock/)."""
+    sums = {}       # place -> series -> week -> value
     for r in CHART_ROWS:
-        if r["topic"] == "Outlook":      # the Outlook chart repeats the Drought rows (see meta.chart_topic_data)
+        if r["topic"] != "Drought":
             continue
         places = [STATE_KEY] if r["fips"] == STATE_KEY else [STATE_KEY, r["fips"]]
         for place in places:
-            week_values = sums.setdefault(r["topic"], {}).setdefault(place, {}).setdefault(r["series"], {})
+            week_values = sums.setdefault(place, {}).setdefault(r["series"], {})
             week_values[r["week"]] = week_values.get(r["week"], 0.0) + r["v"]
-    out = {}
-    for topic, by_place in sums.items():
-        weeks = sorted({w for series in by_place.values() for values in series.values() for w in values})
-        names = DM_NAMES if topic == "Drought" else [CHART_SERIES[topic]]
-        out[topic] = {
-            "weeks": weeks,
-            "series": [{"name": n, "color": colors.get(n, "#2F73B3")} for n in names],
-            "places": {place: {name: [round(values[w], 3) if w in values else None for w in weeks]
-                               for name, values in series.items()}
-                       for place, series in by_place.items()}}
-    return {**out, **EXTRA_CHARTS}          # charts of their own from pipeline/features/ (section 9d)
+    weeks = sorted({w for series in sums.values() for values in series.values() for w in values})
+    drought = {"weeks": weeks, "series": [{"name": n, "color": c} for n, c in zip(DM_NAMES, DM_COLORS)],
+               "places": {place: {name: [round(values[w], 3) if w in values else None for w in weeks]
+                                  for name, values in series.items()}
+                          for place, series in sums.items()}}
+    return {"Drought": drought, **EXTRA_CHARTS}          # and what features add with add_chart (section 9d)
 
 
 def dm_weekly_json():
@@ -182,13 +179,8 @@ def dm_weekly_json():
 
 
 # ---------------------------------------------------------------- page settings and source status
-# These four texts were fixed text in the Dashboards definition (section 12); the page shows them the same way.
-MAP_TITLE_TEXT = "Click a county for details. Click outside Missouri or press Clear selection to return to statewide."
-SIDEBAR_NOTE = ("<p style='font-size:12.5px;color:#4C5868;line-height:1.45;margin:0 0 8px'>Find a county by name with the "
-                "search button on the map.</p><p style='font-size:12.5px;color:#4C5868;line-height:1.45;margin:0 0 8px'>"
-                "Streamgages (Streams) and wells (Groundwater): click one for its details. The same click also selects "
-                "the county it is in.</p><p style='font-size:12.5px;color:#4C5868;line-height:1.45;margin:0 0 8px'>For "
-                "awareness only. Data are provisional. Sources and dates: menu at top right.</p>")
+# Fixed texts of the page (the hint under the legend, and the "no data" sentences of the Dashboards version).
+MAP_TITLE_TEXT = "Click a county to see its numbers."
 NO_DATA = {"hero": "No Drought Monitor statistics for this week yet. See Sources.",
            "take": "No Drought Monitor statistics for this week yet. See Sources.",
            "nums": "No numbers for this place and view yet. See Sources.",
@@ -210,14 +202,16 @@ def meta_json():
             "subtitle": f"Data refreshed {RUN_TEXT}", "dm_now": DM_NOW, "statewide_fips": STATE_KEY,
             "bbox": list(MO_BBOX), "topics": TOPICS,
             "view_buttons": [{"topic": t, "key": k, "label": l} for t, k, l in VIEW_BUTTONS],
-            "chart_topic_data": {"Drought": "Drought", "Rain": "Rain", "Streams": "Streams",
-                                 "Groundwater": "Groundwater", "Outlook": "Drought"},
             "site_classes": [{"color": c, "label": l} for c, l in SITE_CLASSES],
             "trend_classes": [{"color": c, "label": l} for c, l in TREND_CLASSES],
-            "map_title": MAP_TITLE_TEXT, "sidebar_note_html": SIDEBAR_NOTE, "no_data": NO_DATA,
+            # the map classes of each view, [[color, label], ...]: the charts of js/dock/ use the map's own colors
+            "view_classes": {view: [list(c) for c in classes] for view, classes in VIEW_CLASSES.items()},
+            "map_title": MAP_TITLE_TEXT, "no_data": NO_DATA,
             "sources_html": sources_html(), "sources": status_rows(),
-            "view_info": VIEW_INFO, "chart_view_data": CHART_FOR_VIEW,      # section 9d: views added on GitHub
-            "chart_files": CHART_FILES}
+            "view_info": VIEW_INFO,                                         # section 9d: views added on GitHub
+            "chart_view_data": CHART_FOR_VIEW, "chart_files": CHART_FILES,  # and the chart data of add_chart
+            # the data of the views' own charts (js/dock/), which the offline app stores when it is installed (sw.js)
+            "dock_files": sorted(path for path in EXTRA_FILES if path.startswith("dock/"))}
 
 
 # ---------------------------------------------------------------- write everything (into a fresh folder, then swap)
@@ -241,6 +235,7 @@ for _key, _fc in view_geojson_by_key().items():
     WRITTEN_FILES[f"views/{_key}.geojson"] = write_json(f"views/{_key}.geojson", _fc)
 for _name, _obj in {**HYDRO_FILES, **EXTRA_FILES}.items():  # sections 9c and 9d (hydrographs, feature files)
     WRITTEN_FILES[_name] = write_json(_name, _obj)
+WRITTEN_FILES["hover.json"] = write_json("hover.json", HOVER_WORDS)   # the map's hover words per view (section 9d)
 WRITTEN_FILES["rail_lines.json"] = write_json("rail_lines.json", RAIL_LINES)   # always written, {} when empty
 shutil.copy(os.path.join(REPO_ROOT, "pipeline", "DATA_README.md"), os.path.join(SITE_DATA_DIR, "README.md"))
 shutil.rmtree(FINAL_DATA_DIR + ".old", ignore_errors=True)

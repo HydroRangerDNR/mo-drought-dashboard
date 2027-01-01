@@ -10,6 +10,12 @@ BANDS = [0.01, 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5
 WORDS_CLEAR = '''async () => { const { wordsBase } = await import('./js/dock/qpf.js'); const bad = [];
   for (let line = 0; line <= 100; line += 0.5) { const base = wordsBase(50, line);
     if ((line > base - 11 && line < base) || base > 50 || base < 26) bad.push([line, base]); } return bad; }'''
+# Dates under the columns that touch the next one.
+DATES_CLEAR = '''async (extra) => { await lab.draw('qpf', '29027', extra); const { x } = chartNow.scales; const { ctx } = chartNow; ctx.save();
+  ctx.font = Chart.helpers.toFont(x.options.ticks.font).string;
+  const spans = x.ticks.filter((t) => t.label).map((t) => { const at = x.getPixelForValue(t.value);
+    const half = ctx.measureText(t.label).width / 2; return [at - half, at + half, t.label]; }).sort((a, b) => a[0] - b[0]);
+  ctx.restore(); return spans.filter((s, i) => i && s[0] < spans[i - 1][1] + 1).map((s) => s[2]); }'''
 
 
 def check(c, lab, base):
@@ -45,6 +51,13 @@ def check(c, lab, base):
     c.check('qpf: the title compares the range with a normal week', not against, against[:3])
     crossed = lab.page.evaluate(WORDS_CLEAR)
     c.check('qpf: the line of a normal week never crosses the amount of the total', not crossed, crossed[:3])
+    size, crowded = lab.page.viewport_size, {}
+    for width in (1440, 1280, 1180, 1024, 920, 720, 390):
+        lab.page.set_viewport_size({'width': width, 'height': 760})
+        on_paper = {'print': True, 'phone': False} if width == 720 else {}     # about the width of the printed chart
+        crowded[width] = lab.page.evaluate(DATES_CLEAR, on_paper)
+    lab.page.set_viewport_size(size)
+    c.check('qpf: the dates are readable at every width', not any(crowded.values()), crowded)
     for i, name in enumerate(('low', 'high', 'middle')):
         mean = sum(week['range'][f][i] for f in counties) / len(counties)
         c.check(f'qpf: the statewide {name} is the mean of the counties', abs(mean - week['range']['29000'][i]) < 0.002, mean)

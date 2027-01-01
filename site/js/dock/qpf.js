@@ -11,10 +11,12 @@ import {
 
 export const files = ['dock/qpf.json'];
 
-const COLUMN = 0.76;               // share of its days a column fills
+const INSET = 0.12;                // days left free at each side of a column
 const TOTAL_GAP = 0.7;             // days between the last forecast day and the week's total
 const TOTAL_ROOM = 2.5;            // days of width for the week's total and its words
-const PHONE_TOTAL_ROOM = 3.8;
+const NARROW_TOTAL_ROOM = 3.8;     // the same where a day is narrow: on a phone, a tablet and the printed page
+const AXIS_ROOM = 60;              // px beside the days, for the scale
+const DATE_PX = 62;                // px a day needs for "Wed, Dec 30" under it
 const WORDS_ROOM = 30;             // px above the tallest column for its amount and the headings
 const STRIPES = `repeating-linear-gradient(135deg, ${EDGE} 0 1.2px, #FFFFFF 1.2px 4px)`;     // for the key
 
@@ -28,6 +30,19 @@ function datesOf(part, short) {
   const days = first === last ? shortDay(first)
     : `${shortDay(first)}-${first.slice(0, 7) === last.slice(0, 7) ? Number(last.slice(8)) : shortDay(last)}`;
   return short ? days : `${weekday(first)}${first === last ? '' : `-${weekday(last)}`}, ${days}`;
+}
+
+// Dates for days too narrow for "Wed, Dec 30": the month at the first day and where one starts, else the bare day; a pair
+// of forecast days has room for its weekdays, which the title uses: "Sun-Mon 3-4".
+function shortenDates(columns) {
+  let month = '';
+  columns.filter((k) => k.label).sort((a, b) => a.start - b.start).forEach((k) => {
+    const first = dayOf(k.start);
+    const last = dayOf(Math.max(k.end - DAY_MS, k.start));
+    const named = first.slice(0, 7) === month ? String(Number(first.slice(8))) : shortDay(first);
+    k.label = first === last ? named : `${weekday(first)}-${weekday(last)} ${named}-${Number(last.slice(8))}`;
+    month = last.slice(0, 7);
+  });
 }
 
 const isDry = ([, , middle]) => middle < WET;
@@ -153,7 +168,7 @@ function holeWords(holes) {
       ctx.fillStyle = INK2;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      holes.filter((k) => ctx.measureText('no daily').width <= x.getPixelForValue(k.to + 0.2) - x.getPixelForValue(k.from - 0.2))
+      holes.filter((k) => ctx.measureText('no daily').width <= x.getPixelForValue(k.to + INSET) - x.getPixelForValue(k.from - INSET))
         .forEach((k) => ['no daily', 'amount'].forEach((line, i) => {
           ctx.fillText(line, x.getPixelForValue((k.from + k.to) / 2), y.getPixelForValue(0) - 27 + 12 * i);
         }));
@@ -216,9 +231,8 @@ export function build(place, [file]) {
   const parts = file.parts.map((p) => ({ start: Date.parse(p.start), end: Date.parse(p.end), range: p.range[place.fips] }));
   const weekStart = Date.parse(week.start);
   const weekEnd = Date.parse(week.end);
-  const inset = (1 - COLUMN) / 2;
   // One column: its place in time, and what it shows.
-  const column = (start, end, more) => ({ from: day(start) + inset, to: day(end) - inset, start, end, ...more });
+  const column = (start, end, more) => ({ from: day(start) + INSET, to: day(end) - INSET, start, end, ...more });
   const fellText = (v) => {
     if (v === null) {
       return 'No data yet';
@@ -245,13 +259,16 @@ export function build(place, [file]) {
   const notByDay = coming.flatMap((k, i) => holeAfter(k, coming[i + 1], 'No amount for these hours alone. The 7-day total includes them'));
   const notYet = fell.length ? holeAfter(fell[fell.length - 1], { start: weekStart }, 'Not measured yet').map((k) => ({ ...k, label: '' })) : [];
   const normal = week.normal[place.fips];
+  const first = Math.min(...fell.map((k) => day(k.start)), day(weekStart));
+  const narrow = phone || (place.width - AXIS_ROOM) / (last - first + TOTAL_GAP + TOTAL_ROOM) < DATE_PX;
   if (phone) {     // room for a few dates only: the first day, the fourth, and the pairs of forecast days
     fell.forEach((k, i) => { k.label = { 0: shortDay(file.days[i]), 3: String(Number(file.days[i].slice(8))) }[i] || ''; });
     const pairs = coming.filter((k) => k.end - k.start > DAY_MS);
     coming.forEach((k) => { k.label = k === pairs[0] ? k.label : pairs.includes(k) ? k.label.replace(/^\w+ /, '') : ''; });
+  } else if (narrow) {
+    shortenDates([...fell, ...coming, ...notByDay]);
   }
   const columns = [...fell, ...notYet, ...coming, ...notByDay, total];
-  const first = Math.min(...fell.map((k) => day(k.start)), day(weekStart));
   const spanOf = (k) => (k.total ? `Week from ${hourAndDay(weekStart)} to ${hourAndDay(weekEnd)}`
     : k.forecast || k.missing ? `${hourAndDay(k.start)} to ${hourAndDay(k.end)}` : daySpan(dayOf(k.start)));
   const tallest = Math.max(0.5, ...columns.map((k) => k.high || 0), normal || 0);
@@ -280,7 +297,7 @@ export function build(place, [file]) {
       x: {
         type: 'linear',
         min: first,
-        max: last + TOTAL_GAP + (phone ? PHONE_TOTAL_ROOM : TOTAL_ROOM),
+        max: last + TOTAL_GAP + (narrow ? NARROW_TOTAL_ROOM : TOTAL_ROOM),
         offset: false,
         grid: { display: false },
         afterBuildTicks: (scale) => { scale.ticks = columns.map((k) => ({ value: (k.from + k.to) / 2 })); },

@@ -5,6 +5,7 @@
 // hovering never redraws the map's data. The cursor is a pointer over anything that can be clicked. The chart in the
 // dock can point at a county or site here, and hears what the pointer is over (map-link.js). The reader's eyes are then
 // on the chart, so its place gets the marks of a picked one, which catch the eye: the strong outline or the cyan ring.
+import { loadJSON } from './data.js';
 import { isMissing } from './text.js';
 import { state, onStateChange } from './state.js';
 import { countyLines } from './view-words.js';
@@ -355,25 +356,22 @@ function clearHover() {
 // Kind of site -> its map source and the property that holds its id (map-setup.js; map-views.js for a points view).
 const siteSource = (kind) => ({ gage: ['gages', 'site_no'], well: ['wells', 'site_no'], point: [`view-${state.view}`, 'id'] }[kind]);
 const RING = 12;         // px around a streamgage's symbol: wider than a picked one's ring (map-select.js), easier to find
-let pointedCounty = null;
+let countyShapes = new Map();   // fips -> the county's feature (counties.geojson)
 
-// The marks, over everything else on the map (map-setup.js draws a picked county and site the same way). The county's is
-// a feature state, as its hover outline is: a filter would read the whole county file again at every move.
+// The marks, over everything else on the map: what map-setup.js draws for a picked county and site. They have a source of
+// their own with that one place in it, so the map draws nothing more while the chart points at nothing.
 function addPointedLayers() {
+  map.addSource('pointed', { type: 'geojson', data: EMPTY });
   const outline = (id, color, width) => map.addLayer({
-    id,
-    type: 'line',
-    source: 'counties',
-    layout: { 'line-join': 'round' },
-    paint: { 'line-color': color, 'line-width': width, 'line-opacity': ['case', ['boolean', ['feature-state', 'pointed'], false], 1, 0] },
+    id, type: 'line', source: 'pointed', layout: { 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width },
   });
   outline('pointed-halo', '#FFFFFF', 5);
   outline('pointed-line', '#1E3A62', 3);
-  map.addSource('pointed-site', { type: 'geojson', data: EMPTY });
   map.addLayer({
     id: 'pointed-site',
     type: 'circle',
-    source: 'pointed-site',
+    source: 'pointed',
+    filter: ['==', ['geometry-type'], 'Point'],
     paint: {
       'circle-radius': ['get', 'ring'],
       'circle-color': 'rgba(0, 255, 255, 0.25)',
@@ -381,13 +379,16 @@ function addPointedLayers() {
       'circle-stroke-width': 3,
     },
   });
+  loadJSON('counties.geojson').then((file) => {
+    countyShapes = new Map(file.features.map((f) => [f.properties.fips, f]));
+  }).catch(() => null);
 }
 
 // The ring around a streamgage, well or point, a little outside its symbol; nothing when it is not on the map now.
 function ringAround(source, key, id) {
   const site = map.querySourceFeatures(source, { filter: ['==', ['get', key], id] })[0];
   const size = site && site.properties.symbol_radius;
-  return site ? { type: 'Feature', properties: { ring: size ? size + 5.3 : RING }, geometry: site.geometry } : EMPTY;
+  return site && { type: 'Feature', properties: { ring: size ? size + 5.3 : RING }, geometry: site.geometry };
 }
 
 // Marks the place the dock's chart points at (null: none), without the tooltip.
@@ -397,14 +398,7 @@ export function hoverPlace(place) {
   const onMap = source && map.getSource(source);
   setCountyHover(kind === 'fips' ? id : null);
   setSiteHover(onMap ? { source, id } : null);
-  if (pointedCounty) {
-    map.setFeatureState({ source: 'counties', id: pointedCounty }, { pointed: false });
-  }
-  pointedCounty = kind === 'fips' ? id : null;
-  if (pointedCounty) {
-    map.setFeatureState({ source: 'counties', id: pointedCounty }, { pointed: true });
-  }
-  map.getSource('pointed-site').setData(onMap ? ringAround(source, key, id) : EMPTY);
+  map.getSource('pointed').setData((kind === 'fips' ? countyShapes.get(id) : onMap && ringAround(source, key, id)) || EMPTY);
 }
 
 export function setupHover(theMap, tooltip, options) {

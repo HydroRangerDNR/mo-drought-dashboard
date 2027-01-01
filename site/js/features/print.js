@@ -82,11 +82,12 @@ function panelHtml(id) {
 
 // ------------------------------------------------------------------ Better or worse
 // The mode marks the page with change-on and draws its words in a card of its own (change.js); they are read from the
-// screen like every other part.
+// screen like every other part (from <main>: the printed page built before is in the document too).
 const changeOn = () => document.documentElement.classList.contains('change-on');
 
 function changeHtml(...selectors) {
-  return selectors.flatMap((selector) => [...document.querySelectorAll(selector)]).map((el) => el.outerHTML).join('');
+  const main = document.getElementById('main');
+  return selectors.flatMap((selector) => [...main.querySelectorAll(selector)]).map((el) => el.outerHTML).join('');
 }
 
 // Each county's change color, from the mode's map layer, in the form of a view of counties (print-map.js):

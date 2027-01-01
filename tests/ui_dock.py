@@ -459,11 +459,11 @@ BOXES = '''const box = (el) => { const r = el.getBoundingClientRect(); return [r
   return { tip: tip && !tip.hidden ? box(tip) : null, text: tip && !tip.hidden ? tip.innerText : "",
            open: shown("#map-open")[0], buttons: shown(".map-card, .numbers-btn"), cards: shown("#story-card, #data-card, #dock, #views-row"),
            window: [0, 0, innerWidth, innerHeight] };'''
-# The counties with a state of their own: lit up (hover), or marked with the strong outline because the chart points there.
+# The county lit up (its hover state), and what the chart's pointer marks strongly: an outlined county or a ringed site.
 LIT = '''const m = window.droughtMap; return [...new Set(m.querySourceFeatures("counties").map((f) => f.properties.fips))]
   .filter((id) => m.getFeatureState({ source: "counties", id }).hover);'''
-MARKED = LIT.replace('.hover', '.pointed')
-RING = '''const ring = window.droughtMap.getSource("pointed-site").serialize().data; return ring.geometry ? ring.geometry.coordinates : null;'''
+MARKED = '''const p = window.droughtMap.getSource("pointed").serialize().data; return p.properties && p.properties.fips ? [p.properties.fips] : [];'''
+RING = '''const p = window.droughtMap.getSource("pointed").serialize().data; return p.properties && p.properties.ring ? p.geometry.coordinates : null;'''
 DOCK_TIP = '''const t = document.querySelector(".dock-tip"); return t && !t.hidden ? t.innerText : "";'''
 EDGES = {'29005': 'Atchison', '29045': 'Clark', '29163': 'Pike', '29155': 'Pemiscot', '29119': 'McDonald', CALLAWAY: 'Callaway'}
 
@@ -701,11 +701,12 @@ def check_change_mode(c, browser, page, base, out, errors):
     about = 'return document.getElementById("sidebar-note").textContent;'
     c.check('Better or worse: "About this map" is about its map', 'A step is one category' in js(page, about), js(page, about)[:160])
     page.wait_for_timeout(600)          # the print module reads its files
-    js(page, 'window.dispatchEvent(new Event("beforeprint")); return 1;')
+    for _ in range(2):                  # twice: the second page must not pick up the first one's words
+        js(page, 'window.dispatchEvent(new Event("beforeprint")); return 1;')
     paper = js(page, PRINTED)
     c.check('Better or worse: the printed page is all about the change: map colors, legend, words, numbers and chart',
             'Better or worse' in paper['view'] and paper['legend'].startswith('Better or worse') and 'D4' not in paper['legend']
-            and 'last 4 weeks' in paper['hero'] and not {'#FFFF00', '#FCD37F', '#FFAA00', '#E60000', '#730000'} & set(paper['fills'])
+            and paper['hero'].count('last 4 weeks') == 1 and not {'#FFFF00', '#FCD37F', '#FFAA00', '#E60000', '#730000'} & set(paper['fills'])
             and {'#80CDC1', '#01665E', '#D9D9D9', '#DFC27D', '#A6611A'} & set(paper['fills'])
             and paper['chart'] == js(page, DOCK_NOW)['title'] and 'lick' not in paper['note'], paper)
     if merged(page, 'Better or worse', 'its chart'):

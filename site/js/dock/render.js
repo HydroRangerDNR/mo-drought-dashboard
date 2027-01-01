@@ -64,12 +64,10 @@ export async function preloadDockCharts(place) {
 }
 
 // ------------------------------------------------------------------ the link to the map
-const TAP_MS = 700;       // mouse events this soon after a touch on the chart are that touch's own
 const TAP_PX = 24;        // a second tap this near the first one means the same place (a finger is wider than a bar)
 let picked = null;        // the FIPS code of the place the chart on screen is for
 let pointed = null;       // the place the chart has lit up on the map, or null
-let touchedAt = -Infinity; // when the chart was last touched (an event's own time)
-let byTouch = false;      // the event being handled is a touch, or a mouse event the browser made up from one
+let byTouch = false;      // the last pointer on the page was a finger: a mouse event now is one the browser made up from it
 let touch = null;         // the last touch on a linked chart: { place, x, y, before (the touch before it, or null) }
 
 function placeOf(spec, elements) {
@@ -121,18 +119,15 @@ function linkToMap(config, spec) {
   };
 }
 
-// Tells touches from the mouse. After a tap browsers may report a mouse that leaves the chart at once, which would take
-// the tap's tooltip away: that event is dropped.
+// Tells touches from the mouse: after a tap browsers may report a mouse that leaves the chart, which would take the tap's
+// tooltip away, so that event is dropped. Pointer events say which it is, however late the made-up one comes.
+['pointerdown', 'pointermove'].forEach((type) => document.addEventListener(type, (event) => {
+  byTouch = event.pointerType === 'touch';
+}, true));
+
 const noteTouch = {
   id: 'noteTouch',
-  beforeEvent(chart, { event }) {
-    const { type, timeStamp } = event.native || {};
-    if (type && type.startsWith('touch')) {
-      touchedAt = timeStamp;
-    }
-    byTouch = timeStamp - touchedAt < TAP_MS;
-    return !(byTouch && event.type === 'mouseout');
-  },
+  beforeEvent: (chart, { event }) => !(byTouch && event.type === 'mouseout'),
 };
 
 // The chart is going away, or the reader has turned to something else: its tooltip goes, and what it lit up on the map.

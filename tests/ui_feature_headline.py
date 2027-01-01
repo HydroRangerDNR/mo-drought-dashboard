@@ -290,8 +290,8 @@ def expected(data, view, fips, week=1):
         word, chance = re.match(r'^(.*?)(?: \((.*)\))?$', row['value']).groups()      # "Equal chances" has no chance after it
         return f'{word}, {period}', f'{kind}{", most counties" if sw else ""}' + (f'. {upper1(chance)}' if chance else '')
     if view == 'haz':
-        period = re.search(DAY, title).group(0)
-        tail = f'Risk area for {period}: severe drought (D2) or worse'
+        period = re.search(DAY, title)      # NOAA's map has no dates while it is being renewed (Jan 1, 2027, 3 AM): "days 3-7"
+        tail = f'Risk area{f" for {period.group(0)}" if period else ""}: severe drought (D2) or worse'
         if sw:
             n = next((int(t.split()[0]) for t in panel.texts if re.match(r'^\d+ count', t)), 0)
             return f'{n_of(n, "county", "counties") if n else "No county"} {is_are(n or 1)} in a drought risk area', tail
@@ -496,7 +496,9 @@ def test_in_the_lab(c, browser, base, data):
     # The same data on a day when every outlook period runs over the end of a month ("Jan 28-Feb 1").
     swap = {}
     for view in ('c610p', 'c814p', 'haz'):
-        swap[re.search(DAY, legend_head(data, view)[0]).group(0)] = f'Jan {27 + len(swap)}-Feb {1 + len(swap)}'
+        period = re.search(DAY, legend_head(data, view)[0])
+        if period:      # the hazards map can be without dates for a while
+            swap[period.group(0)] = f'Jan {27 + len(swap)}-Feb {1 + len(swap)}'
     def moved(text):
         return re.sub('|'.join(map(re.escape, swap)), lambda m: swap[m.group(0)], text)
     late = {**data, **{k: json.loads(moved(json.dumps(data[k], ensure_ascii=False))) for k in ('legend', 'panels')}}

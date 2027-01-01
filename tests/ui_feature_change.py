@@ -342,6 +342,8 @@ def check_rank_focus(c, page, size, weekly):
     """Run last: picking a county keeps a busy machine drawing for a while, so nothing loads a page after it."""
     open_fresh(page, f'{DM}&change={weekly["weeks"][-5]}')
     rank = page.locator('.change-lists .change-rank').first
+    if not rank.count():          # in a wet spell no county may have changed in 4 weeks
+        return
     fips = rank.get_attribute('data-fips')
     page.focus('.change-lists .change-rank >> nth=0')
     page.keyboard.press('Enter')

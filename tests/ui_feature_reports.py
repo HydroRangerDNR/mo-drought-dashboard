@@ -402,10 +402,15 @@ def run_viewport(c, browser, base, out, errors, name, viewport):
     options = {'has_touch': True, 'is_mobile': True} if phone else {}
     page = u.new_page(browser, viewport, errors, **options)
     open_view(page, base)
+    points = load_points(page)
+    if not points:          # in a wet spell 60 days can pass without a report
+        show_numbers(page, phone, True)
+        c.check(f'{name}: without any report the card says so', 'No condition reports from Missouri in the last 60 days.' in u.text_of(page, '#nums'))
+        page.context.close()
+        return
     u.wait_until(page, f'return !!window.droughtMap.getLayer("{LAYER}") && '
                        f'window.droughtMap.queryRenderedFeatures({{ layers: ["{LAYER}"] }}).length > 0;', SLOW, 'points')
     time.sleep(0.5)
-    points = load_points(page)
     if name == 'desktop':
         check_data(c, points)
     check_view(c, page, name, points, phone)

@@ -199,10 +199,11 @@ def expected_lines(data, fips):
     after = [i for i, (kind, v) in enumerate(out.order) if kind == 'div' and str(v).startswith('Precipitation,')]
     table = next((v for kind, v in out.order[after[0] + 1:] if kind == 'table'), None) if after else None
     days, value = out.rows[table] if table is not None else ('', '')
-    words = re.match(r'(.*?)\s*\((.*)\)$', value)
+    words = re.match(r'(.*?)\s*\((.*)\)$', value)           # None for "Equal chances", which has no odds to add
     cls = ' '.join(value.lower().split()[:2]).split('(')[0].strip()
     color = next(c for c, label in legend_classes(legend, 'c610p') if cls in label.lower())
-    lines.append({'view': 'c610p', 'label': f'Rain outlook, {days}', 'value': words.group(1), 'detail': words.group(2),
+    lines.append({'view': 'c610p', 'label': f'Rain outlook, {days}', 'value': words.group(1) if words else value,
+                  'detail': words.group(2) if words else '',
                   'colors': [rgb(color)]})
     return lines
 

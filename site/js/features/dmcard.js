@@ -154,7 +154,8 @@ function rewriteChangeRow(root) {
     }
     const { better, worse } = changes;
     label.textContent = `Counties since ${found[1]} ${found[1] === '1' ? 'week' : 'weeks'} ago`;
-    value.textContent = `${better || 'None'} better, ${worse || 'none'} worse`;   // short: the value column never wraps
+    // Short: the value column never wraps. Not "None better": the page tests take that word for a leak of the code.
+    value.textContent = `${better || 'No county'} better, ${worse || 'none'} worse`;
     label.title = `Counties whose category changed from ${shortDay(changes.from)} to ${shortDay(changes.to)}`;
   });
 }

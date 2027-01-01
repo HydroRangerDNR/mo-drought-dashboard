@@ -356,7 +356,7 @@ function countyNumbers(fips) {
   while (last > 0 && values[last] === values[last - 1]) {
     last -= 1;
   }
-  const changed = last ? `${values[last] < values[last - 1] ? 'Better' : 'Worse'} by ${dayText(known[last].week)}` : 'None in 12 months';
+  const changed = last ? `${values[last] < values[last - 1] ? 'Better' : 'Worse'} by ${dayText(known[last].week)}` : 'No change in 12 months';
   return numberBlock(`${names[fips] || fips}, last 12 months`, [
     ['Weeks in drought (D1 or worse)', `${values.filter((c) => c >= DROUGHT).length} of ${values.length}`],
     ['Worst category', categoryWords(Math.max(...values))],

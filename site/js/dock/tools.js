@@ -102,7 +102,7 @@ export function chartConfig({
 
 // The x scale of a chart over time, for points given as { x: dayNumber(iso), y }: month (or year) labels at the start
 // of each month. first and last are day numbers.
-export function timeScale(first, last, own = {}) {
+export function timeScale(first, last) {
   const multiYear = isMultiYear(first, last);
   return {
     type: 'linear',
@@ -112,14 +112,13 @@ export function timeScale(first, last, own = {}) {
     afterBuildTicks: (scale) => {
       scale.ticks = dateTicks(first, last, scale.width);
     },
-    ...own,
-    ticks: { callback: (value, index) => dateLabel(value, multiYear, index === 0), ...(own.ticks || {}) },
+    ticks: { callback: (value, index) => dateLabel(value, multiYear, index === 0) },
   };
 }
 
 // ------------------------------------------------------------------ plugins
 // Colored bands behind the data, across the plot: list of { from, to, color, label } in the values of `axis` ('y' or
-// 'x'). A label is written inside its band, at the right end (y) or the top (x), when the band is thick enough.
+// 'x'). The label is for an x band: it is written at its top, when the band is wide enough.
 export function bands(list, axis = 'y') {
   return {
     id: 'dockBands',
@@ -138,12 +137,6 @@ export function bands(list, axis = 'y') {
           const y0 = clamp(Math.min(a, b), top, bottom);
           const y1 = clamp(Math.max(a, b), top, bottom);
           ctx.fillRect(left, y0, right - left, y1 - y0);
-          if (band.label && y1 - y0 >= 11) {
-            ctx.fillStyle = INK2;
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(band.label, right - 5, (y0 + y1) / 2);
-          }
         } else {
           const x0 = clamp(Math.min(a, b), left, right);
           const x1 = clamp(Math.max(a, b), left, right);
@@ -161,45 +154,27 @@ export function bands(list, axis = 'y') {
   };
 }
 
-// A line across the plot at one value, with an optional label on a white ground at its end.
-// { axis: 'y' | 'x', value, label, color, dash: [4, 3], width, over: true (draw over the data) }
-export function refLine({ axis = 'y', value, label = '', color = INK2, dash = [], width = 1.2, over = true }) {
-  const drawLine = (c) => {
-    const { left, right, top, bottom } = c.chartArea;
-    const at = Math.round(c.scales[axis].getPixelForValue(value)) + 0.5;
-    const inside = axis === 'y' ? at >= top - 1 && at <= bottom + 1 : at >= left - 1 && at <= right + 1;
-    if (!inside) {
-      return;
-    }
-    const ctx = c.ctx;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.setLineDash(dash);
-    ctx.beginPath();
-    if (axis === 'y') {
-      ctx.moveTo(left, at);
-      ctx.lineTo(right, at);
-    } else {
-      ctx.moveTo(at, top);
-      ctx.lineTo(at, bottom);
-    }
-    ctx.stroke();
-    if (label) {
-      ctx.setLineDash([]);
-      ctx.font = `600 10.5px ${FONT_FAMILY}`;
-      const w = ctx.measureText(label).width;
-      const x = axis === 'y' ? right - w - 6 : Math.min(at + 4, right - w - 2);
-      const y = axis === 'y' ? Math.min(Math.max(at, top + 7), bottom - 7) : top + 7;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-      ctx.fillRect(x - 3, y - 7, w + 6, 14);
-      ctx.fillStyle = color;
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, y);
-    }
-    ctx.restore();
+// A line across the plot at one value of the y axis, over the data: a chart's zero or "normal".
+export function refLine({ value, color = INK2, width = 1.2 }) {
+  return {
+    id: `dockLine-${value}`,
+    afterDatasetsDraw(c) {
+      const { left, right, top, bottom } = c.chartArea;
+      const y = Math.round(c.scales.y.getPixelForValue(value)) + 0.5;
+      if (y < top - 1 || y > bottom + 1) {
+        return;
+      }
+      const ctx = c.ctx;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
+      ctx.stroke();
+      ctx.restore();
+    },
   };
-  return { id: `dockLine-${axis}-${value}`, [over ? 'afterDatasetsDraw' : 'beforeDatasetsDraw']: drawLine };
 }
 
 // Pins: a short navy stem with a label over one column or point ("Callaway: 14th driest"). list of { value (x-axis

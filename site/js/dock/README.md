@@ -5,8 +5,11 @@ says which module belongs to which view. A chart answers one question about its 
 already answer, in a form that suits the data, and its title says the answer. No two views get the same chart of the
 same shape by default, and a chart that says nothing for a place says so in a sentence instead of drawing an empty plot.
 
-(The Drought Monitor, `dm`, is the exception: `js/chart-panel.js` draws it, because its chart is also the look-back's
-slider.)
+(The Drought Monitor, `dm`, is the exception: `js/chart-panel.js` draws it from `data/chart.json`, because its chart is
+also the look-back's slider.)
+
+A new map view needs a module here. Without one its dock has no chart, only the sentence "No history to chart for this
+place and topic."
 
 ## A module
 

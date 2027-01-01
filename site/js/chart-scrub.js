@@ -21,7 +21,6 @@ const BOX_LINE = 2.5;          // the handle's outline, px
 const KNOB_W = 20;
 const KNOB_H = 8;
 const DRAG_PX = 4;
-const THIN_ABOVE = 100;        // with more periods than this the handle is a thin bar, not a box around one period
 
 export function setChartScrubber(view, scrubber) {
   scrubbers.set(view, scrubber);
@@ -153,7 +152,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// The Chart.js plugin that draws the handle, on top of the bars or lines.
+// The Chart.js plugin that draws the handle, on top of the bars or dots.
 export const scrubHandle = {
   id: 'scrubHandle',
   afterDatasetsDraw(c) {
@@ -172,13 +171,9 @@ export const scrubHandle = {
     g.save();
     g.strokeStyle = INK;
     g.fillStyle = INK;
-    if (points.length > THIN_ABOVE) {
-      g.fillRect(Math.round(middle) - 1.5, top - 4, 3, bottom - top + 4);
-    } else {
-      g.lineWidth = BOX_LINE;
-      roundRect(g, middle - half - 2, top - 4, 2 * half + 4, bottom - top + 5, 4);
-      g.stroke();
-    }
+    g.lineWidth = BOX_LINE;
+    roundRect(g, middle - half - 2, top - 4, 2 * half + 4, bottom - top + 5, 4);
+    g.stroke();
     // The grip stays whole on the canvas at the first and last week.
     const knob = Math.min(Math.max(middle, KNOB_W / 2 + 1), c.width - KNOB_W / 2 - 1);
     roundRect(g, knob - KNOB_W / 2, top - 4 - KNOB_H, KNOB_W, KNOB_H, KNOB_H / 2);

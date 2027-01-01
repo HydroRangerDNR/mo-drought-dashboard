@@ -147,28 +147,24 @@ def panels_json():
 
 # ---------------------------------------------------------------- the chart
 def chart_json():
-    """The chart rows of section 9, summed the way the Dashboards chart summed them: statewide = every row (county rows
-    plus the statewide offset rows), a county = only its own rows. Weeks with no rows stay null (no bar)."""
-    colors = dict(zip(DM_NAMES, DM_COLORS))
-    sums = {}       # topic -> place -> series -> week -> value
+    """The Drought Monitor's chart (site/js/chart-panel.js) from the chart rows of section 9, summed the way the
+    Dashboards chart summed them: statewide = every row (county rows plus the statewide offset rows), a county = only
+    its own rows. Weeks with no rows stay null (no bar). The rows of the other topics are left out: every other view
+    has a chart of its own, drawn from data of its own (site/js/dock/)."""
+    sums = {}       # place -> series -> week -> value
     for r in CHART_ROWS:
-        if r["topic"] == "Outlook":      # the Outlook chart repeats the Drought rows (see meta.chart_topic_data)
+        if r["topic"] != "Drought":
             continue
         places = [STATE_KEY] if r["fips"] == STATE_KEY else [STATE_KEY, r["fips"]]
         for place in places:
-            week_values = sums.setdefault(r["topic"], {}).setdefault(place, {}).setdefault(r["series"], {})
+            week_values = sums.setdefault(place, {}).setdefault(r["series"], {})
             week_values[r["week"]] = week_values.get(r["week"], 0.0) + r["v"]
-    out = {}
-    for topic, by_place in sums.items():
-        weeks = sorted({w for series in by_place.values() for values in series.values() for w in values})
-        names = DM_NAMES if topic == "Drought" else [CHART_SERIES[topic]]
-        out[topic] = {
-            "weeks": weeks,
-            "series": [{"name": n, "color": colors.get(n, "#2F73B3")} for n in names],
-            "places": {place: {name: [round(values[w], 3) if w in values else None for w in weeks]
-                               for name, values in series.items()}
-                       for place, series in by_place.items()}}
-    return {**out, **EXTRA_CHARTS}          # charts of their own from pipeline/features/ (section 9d)
+    weeks = sorted({w for series in sums.values() for values in series.values() for w in values})
+    drought = {"weeks": weeks, "series": [{"name": n, "color": c} for n, c in zip(DM_NAMES, DM_COLORS)],
+               "places": {place: {name: [round(values[w], 3) if w in values else None for w in weeks]
+                                  for name, values in series.items()}
+                          for place, series in sums.items()}}
+    return {"Drought": drought, **EXTRA_CHARTS}          # and what features add with add_chart (section 9d)
 
 
 def dm_weekly_json():
@@ -206,16 +202,14 @@ def meta_json():
             "subtitle": f"Data refreshed {RUN_TEXT}", "dm_now": DM_NOW, "statewide_fips": STATE_KEY,
             "bbox": list(MO_BBOX), "topics": TOPICS,
             "view_buttons": [{"topic": t, "key": k, "label": l} for t, k, l in VIEW_BUTTONS],
-            "chart_topic_data": {"Drought": "Drought", "Rain": "Rain", "Streams": "Streams",
-                                 "Groundwater": "Groundwater", "Outlook": "Drought"},
             "site_classes": [{"color": c, "label": l} for c, l in SITE_CLASSES],
             "trend_classes": [{"color": c, "label": l} for c, l in TREND_CLASSES],
             # the map classes of each view, [[color, label], ...]: the charts of js/dock/ use the map's own colors
             "view_classes": {view: [list(c) for c in classes] for view, classes in VIEW_CLASSES.items()},
             "map_title": MAP_TITLE_TEXT, "no_data": NO_DATA,
             "sources_html": sources_html(), "sources": status_rows(),
-            "view_info": VIEW_INFO, "chart_view_data": CHART_FOR_VIEW,      # section 9d: views added on GitHub
-            "chart_files": CHART_FILES,
+            "view_info": VIEW_INFO,                                         # section 9d: views added on GitHub
+            "chart_view_data": CHART_FOR_VIEW, "chart_files": CHART_FILES,  # and the chart data of add_chart
             # the data of the views' own charts (js/dock/), which the offline app stores when it is installed (sw.js)
             "dock_files": sorted(path for path in EXTRA_FILES if path.startswith("dock/"))}
 

@@ -342,7 +342,8 @@ async function prepare(key) {
 }
 
 // keys: the views to get ready (any kind but sites), most likely next first. files: other data files the views use
-// (the feature modules' data, the charts in files of their own), read in the same idle moments.
+// (the feature modules' data), read in the same idle moments. The bottom charts' files follow (chart-panel.js
+// preloadCharts).
 // Two rounds: first every file is read and every view's layer added (quick, one per idle moment, so after a few
 // seconds no view needs a download); then each view is drawn once out of sight (slower, as each waits for the map
 // to finish drawing), so it also shows at once.

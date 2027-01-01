@@ -224,6 +224,9 @@ def check_pointing(c, lab, gages):
 def check(c, lab, base):
     meta = fetch(base, 'meta.json')
     shapes = fetch(base, 'gages.geojson')['features']
+    if not shapes:                       # USGS did not answer and nothing was saved
+        c.check('flow: without streamgages the chart says so', 'not available' in (lab.build('flow')['empty'] or ''))
+        return
     gages = [f['properties'] for f in shapes]
     points = [{**f['properties'], 'at': f['geometry']['coordinates']} for f in shapes]
     counties = [f['properties'] for f in fetch(base, 'counties.geojson')['features']]

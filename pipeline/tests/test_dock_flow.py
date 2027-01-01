@@ -64,8 +64,11 @@ class StreamflowView(unittest.TestCase):
 
     @unittest.skipUnless(os.path.exists(STATS), "no saved USGS statistics")
     def test_ranks_say_how_far_the_percentiles_go(self):
-        with open(STATS, encoding="utf-8") as f:
-            stats = json.load(f)
+        try:
+            with open(STATS, encoding="utf-8") as f:
+                stats = json.load(f)
+        except ValueError:
+            self.skipTest("half a file, from a run that was stopped; the next run downloads the statistics again")
         times = {g["site_no"]: g["line1"].split(", ")[-2] for g in self.gages}
         for g in self.chart["gages"]:
             if g["pctl"] is None:

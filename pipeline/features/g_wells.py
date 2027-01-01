@@ -19,7 +19,7 @@ TREND_MIN_VALUES = 15       # ... and needs at least 15 daily levels in them
 USUAL_MIN_YEARS = 5         # years needed to say what is usual for a date (the notebook's rule for "normal")
 REGION_MIN_WELLS = 5        # a part of the state with fewer wells is not called worst or best
 FAR_FT = 20                 # "20 feet or more below usual" in the numbers and the chart's title
-TITLE_NAME = 50             # letters of a well's name that leave room for the rest of a chart's title (95 letters)
+TITLE_NAME = 52             # letters of a well's name that leave room for the rest of a chart's title (95 letters)
 SWINGS_FT = 10              # a well this far from its usual level and still "Normal" gets a line that says why
 END_DAYS = 3                # feet moved in 30 days: the average of the last 3 days against the average of the first 3
 WELL_ORDER = sorted(WELLS, key=lambda w: (not is_num(w["ft"]), w["ft"] if is_num(w["ft"]) else 0, w["name"]))

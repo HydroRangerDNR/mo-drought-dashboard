@@ -13,11 +13,14 @@ import { state } from './state.js';
 const scrubbers = new Map();   // view key -> { count(), selected(), select(index), chartDrawn() (optional) }
 let chart = null;              // the Chart.js chart shown now (chart-panel.js)
 let dragging = false;
+let pressedAt = 0;             // where the press began, client px
+let moved = false;             // whether it has moved far enough to be a drag, not a click
 
 const INK = '#1F2F45';
 const BOX_LINE = 2.5;          // the handle's outline, px
 const KNOB_W = 20;
 const KNOB_H = 8;
+const DRAG_PX = 4;
 const THIN_ABOVE = 100;        // with more periods than this the handle is a thin bar, not a box around one period
 
 export function setChartScrubber(view, scrubber) {
@@ -86,24 +89,39 @@ function onPointerDown(event) {
   }
   event.preventDefault();
   dragging = true;
+  pressedAt = event.clientX;
+  moved = false;
   event.currentTarget.setPointerCapture(event.pointerId);
   moveTo(event);
 }
 
 function onPointerMove(event) {
   if (dragging) {
+    moved = moved || Math.abs(event.clientX - pressedAt) >= DRAG_PX;
     moveTo(event);
   }
 }
 
+// The browser sends a click where a drag ends. A chart whose dots open a place on the map (js/dock/render.js) would open
+// whatever dot lies there, so that one click goes no further.
+function dropNextClick() {
+  const stop = (event) => event.stopPropagation();
+  window.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener('click', stop, true), 50);
+}
+
 function onPointerUp(event) {
+  if (dragging && moved) {
+    dropNextClick();
+  }
   dragging = false;
   if (event.currentTarget.hasPointerCapture(event.pointerId)) {
     event.currentTarget.releasePointerCapture(event.pointerId);
   }
 }
 
-// chart-panel.js calls this each time it draws a new chart (null when it shows no chart).
+// chart-panel.js calls this each time it has drawn a new chart (null when it shows no chart). That drawing had no
+// handle yet, so a chart with one is drawn again.
 export function attachScrub(newChart) {
   chart = newChart;
   const canvas = document.getElementById('chart');
@@ -118,6 +136,9 @@ export function attachScrub(newChart) {
   const scrubber = scrubberNow();
   if (scrubber && scrubber.chartDrawn) {
     scrubber.chartDrawn();
+  }
+  if (scrubber) {
+    chart.draw();
   }
   markCanvas();
 }
@@ -168,7 +189,9 @@ export const scrubHandle = {
 
 // ------------------------------------------------------------------ the streamflow drought forecast
 // features/droughtcast.js owns the forecast week and its own slider (.dcast-week-range); the chart drives that slider
-// as a reader would, so the module, its pop-up cards and the page link (&week=) all follow.
+// as a reader would, so the module, its pop-up cards and the page link (&week=) all follow. The module calls refreshScrub
+// each time it shows a week, however it was picked, also the first time: the chart may have been drawn before the
+// slider was there, and would otherwise have no handle.
 function forecastRange() {
   const range = document.querySelector('.dcast-week-range');
   return range && range.isConnected ? range : null;
@@ -181,14 +204,5 @@ setChartScrubber('dcast', {
     const range = forecastRange();
     range.value = String(i + 1);
     range.dispatchEvent(new Event('input', { bubbles: true }));
-    refreshScrub();
   },
 });
-
-// The forecast slider moved by itself (dragged, or a link's &week=): move the handle too.
-document.addEventListener('input', (event) => {
-  if (event.target.classList && event.target.classList.contains('dcast-week-range')) {
-    refreshScrub();
-  }
-});
-window.addEventListener('hashchange', refreshScrub);

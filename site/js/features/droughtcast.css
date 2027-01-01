@@ -75,3 +75,10 @@
     height: 28px;
   }
 }
+
+/* A picked county adds a row to the tool buttons on a phone, down to where this slider is: it ends beside them. */
+@media (max-width: 900px) {
+  .map-wrap:has(.sel-tools:not([hidden])) .dcast-week {
+    right: calc(var(--open-right) + 116px);
+  }
+}

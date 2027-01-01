@@ -292,7 +292,9 @@ def download_whole_records(site_ids):
     def one(site_id):
         if time.time() > deadline:
             raise RuntimeError("time budget used up")
-        gage_daily_record(site_id).to_csv(whole_record_file(site_id), index=False, compression="gzip")
+        path = whole_record_file(site_id)
+        gage_daily_record(site_id).to_csv(path + ".part", index=False, compression="gzip")
+        os.replace(path + ".part", path)        # a run stopped while it writes never leaves half a record behind
     done = sum(1 for _, r in parallel(one, new + stale, workers=4) if not isinstance(r, Exception))
     log(f"  28-day streamflow: {done} of {len(new) + len(stale)} whole daily records downloaded")
     return done

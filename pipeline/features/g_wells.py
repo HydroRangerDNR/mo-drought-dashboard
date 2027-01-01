@@ -31,7 +31,12 @@ def read_well_history():
     path = cache_path("gw_history.csv.gz")
     if not os.path.exists(path):
         return {}
-    hist = pd.read_csv(path, parse_dates=["time"])
+    try:
+        hist = pd.read_csv(path, parse_dates=["time"])
+    except (OSError, EOFError, ValueError) as e:      # half a file, from a run that was stopped while it wrote it
+        os.remove(path)                               # section 6 downloads it again at the next run
+        log(f"NOTE  The saved well history cannot be read ({str(e)[:80]}); the next run downloads it again.")
+        return {}
     return {sid: h.set_index("time")["value"].sort_index() for sid, h in hist.groupby("site_id")}
 
 

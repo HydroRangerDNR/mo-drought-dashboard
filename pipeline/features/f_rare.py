@@ -16,6 +16,7 @@ RARE_SERIES = {"pdsi": "pdsi/1",        # our name -> NOAA parameter / months in
                "pcp3": "pcp/3",         # precipitation total of the 3 months ending in the month of the key
                "pcp12": "pcp/12"}       # precipitation total of the 12 months ending in the month of the key
 RARE_HISTORY_DAYS = 30
+RARE_TIME_BUDGET = 15 * 60              # seconds for the 348 history requests; about 90 when the service is well
 RARE_DRY_PALMER = -3                    # "very dry" in palmer_words; the chart shades statewide spells at or below it
 RARE_DRY_MONTHS = 3                     # a spell must last this many months in a row to be shaded
 RARE_SAME_DROUGHT_MONTHS = 12           # spells closer together than this share one label (1953-1957 is one drought)
@@ -90,10 +91,17 @@ def rare_cag_series(fips, series, last_year):
 
 def download_rare_history(last_year):
     """Palmer index and 3- and 12-month precipitation since 1895 for Missouri and every county: 348 small requests,
-    8 at a time (about 90 seconds)."""
+    8 at a time (about 90 seconds). A service that answers very slowly is given up on after RARE_TIME_BUDGET and asked again
+    the next day; the page keeps the month before."""
     jobs = [(fips, series) for fips in [STATE_FIPS] + county_fips() for series in RARE_SERIES]
+    deadline = time.time() + RARE_TIME_BUDGET
+
+    def one(job):
+        if time.time() > deadline:
+            raise RuntimeError("time budget used up")
+        return rare_cag_series(job[0], job[1], last_year)
     places = {}
-    for (fips, series), got in parallel(lambda job: rare_cag_series(job[0], job[1], last_year), jobs):
+    for (fips, series), got in parallel(one, jobs):
         if got and not isinstance(got, Exception):
             places.setdefault(fips, {})[series] = got
     complete = [f for f, s in places.items() if f != STATE_FIPS and len(s) == len(RARE_SERIES)]
@@ -123,13 +131,18 @@ run_source("rare_history", "How rare is this: Palmer index and precipitation sin
            fetch_rare_history)
 RARE_MONTH = result("rare_history", "month")
 RARE_PLACES = result("rare_history", "places", {})
-# NOAA can correct its newest month after the history was downloaded. The notebook asks for the county values every day, so
-# they take the place of the saved ones, and the two Palmer views never show two numbers for one county and month.
+# The notebook asks NOAA for every county's newest value each day. NOAA can correct a month after this history was downloaded,
+# and a busy NOAA can leave some counties unanswered. So today's values replace the saved ones, and a county without an
+# answer today keeps its saved one: the two Palmer views never show two numbers, or one and none, for a county and month.
 if RARE_MONTH and RARE_MONTH == PALMER_MONTH:
-    for _fips, _value in PALMER.items():
+    for _fips in county_fips():
         _saved = (RARE_PLACES.get(_fips) or {}).get("pdsi")
-        if _saved and month_after(_saved["first"], len(_saved["values"]) - 1) == RARE_MONTH:
-            _saved["values"][-1] = _value
+        if not _saved or month_after(_saved["first"], len(_saved["values"]) - 1) != RARE_MONTH:
+            continue
+        if _fips in PALMER:
+            _saved["values"][-1] = PALMER[_fips]
+        elif _saved["values"][-1] is not None:
+            PALMER[_fips] = _saved["values"][-1]
 
 
 # ---------------------------------------------------------------- ranks against every year since 1895

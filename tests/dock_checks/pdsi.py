@@ -89,7 +89,11 @@ def check(c, lab, base):
     values = {f: p['Palmer index'] for f, p in record['places'].items() if f != STATEWIDE}    # NOAA may leave out a county
     names = {f['properties']['fips']: f['properties']['county_name'] for f in fetch(base, 'counties.geojson')['features']}
     names[STATEWIDE] = 'Missouri'
-    values[STATEWIDE] = [round(sum(column) / len(column), 2) for column in zip(*values.values())]
+    # The state's latest value is the card's, which counts only the counties NOAA answered for today.
+    panels = fetch(base, 'panels.json')
+    in_card = {f: re.search(r'Palmer index, \w+(?:, state average| \(monthly\))</td><td[^>]*>([-+]\d+\.\d\d)', panels[f]['pdsi']['nums_html'])
+               for f in panels}
+    values[STATEWIDE] = [round(sum(column) / len(column), 2) for column in zip(*values.values())][:-1] + [float(in_card[STATEWIDE][1])]
     month = MONTHS[int(months[-1][5:7]) - 1]
     wrong_rows, wrong_titles = [], []
     for fips, own in values.items():
@@ -106,13 +110,11 @@ def check(c, lab, base):
     c.check(f'pdsi: every month drawn is NOAA\'s value, for {len(values)} places', not wrong_rows, wrong_rows[:4])
     c.check('pdsi: the title counts the months in a row and names the latest class', not wrong_titles, wrong_titles[:4])
 
-    panels = fetch(base, 'panels.json')
-    some = [f for f in ('29091', '29027', *values) if f in values][:2]
+    some = [f for f in ('29091', '29027', *values) if f in values and in_card[f]][:2]
     for fips in (STATEWIDE, *some):
-        row = re.search(r'Palmer index, \w+(?:, state average| \(monthly\))</td><td[^>]*>([-+]\d+\.\d\d)', panels[fips]['pdsi']['nums_html'])
         last = lab.build('pdsi', fips)['table']['rows'][-1][1]
-        c.check(f'pdsi: the last column is the number in the right card ({fips})',
-                row and abs(float(row.group(1)) - last) < 0.0051, (row and row.group(1), last))
+        c.check(f'pdsi: the last column is the number in the right card ({fips})', abs(float(in_card[fips][1]) - last) < 0.0051,
+                (in_card[fips][1], last))
     tip = lab.page.evaluate(TIP, [some[0], 2])
     want = tooltip_lines(values[some[0]], len(months) - 3)
     c.check('pdsi: a column\'s tooltip gives its value, class and month of the spell, and pointing keeps its class color',

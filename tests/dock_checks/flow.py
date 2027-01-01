@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import math
 import re
+import urllib.error
 import urllib.request
 
 LOW = ('Much below normal', 'Below normal')
@@ -16,6 +17,15 @@ JASPER, ST_LOUIS, CALLAWAY, HOWELL, BARTON = '29097', '29189', '29027', '29091',
 def fetch(base, path):
     with urllib.request.urlopen(f'{base}data/{path}') as answer:
         return json.load(answer)
+
+
+def year_of(base, gage):
+    """A streamgage's year of daily flow; empty when its file is missing, as for one that is back after some silent days while
+    the last good hydrographs are kept."""
+    try:
+        return fetch(base, f"hydro/{gage['site_no']}.json")['daily']
+    except urllib.error.HTTPError:
+        return {'values': []}
 
 
 def miles(a, b):
@@ -100,6 +110,8 @@ def check_rank_words(c, lab, gages):
     ranks = {g['site_no']: g['pctl'] for g in gages}
     wrong = []
     for s in said:
+        if s['known'] is None and 'among the' in ' '.join(s['lines']):      # no percentile is on file for the date: no number said
+            continue
         found = re.search(r'(lower|higher) than in (more than )?(\d+) of 100', s['lines'][0])
         rank = ranks[s['site']]
         if not found:
@@ -130,7 +142,7 @@ def check_counties(c, lab, base, gages, points, counties):
         fips = county['fips']
         spec = lab.build('flow', fips)
         mine = [g for g in gages if g['fips'] == fips]
-        years = {g['site_no']: fetch(base, f"hydro/{g['site_no']}.json")['daily'] for g in mine}
+        years = {g['site_no']: year_of(base, g) for g in mine}
         rated = [g for g in mine if g['pctl'] is not None and any(v is not None for v in years[g['site_no']]['values'])]
         if rated:
             lowest = min(g['pctl'] for g in rated)

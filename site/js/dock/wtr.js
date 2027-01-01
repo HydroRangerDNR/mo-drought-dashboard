@@ -196,9 +196,9 @@ function stepsTitle(well) {
   }
   const moved = `${now.change > 0 ? 'up' : 'down'} ${feet(now.change)} in 30 days`;
   if (before && before.trend !== now.trend) {
-    return thatFits(`The ${name} has turned: ${moved}, ${after}`, `The ${name} has turned: ${moved}`);
+    return thatFits(`The ${name} has turned: ${moved}, ${after}`, `The ${name} has turned: ${moved}`, `${name}: ${moved}`);
   }
-  return thatFits(`The ${name} is ${before ? 'still ' : ''}${word}: ${moved}`, `The ${name} is ${word}: ${moved}`);
+  return thatFits(`The ${name} is ${before ? 'still ' : ''}${word}: ${moved}`, `The ${name} is ${word}: ${moved}`, `${name}: ${moved}`);
 }
 
 function stepsChart(place, own) {

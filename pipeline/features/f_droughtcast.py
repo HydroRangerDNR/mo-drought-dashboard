@@ -50,8 +50,9 @@ DCAST_MISSING_COLOR = "#FFFFFF"           # a week with no value (white, as "Not
 
 # ---------------------------------------------------------------- download
 def dcast_csv(name):
-    """One USGS River DroughtCast CSV file as a list of rows (dicts of text)."""
-    return list(csv.DictReader(io.StringIO(http_get(DCAST_BASE + name, expect="text"))))
+    """One USGS River DroughtCast CSV file as a list of rows (dicts of text). The files are small and there are 74 of them, so
+    one that does not come within half a minute is given up on soon."""
+    return list(csv.DictReader(io.StringIO(http_get(DCAST_BASE + name, expect="text", tries=2, timeout=30))))
 
 
 def dcast_number(text):

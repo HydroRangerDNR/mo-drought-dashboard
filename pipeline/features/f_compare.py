@@ -129,7 +129,8 @@ def week_cache_name(date):
 
 
 def have_week(date):
-    return os.path.exists(cache_path(week_cache_name(date)))
+    """Whether a week is saved and readable (a run that was stopped while it wrote can leave half a file)."""
+    return load_cache(week_cache_name(date)) is not None
 
 
 def fetch_week(date):
@@ -198,11 +199,11 @@ run_source("dm_compare", "Drought Monitor past maps (Compare)", fetch_compare)
 COMPARE = RESULTS.get("dm_compare") or {"now": None, "groups": []}
 COMPARE_WRITTEN = set()
 for _group in COMPARE["groups"]:
+    _group["weeks"] = [w for w in _group["weeks"] if have_week(w["date"])]
     for _week in _group["weeks"]:
         _week["file"] = f"compare/{_week['date']}.geojson"
-        _areas = load_cache(week_cache_name(_week["date"]))
-        if _areas is not None and _week["date"] not in COMPARE_WRITTEN:
-            add_file(_week["file"], week_geojson(_areas))
+        if _week["date"] not in COMPARE_WRITTEN:
+            add_file(_week["file"], week_geojson(load_cache(week_cache_name(_week["date"]))))
             COMPARE_WRITTEN.add(_week["date"])
 add_file("compare/index.json", {"now": COMPARE["now"], "now_label": year_text(COMPARE["now"]) if COMPARE["now"] else NA,
                                 "groups": COMPARE["groups"]})

@@ -21,6 +21,7 @@ P30_KNOWN = 27                 # of those days that must have data, as in the no
 CHART_DAYS = 7 * (P30_WEEKS - 1) + P30_DAYS    # days the charts need: the first week's 30 days to the newest
 DAILY_DAYS = CHART_DAYS + 3    # days kept: a few more, in case the newest file is late
 DAILY_TIME_BUDGET = 300        # seconds for the files (4 MB each): about 11 on most days, all 390 at the first run
+DAILY_PART = "rain_daily_part.json"    # the days of a first run that ran out of time, for the next one to go on from
 RECHECK_DAYS = 10              # the NWS writes each day's file again for 8 days, so these are downloaded at every run
 MOST_HOLES = 10                # days without a file among the newest 120 that the charts can do without
 WET, GOOD_RAIN = 0.01, 0.25    # inches in a day: "it rained" (the map's first class), and a rain that helps
@@ -89,11 +90,14 @@ def fetch_rain_daily(counties):
                     by_county.setdefault(fips, []).append(v)
             means.append({f: round(float(np.mean(v)), 3) for f, v in by_county.items()})
         return {"rain": means[0], "normal": means[1]}
-    kept = (load_cache("source_rain_daily.json") or {}).get("days", {})
+    kept = (load_cache("source_rain_daily.json") or load_cache(DAILY_PART) or {}).get("days", {})
     wanted = [TODAY - n * ONE_DAY for n in range(DAILY_DAYS)]  # newest first: if the time runs out, old days wait
     days = {d.isoformat(): kept[d.isoformat()] for d in wanted[RECHECK_DAYS:] if d.isoformat() in kept}
     yesterday = TODAY - ONE_DAY
-    days[yesterday.isoformat()] = day_values(yesterday)        # first, so a service that is down fails at once
+    try:
+        days[yesterday.isoformat()] = day_values(yesterday)    # first, so a service that is down fails at once
+    except ValueError as e:                                    # the service answers, but has no such file (yet)
+        log(f"NOTE  Daily rain: {str(e)[:140]}")
     for day, values in parallel(day_values, [d for d in wanted if d.isoformat() not in days], workers=4):
         if not isinstance(values, Exception):
             days[day.isoformat()] = values
@@ -103,6 +107,7 @@ def fetch_rain_daily(counties):
     # published the one of Apr 8, 2026. (Today's may come out after this run.)
     holes = [d for d in wanted[1:] if d.isoformat() not in days]
     if sum(1 for d in holes if d > wanted[D120_DAYS]) > MOST_HOLES:
+        save_cache(DAILY_PART, {"days": days})
         raise RuntimeError(f"daily rain is missing for {len(holes)} days")
     if holes:
         log(f"NOTE  Daily rain: no file for {len(holes)} of {DAILY_DAYS} days, the newest {holes[0]}")

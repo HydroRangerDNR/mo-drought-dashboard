@@ -417,6 +417,8 @@ function countyMarks(all, map, plan) {
   };
 }
 
+const andList = (items) => [items.slice(0, -1).join(', '), items.at(-1)].filter((x) => x !== '').join(' and ');
+
 // The name of each row, the number of counties in each part of its bar, the ring around the map's row, and beside each
 // index how often it points higher or lower than the map.
 function rowWords(all, map, parts, size, place) {
@@ -438,7 +440,7 @@ function rowWords(all, map, parts, size, place) {
           if (n && text) {
             wordsOnColor(ctx, text, (bar.x + bar.base) / 2, bar.y + 0.5, part.ink, place.print);
           } else if (n && all[i] === map) {
-            unnamed.push({ n, words: words[0], atEnd: Math.max(bar.x, bar.base) >= right - 1 });
+            unnamed.push({ n, words: words[0], name: part.text.replace('Phase ', '').toLowerCase(), atEnd: Math.max(bar.x, bar.base) >= right - 1 });
           }
         });
       });
@@ -459,9 +461,12 @@ function rowWords(all, map, parts, size, place) {
             ctx.fillText(String(last.n), right + 4, bars[i].y + 0.5);
           }
         } else {
-          const text = r === map ? unnamed.map((part) => part.words).join(', ') || 'Middle of each county\'s indices'
-            : [r.higher && `Higher than the map in ${r.higher}`, r.lower && `${r.higher ? 'lower' : 'Lower than the map'} in ${r.lower}`].filter(Boolean).join(', ') || 'Same as the map everywhere';
-          ctx.fillText(text, right + 12, bars[i].y + 0.5);
+          // Three small phases at once have room in full on a wide screen only: "Phases 2, 3 and 4: 3, 3 and 2".
+          const texts = r === map && unnamed.length ? [unnamed.map((part) => part.words).join(', '),
+            `Phases ${andList(unnamed.map((part) => part.name))}: ${andList(unnamed.map((part) => part.n))}`]
+            : [r === map ? 'Middle of each county\'s indices'
+              : [r.higher && `Higher than the map in ${r.higher}`, r.lower && `${r.higher ? 'lower' : 'Lower than the map'} in ${r.lower}`].filter(Boolean).join(', ') || 'Same as the map everywhere'];
+          ctx.fillText(texts.find((t) => right + 12 + ctx.measureText(t).width <= c.width) || texts.at(-1), right + 12, bars[i].y + 0.5);
         }
       });
       ctx.restore();

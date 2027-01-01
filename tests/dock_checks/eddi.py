@@ -135,12 +135,16 @@ def check(c, lab, base):
         c.check('eddi: the past 2 weeks agree with the map', len(on_map) >= 100 and not far, (len(on_map), far[:3]))
 
     state = lab.build('eddi')
-    z = {fips: [NormalDist().inv_cdf(min(max(v, 0.05), 99.95) / 100) for v in values] for fips, values in pct.items()}
+    # The chart's percentiles are cut down to 0.1, so each stands for a range, which is wide near 0 and 100: the average of
+    # the lower ends and that of the upper ends are the limits of the true average.
+    def averaged(i, more):
+        ends = [NormalDist().inv_cdf(min(max(values[i] + more, 0.02), 99.98) / 100) for values in pct.values()]
+        return 100 * NormalDist().cdf(sum(ends) / len(ends))
     for i, row in enumerate(state['table']['rows']):
-        average = 100 * NormalDist().cdf(sum(v[i] for v in z.values()) / len(z))
+        average = [averaged(i, 0), averaged(i, 0.1)]
         column = [v[i] for v in pct.values()]
         c.check(f'eddi: {row[0]}: the Missouri average and the range are those of the counties',
-                abs(row[1] - average) <= 0.3 and row[1] == row[2] and row[3:] == [min(column), max(column)], (row, average))
+                average[0] - 0.3 <= row[1] <= average[1] + 0.3 and row[1] == row[2] and row[3:] == [min(column), max(column)], (row, average))
 
     wrong, period = [], 'past week' if ladder['date'] == ladder['map_date'] else f'week to {day}'
     for fips, chart in {**drawn, '29000': state}.items():

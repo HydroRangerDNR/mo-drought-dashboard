@@ -423,7 +423,7 @@ async function plan(p) {
     const top = Math.max(...phases);
     const atTop = phases.filter((n) => n === top).length;
     return { head: `Indices point to Phase 1 or higher in ${phases.filter((n) => n >= 1).length} of ${phases.length} counties`,
-      sub: `By the middle index. Highest: Phase ${top} in ${plural(atTop, 'county', 'counties')}` };
+      sub: `Highest: Phase ${top} in ${plural(atTop, 'county', 'counties')}` };
   }
   const phase = view.fips[p.fips];
   if (!Number.isInteger(phase)) {

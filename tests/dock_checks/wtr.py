@@ -66,7 +66,7 @@ def title_problem(title, step):
 def near_problem(said, wells, hydro, date):
     """The paragraph of a county without a well may not call its nearest well rising (falling) when its water ended the 30
     days lower (higher) and leave that out."""
-    name = re.search(r"The nearest well to the middle of the county is (.+?) in ([^,]+?)(?: County| City)?, about", said)
+    name = re.search(r"The nearest well to the middle of the (?:county|city) is (.+?) in ([^,]+?)(?: County| City)?, about", said)
     well = next((w for w in wells if name and w["site_name"] == name[1] and name[2].startswith(w["county"].split(" City")[0])), None)
     if well is None:
         return f"no nearest well in {said[:90]!r}"

@@ -4,7 +4,7 @@
 // week. Hours that no part of the forecast covers, which happens between two forecast runs, get a mark and words, so
 // they do not look dry. Values: NWS daily rain, and the NWS Weather Prediction Center's forecast by day (dock/qpf.json,
 // pipeline/features/g_rain.py). Statewide the mean of the counties' lows and highs.
-import { chartConfig, shortDay, fixed, DAY_MS, FONT_FAMILY, INK, INK2, NAVY } from './tools.js';
+import { chartConfig, shortDay, fixed, DAY_MS, AXIS_FONT, FONT_FAMILY, INK, INK2, NAVY } from './tools.js';
 import {
   WET, EDGE, CIRCLE_TOP, rainClass, hourOf, hourAndDay, startOf, daySpan, weekday, dryMarks, unknownMarks, plotHeight,
 } from './rain-days.js';
@@ -16,7 +16,7 @@ const TOTAL_GAP = 0.7;             // days between the last forecast day and the
 const TOTAL_ROOM = 2.5;            // days of width for the week's total and its words
 const NARROW_TOTAL_ROOM = 3.8;     // the same where a day is narrow: on a phone, a tablet and the printed page
 const AXIS_ROOM = 60;              // px beside the days, for the scale
-const DATE_PX = 62;                // px a day needs for "Wed, Dec 30" under it
+const DATE_GAP = 3;                // px between two dates under the columns
 const WORDS_ROOM = 30;             // px above the tallest column for its amount and the headings
 const STRIPES = `repeating-linear-gradient(135deg, ${EDGE} 0 1.2px, #FFFFFF 1.2px 4px)`;     // for the key
 
@@ -32,17 +32,35 @@ function datesOf(part, short) {
   return short ? days : `${weekday(first)}${first === last ? '' : `-${weekday(last)}`}, ${days}`;
 }
 
-// Dates for days too narrow for "Wed, Dec 30": the month at the first day and where one starts, else the bare day; a pair
-// of forecast days has room for its weekdays, which the title uses: "Sun-Mon 3-4".
-function shortenDates(columns) {
+// The width of a date under a column, in px. Weekdays and dates differ ("Fri, Jan 1", "Wed-Thu, Jan 27-28"), so whether the
+// dates have room is measured for the days on screen.
+const ruler = document.createElement('canvas').getContext('2d');
+function widthOf(text) {
+  ruler.font = `${AXIS_FONT.size}px ${FONT_FAMILY}`;
+  return ruler.measureText(text).width;
+}
+const daysWide = (k) => k.to - k.from + 2 * INSET;
+const hasRoom = (k, dayPx) => widthOf(k.label) + DATE_GAP <= daysWide(k) * dayPx;
+
+// Dates for days too narrow for "Wed, Dec 30": the month at the first day and where one starts, else the bare day. Pairs of
+// forecast days get their weekdays, which the title uses, "Sun-Mon 3-4", where all of them have room for it. dayPx: the
+// width of a day.
+function shortenDates(columns, dayPx) {
   let month = '';
+  const pairs = [];
   columns.filter((k) => k.label).sort((a, b) => a.start - b.start).forEach((k) => {
     const first = dayOf(k.start);
     const last = dayOf(Math.max(k.end - DAY_MS, k.start));
     const named = first.slice(0, 7) === month ? String(Number(first.slice(8))) : shortDay(first);
-    k.label = first === last ? named : `${weekday(first)}-${weekday(last)} ${named}-${Number(last.slice(8))}`;
     month = last.slice(0, 7);
+    k.label = first === last ? named : `${named}-${first.slice(0, 7) === month ? Number(last.slice(8)) : shortDay(last)}`;
+    if (first !== last) {
+      pairs.push({ ...k, k, label: `${weekday(first)}-${weekday(last)} ${k.label}` });
+    }
   });
+  if (pairs.every((pair) => hasRoom(pair, dayPx))) {
+    pairs.forEach(({ k, label }) => { k.label = label; });
+  }
 }
 
 const isDry = ([, , middle]) => middle < WET;
@@ -260,13 +278,18 @@ export function build(place, [file]) {
   const notYet = fell.length ? holeAfter(fell[fell.length - 1], { start: weekStart }, 'Not measured yet').map((k) => ({ ...k, label: '' })) : [];
   const normal = week.normal[place.fips];
   const first = Math.min(...fell.map((k) => day(k.start)), day(weekStart));
-  const narrow = phone || (place.width - AXIS_ROOM) / (last - first + TOTAL_GAP + TOTAL_ROOM) < DATE_PX;
-  if (phone) {     // room for a few dates only: the first day, the fourth, and the pairs of forecast days
+  const dayPx = (room) => (place.width - AXIS_ROOM) / (last - first + TOTAL_GAP + room);
+  const narrow = phone || [...fell, ...coming, ...notByDay].some((k) => !hasRoom(k, dayPx(TOTAL_ROOM)));
+  if (phone) {     // room for a few dates only: the first day, the fourth, and the pairs of forecast days, one or both
     fell.forEach((k, i) => { k.label = { 0: shortDay(file.days[i]), 3: String(Number(file.days[i].slice(8))) }[i] || ''; });
     const pairs = coming.filter((k) => k.end - k.start > DAY_MS);
     coming.forEach((k) => { k.label = k === pairs[0] ? k.label : pairs.includes(k) ? k.label.replace(/^\w+ /, '') : ''; });
+    const [one, two] = pairs;
+    if (two && (widthOf(one.label) + widthOf(two.label)) / 2 + DATE_GAP > (two.from - one.from) * dayPx(NARROW_TOTAL_ROOM)) {
+      two.label = '';
+    }
   } else if (narrow) {
-    shortenDates([...fell, ...coming, ...notByDay]);
+    shortenDates([...fell, ...coming, ...notByDay], dayPx(NARROW_TOTAL_ROOM));
   }
   const columns = [...fell, ...notYet, ...coming, ...notByDay, total];
   const spanOf = (k) => (k.total ? `Week from ${hourAndDay(weekStart)} to ${hourAndDay(weekEnd)}`

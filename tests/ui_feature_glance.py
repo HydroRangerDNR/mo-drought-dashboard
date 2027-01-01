@@ -362,13 +362,16 @@ def test_fit(c, browser, base, out, errors, name, viewport):
     for fips in (HOWELL, ST_LOUIS_COUNTY):
         open_slowly(page, base, f'#topic=Drought&view=dm&county={fips}')
         wait_block(page, fips)
+        if phone:   # there the right card waits behind the Numbers button; a hidden block would pass every check below
+            page.click('#numbers-btn')
+            time.sleep(0.5)
         # The right card scrolls when its contents are taller than its space (a short window): scroll the block in.
         js(page, 'document.getElementById("county-glance").scrollIntoView({ block: "nearest" });')
         time.sleep(0.2)
         fit = js(page, FIT)
         c.check(f'{name}: the block is inside the window ({fips})',
                 fit['left'] >= 0 and fit['right'] <= fit['width'] + 1 and fit['top'] >= 0
-                and fit['bottom'] <= fit['height'] + 1, fit)
+                and fit['top'] < fit['bottom'] <= fit['height'] + 1, fit)
         c.check(f'{name}: nothing in the block runs past its box ({fips})', fit['wide'] == 0, fit)
         c.check(f'{name}: no sideways scrolling of the page ({fips})', fit['scroll'] <= fit['width'] + 1, fit)
         bad = bad_text(page)

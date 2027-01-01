@@ -207,8 +207,13 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       const { step } = own;
       const later = other && other.last < own.last;
       const range = `${step.lo}-${step.hi}%`;
+      // "36% chance" has to do where the whole words would run into those of the quiet block (a tablet, the printed page).
+      const chance = widthOf(step.chance, fontOf(size - 0.5));
+      const tight = other && (later
+        ? !step.side && c.scales.x.right - chance - 10 < box(c, other).x0 + 7 + widthOf(other.step.words, fontOf(size - 0.5))
+        : chance + 12 > mine.x1 - mine.x0);
       let said = !step.side && step.chance && (phone || low) ? [`${step.words}, ${step.lo}%`, '']
-        : [own.common ? 'Most common' : step.words, step.side && low ? range : phone ? step.chance.replace(/ of .*/, '') : step.chance];
+        : [own.common ? 'Most common' : step.words, step.side && low ? range : phone || tight ? step.chance.replace(/ of .*/, '') : step.chance];
       if (phone && low && step.side && other) {            // one line on a phone: the range alone when there is no room for more
         const room = later && !holds(mine, said) ? c.scales.x.right - c.scales.x.getPixelForValue(other.last + 1) : mine.x1 - mine.x0;
         said = widthOf(said[0], fontOf(size, true)) + widthOf(range, fontOf(size - 0.5)) + 15 > room ? [range, ''] : said;
@@ -489,8 +494,12 @@ export function build(place, [file]) {
           if (place.phone) {
             return day === today ? 'Today' : day === today + 1 ? '' : String(Number(iso.slice(8)));   // "Today" needs two days' room
           }
+          const font = fontOf(AXIS_FONT.size);
+          if (day === today + 1 && (widthOf('Today', font) + widthOf(date, font)) / 2 + 3 > dayWide) {
+            return '';          // on the printed page "Today" needs the room
+          }
           const full = `${weekday(day)} ${date}`;
-          return day === today ? 'Today' : widthOf(full, fontOf(AXIS_FONT.size)) + 2 <= dayWide ? full : date;
+          return day === today ? 'Today' : widthOf(full, font) + 2 <= dayWide ? full : date;
         },
       },
     },

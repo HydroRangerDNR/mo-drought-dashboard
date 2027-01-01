@@ -7,7 +7,8 @@ import { daysText, keepDates, todayInMissouri } from './outlook.js';
 
 export const files = ['dock/haz.json'];
 
-// name: with room for two lines of words; brief: for one line; short: on a phone; title: in the chart's title.
+// name: with room for two lines of words; brief: for one line, or where the groups are narrow; short: on a phone; title: in
+// the chart's title.
 const GROUPS = [
   { now: -1, name: 'No dryness', brief: 'No dryness', title: 'no dryness', short: 'None' },
   { now: 0, name: 'Abnormally dry (D0)', brief: 'Abnormally dry (D0)', title: 'abnormally dry, D0', short: 'D0' },
@@ -21,6 +22,9 @@ const LINE = 14;          // px, a line of words
 const GAP = 2;            // px between squares
 const EDGE = 4;           // px around the drawing
 const LOW = 110;          // px: a dock lower than this (a short laptop window) gets one line of words per group
+const WORDS = 152;        // px: the width of a group's words in full
+const APART = 16;         // px between groups
+const LETTER = 7;         // px: a letter of the brief names, at most
 const daysOf = (file) => (file.start && file.end ? daysText(file) : 'days 3-7');
 const isWhole = (county) => county.share !== null && county.share >= 99.5;
 
@@ -69,15 +73,16 @@ function titleOf(place, file, inside, severe) {
 // chart gets a new size (the dock's line of words changes its height, and the printed page has its own). pick: the county the
 // reader chose; its square is at the bottom of its group's first column, so its name fits under it (a low dock and a
 // phone have no room for the name; the square's thick frame and the title say it).
-function layout(groups, width, height, pick, { phone, low }) {
+// room: { phone, low (one line of words), narrow (a tablet or the printed page: brief words) }.
+function layout(groups, width, height, pick, { phone, low, narrow }) {
   const top = (low ? 1 : 2) * LINE + 9;
   const bottom = pick && !low && !phone ? LINE + 3 : 1;
-  const least = phone ? 44 : low ? 135 : 152;   // the width of a group's words
-  const between = phone || low ? 8 : 16;
+  const least = (group) => (phone ? 44 : low ? 135 : narrow ? group.brief.length * LETTER : WORDS);   // the width of its words
+  const between = phone || low || narrow ? 8 : APART;
   let size = phone ? 14 : 34;
   let rows;
   const columns = (group) => Math.ceil(group.counties.length / rows);
-  const wide = (group) => Math.max(least, columns(group) * size);
+  const wide = (group) => Math.max(least(group), columns(group) * size);
   do {
     size -= 0.5;
     rows = Math.max(1, Math.floor((height - top - bottom) / size));
@@ -104,11 +109,12 @@ function layout(groups, width, height, pick, { phone, low }) {
 
 // The groups' words with a bar in the Drought Monitor's color, and the squares, filled from the bottom by the share of
 // the county that is in the risk area.
-function drawing({ groups, laid, purple, colors, pick, phone, low, name }) {
+function drawing({ groups, laid, purple, colors, pick, room, name }) {
+  const { phone, low, narrow } = room;
   return {
     id: 'hazardSquares',
     beforeUpdate(c) {
-      Object.assign(laid, layout(groups, c.width - 2 * EDGE, c.height - 2 * EDGE, pick, { phone, low }));
+      Object.assign(laid, layout(groups, c.width - 2 * EDGE, c.height - 2 * EDGE, pick, room));
       const [squares] = c.data.datasets;
       squares.data = laid.squares;
       squares.radius = laid.side / Math.SQRT2;
@@ -132,8 +138,8 @@ function drawing({ groups, laid, purple, colors, pick, phone, low, name }) {
         if (low) {
           text(`${group.brief}: ${of}`, left, EDGE + LINE / 2, true);
         } else {
-          text(phone ? group.short : group.name, left, EDGE + LINE / 2, true);
-          text(phone ? of : reachText(group), left, EDGE + 1.5 * LINE, false, inside ? INK : INK2);
+          text(phone ? group.short : narrow ? group.brief : group.name, left, EDGE + LINE / 2, true);
+          text(phone || narrow ? of : reachText(group), left, EDGE + 1.5 * LINE, false, inside ? INK : INK2);
         }
         const barTop = EDGE + (low ? 1 : 2) * LINE + 1;
         ctx.fillStyle = colors[group.now] || '#FFFFFF';
@@ -202,7 +208,9 @@ export function build(place, [file]) {
   })).filter((group) => group.counties.length);
   const pick = place.statewide ? null : place.fips;
   const low = !place.phone && place.height < LOW;
-  const laid = layout(groups, place.width - 2 * EDGE, place.height - 2 * EDGE, pick, { phone: place.phone, low });
+  const narrow = !place.phone && !low && groups.length * (WORDS + APART) - APART > place.width - 2 * EDGE;
+  const room = { phone: place.phone, low, narrow };
+  const laid = layout(groups, place.width - 2 * EDGE, place.height - 2 * EDGE, pick, room);
   const purple = place.meta.view_classes.haz[0][0];
   const colors = Object.fromEntries(place.meta.view_classes.dm.map(([color], index) => [index, color]));
   const now = (county) => GROUPS.find((group) => group.now === county.now).name;
@@ -242,7 +250,7 @@ export function build(place, [file]) {
           ],
         },
       },
-      plugins: [drawing({ groups, laid, purple, colors, pick, phone: place.phone, low, name: pick && nameOf(pick) })],
+      plugins: [drawing({ groups, laid, purple, colors, pick, room, name: pick && nameOf(pick) })],
     }),
     placeOf: ({ index }) => ({ fips: laid.squares[index].county.fips }),
     elementsOf: () => [],        // the drawing marks the map's county itself, above

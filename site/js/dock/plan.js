@@ -135,6 +135,15 @@ function lanes(plan, chosenPhase, place) {
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 1;
       ctx.strokeStyle = EDGE;
+      ctx.font = font(place.phone ? 11 : 12, 600);
+      const fits = (text) => ctx.measureText(text).width <= width - 8;
+      // The plan's name for Phase 0 sounds like a warning; it "represents the lack of drought conditions" (page E-1). Lanes
+      // too narrow for the names (a phone, the printed page) have the numbers alone; the legend has both.
+      const named = plan.phases.map((phase, i) => `Phase ${i} ${phase.name}`);
+      const heads = place.phone || !named.every(fits) ? plan.phases.map((phase, i) => `Phase ${i}`) : named;
+      if (heads === named && fits(`${named[0]} (no drought)`)) {
+        heads[0] += ' (no drought)';
+      }
       plan.phases.forEach((phase, i) => {
         const x = left + i * width;
         ctx.fillStyle = tint(phase.color, i === chosenPhase ? 0.42 : 0.13);
@@ -142,9 +151,7 @@ function lanes(plan, chosenPhase, place) {
         ctx.fillStyle = phase.color;
         ctx.fillRect(x, top - head, width, head);
         ctx.strokeRect(Math.round(x) + 0.5, Math.round(top - head) + 0.5, Math.round(width), Math.round(bottom - top + head) - 1);
-        ctx.font = font(place.phone ? 11 : 12, 600);
-        // The plan's name for Phase 0 sounds like a warning; it "represents the lack of drought conditions" (page E-1).
-        wordsOnColor(ctx, place.phone ? `Phase ${i}` : `Phase ${i} ${phase.name}${i ? '' : ' (no drought)'}`, x + width / 2, top - head / 2 + 0.5, phase.text, place.print);
+        wordsOnColor(ctx, heads[i], x + width / 2, top - head / 2 + 0.5, phase.text, place.print);
       });
       ctx.restore();
     },

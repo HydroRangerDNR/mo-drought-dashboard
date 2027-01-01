@@ -57,7 +57,7 @@ function weekScale(place, layout, forecast) {
     },
     ticks: {
       padding: 4,
-      callback: (x) => (x === OBSERVED_AT ? `${place.phone ? '' : 'Observed '}${layout.observed.day}` : forecast.weeks[x - 1].day),
+      callback: (x) => (x === OBSERVED_AT ? `${place.phone || place.print ? '' : 'Observed '}${layout.observed.day}` : forecast.weeks[x - 1].day),
     },
   };
 }
@@ -247,18 +247,20 @@ function laneMarks(fieldNow, ownRegion, place) {
 }
 
 // The number in drought above each week, the highest forecast one heavier: "16 in drought", or "12 of 14" with what is
-// counted at the left when it is one part of the state. A week in which some streamgages have no value says of how many.
+// counted at the left when it is one part of the state. Where the weeks are too narrow for the words (a tablet, the
+// printed page), the numbers stand alone and the words are at the left too. A week in which some streamgages have no
+// value says of how many.
 function weekCounts({ dry, known, all, region }, place) {
   const most = Math.max(...dry.slice(1));
-  const label = region ? `${region.label}${place.phone ? '' : ' in drought'}` : place.phone ? 'In drought' : '';
-  // The words for a week, the longest first; the first that fits the week is written.
+  const label = region ? `${region.label}${place.phone ? '' : ' in drought'}` : 'In drought';
+  // The words for a week: in full, and short where that does not fit.
   const words = dry.map((n, w) => {
     const whole = known[w] === all;
     if (place.phone) {
       return [whole ? String(n) : `${n}/${known[w]}`];
     }
     const of = `${n} of ${known[w]}`;
-    return region ? [of] : whole ? [`${n} in drought`] : [`${of} in drought`, of];
+    return region ? [of] : [`${whole ? n : of} in drought`, whole ? String(n) : of];
   });
   return {
     id: 'weekCounts',
@@ -276,15 +278,23 @@ function weekCounts({ dry, known, all, region }, place) {
       const weekWidth = x.getPixelForValue(2) - x.getPixelForValue(1);
       ctx.save();
       ctx.textBaseline = 'top';
-      ctx.font = fontOf(place.phone ? 10 : 11, region ? 700 : 500);
-      ctx.fillStyle = region ? NAVY : INK2;
-      ctx.fillText(label, 4, top + 2);
+      const font = (w) => fontOf(place.phone ? 10 : 11, w > 0 && dry[w] === most && most > 0 ? 700 : 500);
+      const fits = (text, w) => {
+        ctx.font = font(w);
+        return ctx.measureText(text).width < weekWidth * (w ? 1 : 1.15);
+      };
+      // The forecast weeks are all written in full or all short.
+      const inFull = !region && !place.phone && words.slice(1).every(([full], i) => fits(full, i + 1));
+      if (!inFull) {
+        ctx.font = fontOf(place.phone ? 10 : 11, region ? 700 : 500);
+        ctx.fillStyle = region ? NAVY : INK2;
+        ctx.fillText(label, 4, top + 2);
+      }
       ctx.textAlign = 'center';
       words.forEach((choices, w) => {
-        const peak = w > 0 && dry[w] === most && most > 0;
-        ctx.font = fontOf(place.phone ? 10 : 11, peak ? 700 : 500);
-        ctx.fillStyle = peak ? INK : INK2;
-        const text = choices.find((t) => ctx.measureText(t).width < weekWidth * (w ? 1 : 1.15)) || choices[choices.length - 1];
+        const text = inFull && fits(choices[0], w) ? choices[0] : choices[choices.length - 1];
+        ctx.font = font(w);
+        ctx.fillStyle = w > 0 && dry[w] === most && most > 0 ? INK : INK2;
         // (On a phone "23/51" is as wide as its week: a little to the left it stays clear of the box around week 1.)
         ctx.fillText(text, x.getPixelForValue(w || OBSERVED_AT) - (place.phone && !w ? 3 : 0), top + 2);
       });

@@ -293,7 +293,9 @@ function stepArrows(place, well) {
         if (captioned) {
           ctx.font = `${isLast ? 600 : 400} 11px ${FONT_FAMILY}`;
           ctx.fillStyle = INK2;
-          ctx.fillText(captions[stepsAgo(s, well)], middle, top + 6);
+          // (the first one starts after "More water", on the printed page too)
+          const caption = captions[stepsAgo(s, well)];
+          ctx.fillText(caption, i ? middle : Math.max(middle, c.chartArea.left + 92 + ctx.measureText(caption).width / 2), top + 6);
         }
         // the words above or below the arrow, where they hide fewer of the days, clear of the caption (on a phone, of the
         // "More water" of the first step), on white so that the dots do not show through

@@ -115,7 +115,8 @@ def expected_title(name, daily, today):
     if today <= worst:
         return f'{name} is {level_words(today)}, the most in 13 months'
     day = dt.date.fromisoformat(daily['start']) + dt.timedelta(days=feet.index(worst))
-    last_day = dt.date.fromisoformat(daily['start']) + dt.timedelta(days=len(feet) - 1)
+    newest = max(i for i, pool in enumerate(daily['pool']) if pool is not None)       # a silent service: not today
+    last_day = dt.date.fromisoformat(daily['start']) + dt.timedelta(days=newest)
     year = '' if day.year == last_day.year else f', {day.year}'
     return f'{name} is {level_words(today)}, after as much as {-worst:.1f} ft below on {MONTHS[day.month - 1]} {day.day}{year}'
 

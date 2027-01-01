@@ -133,7 +133,8 @@ function words(ctx, text, x, y, font, color = INK, halo = true) {
 
 // The outlook blocks: the quiet one first, then the view's own, each with its words. low: the dock is low (a laptop's
 // short window), so every label is one line. normalLines: what normal is, written in the days before the outlooks.
-// scaleWords: what the height above and below the line of equal chances means ('' where nothing is drawn). own.common: the
+// scaleWords: what the height above and below the line of equal chances means ('' where nothing is drawn), and brief, the same
+// in fewer words. own.common: the
 // state is split, and its block is the most common outlook, not that of most counties.
 function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
   const size = phone ? 11 : 12.5;
@@ -155,6 +156,7 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
   // plate: a white ground for words on a strong color, which neither dark nor white letters stand out from enough (WCAG AA).
   const linesOf = (text) => (low || !text[1] ? 1 : 2);
   const holds = ({ y0, y1 }, text) => y1 - y0 >= linesOf(text) * line + 2;
+  let taken = [];        // the blocks and the words drawn so far, { x0, y0, y1 }: the scale's words keep clear of them
   const label = (c, block, side, at, text, { color, plate = false, clear = false, inside = holds(block, text) }) => {
     const { ctx } = c;
     const { y0, y1 } = block;
@@ -170,6 +172,7 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
     const plain = widthOf(text[1], plainFont);
     const whole = low && plain ? wide + 6 + plain : Math.max(wide, plain);
     const x = Math.min(at, right - whole - 2);
+    taken.push({ x0: x, y0: first - line / 2, y1: first - line / 2 + tall });
     if (inside && plate) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
       ctx.beginPath();
@@ -184,6 +187,7 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
     beforeDatasetsDraw(c) {
       const { ctx } = c;
       const { left, top, bottom } = c.chartArea;
+      taken = [own, other].filter(Boolean).map((item) => box(c, item));
       ctx.save();
       [other, own].filter(Boolean).forEach((item) => {
         const { x0, x1, y0, y1, low: end } = box(c, item);
@@ -251,8 +255,12 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       const wordsFont = fontOf(phone ? 10.5 : 11);
       const clear = !phone || until - left > widthOf(scaleWords.up || scaleWords.down, wordsFont) + 8;
       if (clear && !(low && scaleWords.up && scaleWords.down)) {     // else no room for them beside the rest
-        words(ctx, scaleWords.up, left + (phone ? 5 : 10), top + 6, wordsFont, INK2);
-        words(ctx, scaleWords.down, left + (phone ? 5 : 10), bottom - 7, wordsFont, INK2);
+        const at = left + (phone ? 5 : 10);
+        // Shorter words where a block or its words stand in their way, as they can on the printed page.
+        const fitting = (texts, y) => texts.find((text) => !taken.some(({ x0, y0, y1 }) => (
+          x0 < at + widthOf(text, wordsFont) + 4 && y0 < y + 7 && y1 > y - 7))) || '';
+        words(ctx, fitting([scaleWords.up, scaleWords.brief.up], top + 6), at, top + 6, wordsFont, INK2);
+        words(ctx, fitting([scaleWords.down, scaleWords.brief.down], bottom - 7), at, bottom - 7, wordsFont, INK2);
       }
       ctx.restore();
     },
@@ -436,6 +444,7 @@ export function build(place, [file]) {
   const mixed = highest(1) > 0 && highest(-1) > 0;
   const reach = (side) => (highest(side) > 80 ? 100 : mixed && highest(side) <= 60 ? 60 : 80);
   const [up, down] = [highest(1) > 0, highest(-1) > 0];
+  const brief = { up: up ? `Chance of ${ways[1]}` : '', down: down ? `Chance of ${ways[-1]}` : '' };
   const max = up || !down ? reach(1) : EVEN + (low || place.phone ? 26 : 15);
   const min = down ? EVEN - (reach(-1) - EVEN) : EVEN - 9;
 
@@ -547,8 +556,9 @@ export function build(place, [file]) {
         low: low || (place.phone && mixed),
         normalLines: normalText,
         scaleWords: {
-          up: up ? (place.phone ? `Chance of ${ways[1]}` : `Chance it is ${ways[1]} than normal`) : '',
-          down: down ? (place.phone ? `Chance of ${ways[-1]}` : `Chance it is ${ways[-1]} than normal`) : '',
+          up: up && !place.phone ? `Chance it is ${ways[1]} than normal` : brief.up,
+          down: down && !place.phone ? `Chance it is ${ways[-1]} than normal` : brief.down,
+          brief,
         },
       }),
     ],

@@ -200,7 +200,11 @@ class PalmerViews(unittest.TestCase):
             values = self.record[fips]
             self.assertEqual(facts["value"], values[-1], fips)
             rows = rows_of(self.panels[fips]["rare"]["nums_html"])
-            in_the_middle = self.classes.get(fips) == 4      # the map's "30th-70th (near normal)"
+            # the map's "30th-70th (near normal)", worked out here because the map's file has no class for the whole state
+            same_month = [v for v in values[::-12] if v is not None]
+            in_the_middle = 30 < 100 * (1 + sum(v < values[-1] for v in same_month)) / len(same_month) <= 70
+            if fips != STATEWIDE:
+                self.assertEqual(in_the_middle, self.classes[fips] == 4, fips)
             self.assertEqual(facts["side"] == "near", in_the_middle or abs(values[-1]) < 1, fips)
             if facts["side"] == "near":
                 self.assertFalse([k for k in rows if "any month" in k], fips)

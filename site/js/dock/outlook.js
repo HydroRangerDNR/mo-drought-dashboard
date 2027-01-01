@@ -151,36 +151,42 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       low: step.side ? Math.round(y.getPixelForValue(heightOf(step.side, step.lo))) : null,   // the low end of the range
     };
   };
-  // One or two lines of words ([bold, plain]): in the middle of a block tall enough for them, else just above it. For a
-  // block that hangs down, just below it, or above the line when there is no room below and nothing stands there (clear).
-  // plate: a white ground for words on a strong color, which neither dark nor white letters stand out from enough (WCAG AA).
+  // One or two lines of words ([bold, plain]) of a block, placed: where "inside", in the middle of it, "above" or "below" it.
+  // Without where: inside when the block is tall enough, else just above it. For a block that hangs down, just below it, or
+  // above the line when there is no room below and nothing stands there (clear).
   const linesOf = (text) => (low || !text[1] ? 1 : 2);
   const holds = ({ y0, y1 }, text) => y1 - y0 >= linesOf(text) * line + 2;
-  let taken = [];        // the blocks and the words drawn so far, { x0, y0, y1 }: the scale's words keep clear of them
-  const label = (c, block, side, at, text, { color, plate = false, clear = false, inside = holds(block, text) }) => {
-    const { ctx } = c;
+  const placed = (c, block, side, at, text, { clear = false, where = null }) => {
     const { y0, y1 } = block;
     const lines = linesOf(text);
     const tall = lines * line;
     const { top, bottom } = c.chartArea;
-    const right = c.scales.x.right;
     const below = side < 0 && !(clear && y1 + tall + 2 > bottom);
-    const middle = inside ? (y0 + y1) / 2 : below ? y1 + tall / 2 + 2 : y0 - tall / 2 - 2;
-    const first = Math.min(Math.max(middle, top - 6 + tall / 2), bottom - tall / 2) - ((lines - 1) * line) / 2;
-    const [boldFont, plainFont] = [fontOf(size, true), fontOf(size - 0.5)];
-    const wide = widthOf(text[0], boldFont);
-    const plain = widthOf(text[1], plainFont);
+    const spot = where || (holds(block, text) ? 'inside' : below ? 'below' : 'above');
+    const middle = { inside: (y0 + y1) / 2, below: y1 + tall / 2 + 2, above: y0 - tall / 2 - 2 }[spot];
+    const held = Math.min(Math.max(middle, top - 6 + tall / 2), bottom - tall / 2);      // kept inside the plot
+    const first = held - ((lines - 1) * line) / 2;
+    const wide = widthOf(text[0], fontOf(size, true));
+    const plain = widthOf(text[1], fontOf(size - 0.5));
     const whole = low && plain ? wide + 6 + plain : Math.max(wide, plain);
-    const x = Math.min(at, right - whole - 2);
-    taken.push({ x0: x, y0: first - line / 2, y1: first - line / 2 + tall });
+    const x = Math.min(at, c.scales.x.right - whole - 2);
+    const fits = Math.abs(held - middle) <= 4 && (spot !== 'inside' || holds(block, text));     // really stands there
+    return { text, inside: spot === 'inside', fits, x, first, wide, x0: x, x1: x + whole, y0: first - line / 2, y1: first - line / 2 + tall };
+  };
+  let taken = [];        // the blocks and the words drawn so far, { x0, y0, y1 }: the scale's words keep clear of them
+  // plate: a white ground for words on a strong color, which neither dark nor white letters stand out from enough (WCAG AA).
+  const draw = (c, spot, color, plate = false) => {
+    const { ctx } = c;
+    const { text, inside, x, first, wide, x1, y0, y1 } = spot;
+    taken.push(spot);
     if (inside && plate) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
       ctx.beginPath();
-      ctx.roundRect(x - 5, first - line / 2 - 1, whole + 10, tall + 2, 3);
+      ctx.roundRect(x - 5, y0 - 1, x1 - x + 10, y1 - y0 + 2, 3);
       ctx.fill();
     }
-    words(ctx, text[0], x, first, boldFont, color, !inside);
-    words(ctx, text[1], low ? x + wide + 6 : x, low ? first : first + line, plainFont, color, !inside);
+    words(ctx, text[0], x, first, fontOf(size, true), color, !inside);
+    words(ctx, text[1], low ? x + wide + 6 : x, low ? first : first + line, fontOf(size - 0.5), color, !inside);
   };
   return {
     id: 'outlookBlocks',
@@ -224,19 +230,26 @@ function blocksPlugin({ own, other, normalLines, scaleWords, phone, low }) {
       }
       // Words above a low block stand over the days the quiet block does not reach, when that block ends first.
       const free = later && !holds(mine, said) ? c.scales.x.getPixelForValue(other.last + 1) : mine.x0;
-      label(c, mine, step.side, free + 7, said, { color: INK, plate: true, clear: later || !other || other.step.side <= 0 });
+      const ownWords = placed(c, mine, step.side, free + 7, said, { clear: later || !other || other.step.side <= 0 });
+      draw(c, ownWords, INK, true);
       if (other) {
         const theirs = box(c, other);
         const text = phone ? [other.days, ''] : low ? [lower(other.step.words), ''] : [other.days, lower(other.step.words)];
         const color = other.step.side && theirs.y1 - theirs.y0 > line ? INK : INK2;
         const edge = phone ? 3 : 7;
         const above = { y0: theirs.y0, y1: mine.y0 };      // the part of a taller quiet block over the view's own
-        if (!later) {
-          label(c, theirs, other.step.side, mine.x1 + edge, text, { color, clear: true });
-        } else if (Math.max(widthOf(text[0], fontOf(size, true)), widthOf(text[1], fontOf(size - 0.5))) + edge + 3 <= mine.x0 - theirs.x0) {
-          label(c, theirs, other.step.side, theirs.x0 + edge, text, { color, clear: true });
-        } else {                                           // too wide for the days before the view's own block
-          label(c, holds(above, text) ? above : theirs, other.step.side, theirs.x0 + edge, text, { color, inside: holds(above, text) });
+        const at = later ? theirs.x0 + edge : mine.x1 + edge;
+        const wide = Math.max(widthOf(text[0], fontOf(size, true)), widthOf(text[1], fontOf(size - 0.5)));
+        // Beside the view's own block when the words fit there, else over it; then, where the two blocks' words would run into
+        // each other (on a tablet and the printed page, by their heights), the first of these places that is free, and with
+        // none of them only the dates, or nothing: the title says what the other days bring.
+        const places = [!later || wide + edge + 3 <= mine.x0 - theirs.x0 ? placed(c, theirs, other.step.side, at, text, { clear: true })
+          : placed(c, holds(above, text) ? above : theirs, other.step.side, at, text, { where: holds(above, text) ? 'inside' : null }),
+        ...[text, [text[0], '']].flatMap((lines) => ['above', 'below', 'inside'].map((where) => placed(c, theirs, other.step.side, at, lines, { where })))];
+        const runsInto = (a, b) => a.x0 < b.x1 + 3 && a.x1 > b.x0 - 3 && a.y0 < b.y1 - 2 && a.y1 > b.y0 + 2;
+        const spot = places.find((place, i) => !runsInto(place, ownWords) && (!i || place.fits));
+        if (spot) {
+          draw(c, spot, color);
         }
       }
       // What normal is, in the empty days before the first outlook: above the line, or below it when only that is used.

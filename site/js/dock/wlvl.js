@@ -13,6 +13,7 @@ import { chartConfig, timeScale, refLine, dayNumber, shortDay, isoOf, fixed, plu
 const FAR = 20;                        // feet below normal counted in the title
 const TICKS = [0, 100, 200, 50, 10];   // feet above and below; the later ones only where the labels stay apart
 const LABEL_GAP = 13;                  // px between two labels of an axis
+const WIDE = 1300;                     // px of chart width from which a county's longer note fits beside its title and key
 const SWINGS = 10;                     // feet from usual at which a "normal" well gets a word of explanation
 const WATER = '#1F5FA8';
 const WATER_BODY = 'rgba(31, 95, 168, 0.16)';
@@ -73,7 +74,7 @@ function stemTitle(place, { wells, middle }, own, nearest) {
   if (own.wells) {
     return `No daily levels today for the wells of ${place.name}; these are all of Missouri's`;
   }
-  return `${place.name} has no monitoring well${nearest ? `; the nearest is ${nearest.name}` : ''}`;
+  return `No monitoring well in ${place.name}${nearest ? `; the nearest is ${nearest.name}` : ''}`;
 }
 
 function stemChart(place, state, own) {
@@ -85,9 +86,12 @@ function stemChart(place, state, own) {
   // the well the chart points at: the nearest one, or the middle one (between the 74th and 75th of 148)
   const mark = nearest >= 0 ? { at: nearest, text: `Nearest: ${levelWords(wells[nearest])}` }
     : { at: (wells.length - 1) / 2, text: place.phone ? `Middle: ${fromUsual(middle).replace(/(below|above) usual/, '$1')}` : `Middle well: ${fromUsual(middle)}` };
+  const title = stemTitle(place, state, own, wells[nearest]);
+  // the longest note that fits beside the title (about 6.6 px a letter) and the color key (about 580 px)
+  const room = place.width - 6.6 * title.length - 580;
   return {
-    title: stemTitle(place, state, own, wells[nearest]),
-    note: `${place.width < 1300 ? '' : 'Length: feet from usual. '}Color: how unusual`,       // the full one is cut off on a laptop
+    title,
+    note: room >= 255 ? 'Length: feet from usual. Color: how unusual' : room >= 115 ? 'Color: how unusual' : '',
     key: place.meta.site_classes.slice(0, 5).map((c) => ({ color: c.color, text: place.phone ? c.label.replace(' normal', '') : c.label })),
     summary: `One stem for each of ${wells.length} wells, ${longDay(date)}: feet from its usual level for the date, from the lowest, ${low.name} in `
       + `${low.county} (${fromUsual(low.ft)}), to the highest, ${high.name} in ${high.county} (${fromUsual(high.ft)}). Long stems are drawn shorter to fit.`
@@ -219,12 +223,12 @@ function stemWords(wells, mark, phone) {
 
 // ------------------------------------------------------------------ county: a year of its featured well
 // Which of the county's wells the chart follows; in the 30-day view too.
-export function whichWell({ wells, well }) {
+export function whichWell({ wells, well }, width) {
   if (wells === 1) {
-    return "The county's only monitoring well";
+    return width < WIDE ? "The county's only well" : "The county's only monitoring well";
   }
-  const what = !Number.isFinite(well.ft) ? 'One' : /below/.test(well.level) ? 'The most below normal' : 'The lowest for the date';
-  return `${what} of the county's ${wells} wells`;
+  const what = !Number.isFinite(well.ft) ? 'One' : /below/.test(well.level) ? 'Most below normal' : 'Lowest for the date';
+  return width < WIDE ? `${what} of ${wells} wells` : `${what} of the county's ${wells} wells`;
 }
 
 // "Daily levels end Dec 25" on a day when the year of levels could not be refreshed and the map is newer, else ''.
@@ -251,7 +255,7 @@ function countyChart(place, own) {
   const levels = [...seen, ...(ranked ? [...p25, ...p75, usualNow - well.ft].filter(Number.isFinite) : [])];
   return {
     title: countyTitle(well),
-    note: levelsEnd(well) || whichWell(own),
+    note: levelsEnd(well) || whichWell(own, place.width),
     key: [{ color: WATER, text: 'Water level, feet below the ground', mark: 'line' }, ...(ranked
       ? [{ color: INK2, text: 'Usual level', mark: 'dash' }, { color: RANGE, text: 'Normal range', mark: 'band' }] : [])],
     summary: `Daily depth to water in the ${well.name}, ${longDay(start)} to ${longDay(well.date)}, in feet below the ground: `
@@ -292,8 +296,8 @@ function countyChart(place, own) {
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 // The axis of a county chart: depth, so less water is lower on the chart. above and below: the shares of the range left free
-// for words. Its labels are round feet, three or more where they fit and never fewer than two, so that the reader can
-// judge how far the water moved.
+// for words. Its labels are round feet, three or more where they fit well and never fewer than two, so that the reader can
+// judge how far the water moved. (The largest step with two labels inside is at least a fifth of the axis.)
 const STEPS = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
 export function depthAxis(levels, above, below) {
   const low = Math.min(...levels);
@@ -307,8 +311,8 @@ export function depthAxis(levels, above, below) {
       const { min, max, height } = scale;
       const ticks = (step) => Array.from({ length: Math.max(0, Math.floor(max / step) - Math.ceil(min / step) + 1) },
         (_, i) => ({ value: (Math.ceil(min / step) + i) * step }));
-      const steps = STEPS.filter((step) => (step / (max - min)) * height >= LABEL_GAP + 3);
-      scale.ticks = ticks(steps.find((step) => ticks(step).length >= 3) || steps.find((step) => ticks(step).length >= 2) || 0.1);
+      const fitsWell = (step) => ticks(step).length >= 3 && (step / (max - min)) * height >= LABEL_GAP + 3;
+      scale.ticks = ticks(STEPS.find(fitsWell) || STEPS.find((step) => ticks(step).length >= 2));
     },
     ticks: { callback: (v) => `${fixed(v, Math.abs(v - Math.round(v)) < 0.01 ? 0 : 1)} ft` },
   };

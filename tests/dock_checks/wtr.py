@@ -9,7 +9,7 @@ import re
 import statistics
 import urllib.request
 
-from dock_checks.wlvl import axis_labels, cards, feet_not_in
+from dock_checks.wlvl import axis_problems, cards, feet_not_in
 
 SAMPLE_WEEKS = (0, 13, 26, 39)          # a plain loop over every week would take minutes
 
@@ -119,8 +119,6 @@ def check(c, lab, base):
             f"the cards do not give the feet of {chart['title']!r}" if feet_not_in(chart["title"], said[fips]) else None)
         if wrong:
             problems.append((fips, wrong))
-        if axis_labels(lab, "wtr", fips) < 2:
-            problems.append((fips, "fewer than two labels on the depth axis"))
         if well["steps"][-1]["to"] != well["date"] or well["steps"][-1]["trend"] != shown["trend_class"]:
             problems.append((fips, "the last step is not the map's trend", well["steps"][-1], shown["trend_class"]))
         levels = [(r[0], r[1]) for r in chart["table"]["rows"]]
@@ -128,3 +126,5 @@ def check(c, lab, base):
         if levels != [(d, daily["values"][(dt.date.fromisoformat(d) - start).days]) for d in want]:
             problems.append((fips, "the 90 days differ from the well's hydrograph"))
     c.check(f"wtr: {charts} county charts are their well's own 90 days and trends; the other counties say they have no well", not problems, problems[:4])
+    crowded = axis_problems(lab, "wtr", [w["fips"] for w in wells])
+    c.check("wtr: every county's depth axis has two labels or more, none touching", not crowded, crowded[:6])

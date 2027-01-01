@@ -211,7 +211,7 @@ function stepsChart(place, own) {
   const stepOf = (day) => steps.find((s) => day >= dayNumber(s.from) && day <= dayNumber(s.to));
   return {
     title: stepsTitle(well),
-    note: levelsEnd(well) || whichWell(own),
+    note: levelsEnd(well) || whichWell(own, place.width),
     key: [{ color: DOT, text: 'Water each day, feet below the ground', mark: 'dot' }, { color: INK2, text: '30-day change', mark: 'line' }],
     summary: `Daily depth to water in the ${well.name}, ${longDay(isoOf(first))} to ${longDay(well.date)}, with an arrow for each 30 days: `
       + `${steps.map((s) => `${hasFeet(s) ? `${s.trend.toLowerCase()}, ${s.change > 0 ? 'up' : 'down'} ${feet(s.change)}` : stepWords(s).toLowerCase()} to ${shortDay(s.to)}`).join('; ')}.`,

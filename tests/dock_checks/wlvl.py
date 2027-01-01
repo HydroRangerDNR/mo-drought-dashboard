@@ -27,10 +27,17 @@ def feet_not_in(title, card):
     return [n for n in FEET.findall(title) if n not in FEET.findall(card)]
 
 
-def axis_labels(lab, view, fips):
-    """How many labels the drawn chart's depth axis has inside its plot."""
-    lab.draw(view, fips)
-    return lab.js("const y = window.chartNow.scales.y; return y.ticks.filter((t) => t.value >= y.min && t.value <= y.max && t.label).length;")
+def axis_problems(lab, view, places):
+    """The drawn charts whose depth axis has fewer than two labels, or labels that touch, on a low laptop screen."""
+    size, wrong = lab.page.viewport_size, []
+    lab.page.set_viewport_size({"width": 1280, "height": 650})
+    for fips in places:
+        lab.draw(view, fips)
+        at = sorted(lab.js("const y = window.chartNow.scales.y; return y.ticks.map((t) => y.getPixelForValue(t.value));"))
+        if len(at) < 2 or min(b - a for a, b in zip(at, at[1:])) < 11:
+            wrong.append((fips, len(at)))
+    lab.page.set_viewport_size(size)
+    return wrong
 
 
 def check(c, lab, base):
@@ -61,7 +68,7 @@ def check(c, lab, base):
     for fips, name in names.items():
         own, chart = fetch(base, f"dock/wells/{fips}.json"), lab.build("wlvl", fips)
         if fips not in with_wells:
-            if "has no monitoring well" not in chart["title"] or len(chart["table"]["rows"]) != len(ranked):
+            if "No monitoring well in" not in chart["title"] or len(chart["table"]["rows"]) != len(ranked):
                 problems.append((fips, chart["title"]))
             continue
         if not own["well"]:
@@ -88,8 +95,8 @@ def check(c, lab, base):
             problems.append((fips, f"the cards do not give the feet of {chart['title']!r}"))
         if ("below normal" in chart["title"]) != (w["level_class"] in CLASSES[:2]) or ("normal range" in chart["title"]) != (w["level_class"] == "Normal"):
             problems.append((fips, f"title {chart['title']!r}, map class {w['level_class']}"))
-        if axis_labels(lab, "wlvl", fips) < 2:
-            problems.append((fips, "fewer than two labels on the depth axis"))
         if w["ft"] is not None and abs((normal - statistics.mean(week)) - w["ft"]) > 0.07:
             problems.append((fips, f"normal less level is {normal - statistics.mean(week):.2f} ft, the map says {w['ft']}"))
     c.check(f"wlvl: {year_charts} county charts are their well's own year; the other counties say they have no well", not problems, problems[:4])
+    crowded = axis_problems(lab, "wlvl", with_wells)
+    c.check("wlvl: every county's depth axis has two labels or more, none touching", not crowded, crowded[:6])

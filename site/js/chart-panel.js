@@ -106,8 +106,8 @@ export function currentChartSeries() {
   };
 }
 
-// A "nice" step (1, 2 or 5 times a power of ten) of at least a sixth of the range, so the axis shows about five labels
-// (0, 20, 40, 60, 80 for the Drought Monitor shares; 0, -1, ... -4 feet for groundwater), as the Dashboards chart did.
+// A "nice" step (1, 2 or 5 times a power of ten) of at least a sixth of the range, so the axis shows about five labels.
+// (The Drought Monitor's axis is fixed: SHARE_STEP.)
 function niceStep(range) {
   const rough = range / 6;
   const power = 10 ** Math.floor(Math.log10(rough));

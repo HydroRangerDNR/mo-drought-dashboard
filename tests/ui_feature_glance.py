@@ -270,7 +270,7 @@ def test_every_view(c, page, base, data):
     open_slowly(page, base, f'#topic=Drought&view=dm&county={HOWELL}')
     missing = []
     for button in data['meta']['view_buttons']:
-        js(page, f'location.hash = "topic={button["topic"]}&view={button["key"]}&county={HOWELL}";')
+        switch_view(page, button['topic'], button['key'], HOWELL)
         drawn = wait_block(page, HOWELL, timeout=10)
         visible = js(page, '''const b = document.getElementById("county-glance");
           return !!b && b.getBoundingClientRect().height > 0;''')

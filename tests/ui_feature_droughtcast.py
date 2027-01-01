@@ -97,24 +97,35 @@ def colors_match(page, forecast, week):
     return bool(now) and all(now[k] == want[k] for k in now)
 
 
-def drought_site(forecast):
-    """A forecast streamgage in drought in week 1 (its card has a drought dot and a range), else any."""
-    for site_no, s in forecast['sites'].items():
-        if s['cls'][0] in ('severe', 'extreme') and s['lo'][0] is not None:
-            return site_no
-    return next(iter(forecast['sites']))
+def reachable(page, source, key, order, apart=14):
+    """The first site number of `order` that a click on the map reaches: its symbol is not under a card, a button or the
+    edge, and no other symbol of the source is within `apart` px. The files list the sites in another order from day to
+    day, so a test that took the first one could land on one it cannot click (Jan 1, 2027)."""
+    u.wait_until(page, f'return window.droughtMap.querySourceFeatures("{source}").length > 0;', 20, source)
+    found = u.js(page, f'''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect(); const at = new Map();
+      m.querySourceFeatures("{source}").forEach((f) => {{ const p = m.project(f.geometry.coordinates);
+        at.set(f.properties.{key}, [p.x + r.left, p.y + r.top]); }});
+      return {json.dumps(order)}.find((id) => at.has(id) && document.elementFromPoint(...at.get(id)) === m.getCanvas()
+        && [...at].every(([other, q]) => other === id || Math.hypot(q[0] - at.get(id)[0], q[1] - at.get(id)[1]) > {apart})) || null;''')
+    assert found, f'no site of {source} can be clicked'
+    return found
+
+
+def drought_first(forecast):
+    """The forecast streamgages, those in severe or extreme drought in week 1 first (their cards have a drought dot and a
+    range), then those in moderate drought."""
+    rank = {'extreme': 0, 'severe': 0, 'moderate': 1}
+    return sorted(forecast['sites'], key=lambda n: (rank.get(forecast['sites'][n]['cls'][0], 2), forecast['sites'][n]['lo'][0] is None))
+
+
+def drought_site(page, forecast):
+    """A forecast streamgage to click in the forecast view."""
+    return reachable(page, 'view-dcast', 'id', drought_first(forecast))
 
 
 def site_in_the_open(page, forecast):
-    """A streamgage a finger can reach on the phone's map: not under a button or card, and with no other one near it. In
-    drought in week 1 when there is such a one."""
-    dry = [n for n, s in forecast['sites'].items() if s['cls'][0] in ('extreme', 'severe', 'moderate')]
-    order = dry + [n for n in forecast['sites'] if n not in dry]
-    return u.js(page, f'''const m = window.droughtMap; const r = m.getCanvas().getBoundingClientRect(); const at = new Map();
-      m.querySourceFeatures("view-dcast").forEach((f) => {{ const p = m.project(f.geometry.coordinates);
-        at.set(f.properties.id, [p.x + r.left, p.y + r.top]); }});
-      return {json.dumps(order)}.find((id) => at.has(id) && document.elementFromPoint(...at.get(id)) === m.getCanvas()
-        && [...at].every(([other, q]) => other === id || Math.hypot(q[0] - at.get(id)[0], q[1] - at.get(id)[1]) > 24)) || null;''')
+    """A streamgage a finger can reach on the phone's map, with no other one near it."""
+    return reachable(page, 'view-dcast', 'id', drought_first(forecast), apart=24)
 
 
 def rects_overlap(a, b):
@@ -189,7 +200,7 @@ def test_keyboard_slider(c, page, base, out, forecast):
 
     # hover: the name and the slider week's forecast
     page.locator('.dcast-week-range').fill('8')
-    site_no = drought_site(forecast)
+    site_no = drought_site(page, forecast)
     p = u.js(page, POINT_XY.format(json.dumps(site_no)))
     page.mouse.move(p['x'] + 1, p['y'] + 1)
     time.sleep(0.4)
@@ -261,7 +272,7 @@ def check_card(c, page, forecast, site, where, picked_week):
 def test_point_popup(c, page, base, out, forecast):
     open_view(page, base, '&week=2')
     start = u.camera(page)
-    site_no = drought_site(forecast)
+    site_no = drought_site(page, forecast)
     site = forecast['sites'][site_no]
     p = u.js(page, POINT_XY.format(json.dumps(site_no)))
     page.mouse.click(p['x'], p['y'])
@@ -303,11 +314,11 @@ def test_point_popup(c, page, base, out, forecast):
 
 def test_gage_popups(c, page, base, out, forecast):
     gages = u.js(page, 'return fetch("data/gages.geojson").then((r) => r.json()).then((d) => d.features.map((f) => f.properties.site_no));')
-    with_forecast = drought_site(forecast)
-    without = next(g for g in gages if g not in forecast['sites'])
     open_site(page, base, '#topic=Streams&view=flow')
     u.wait_until(page, 'return (document.documentElement.dataset.features || "").includes("droughtcast");', 20, 'module')
     start = u.camera(page)
+    with_forecast = reachable(page, 'gages', 'site_no', drought_first(forecast))
+    without = reachable(page, 'gages', 'site_no', [g for g in gages if g not in forecast['sites']])
     u.open_site_popup(page, 'gages', with_forecast)
     site = forecast['sites'][with_forecast]
     check_card(c, page, forecast, site, 'gage pop-up (Streamflow vs normal), opens on week 1 outside the view', 1)
@@ -358,7 +369,7 @@ def test_chart(c, page, base, out, forecast):
     c.check('chart: it can be dragged as soon as the week slider is there',
             u.js(page, 'return document.getElementById("chart").classList.contains("scrubbable");'))
     start = u.camera(page)
-    site_no = drought_site(forecast)
+    site_no = drought_site(page, forecast)
     site = forecast['sites'][site_no]
     dot = lambda week: u.js(page, CHART_DOT.format(json.dumps(site_no), week))
     if not c.check('chart: every forecast streamgage has a dot in the bottom chart', dot(8)):
@@ -425,7 +436,7 @@ def test_phone(c, browser, base, out, forecast, errors):
             u.js(page, 'return document.querySelector(".dcast-week-range").getBoundingClientRect().height;') >= 28)
     # A tap on the chart: the map shows that week, and the week's totals stay on screen (js/dock/render.js keeps a
     # tap's tooltip until the next tap elsewhere).
-    dot = u.js(page, CHART_DOT.format(json.dumps(drought_site(forecast)), 8))
+    dot = u.js(page, CHART_DOT.format(json.dumps(drought_site(page, forecast)), 8))
     page.touchscreen.tap(dot['x'], dot['y'])
     page.wait_for_timeout(1200)
     tip = u.js(page, DOCK_TIP)
@@ -472,7 +483,7 @@ def test_reduced_motion(c, browser, base, forecast, errors):
     page = slow_ok(u.new_page(browser, u.DESKTOP, errors, reduced_motion='reduce'))
     open_view(page, base)
     page.locator('.dcast-week-range').fill('6')
-    site_no = drought_site(forecast)
+    site_no = drought_site(page, forecast)
     p = u.js(page, POINT_XY.format(json.dumps(site_no)))
     page.mouse.click(p['x'], p['y'])
     u.wait_until(page, 'return !!document.querySelector(".popup-title");', 10, 'the pop-up')

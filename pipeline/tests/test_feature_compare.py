@@ -30,14 +30,15 @@ class CompareFiles(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.index = load("compare/index.json")
+        if not cls.index["now"]:
+            raise unittest.SkipTest("no past maps: the Drought Monitor archive did not answer and none were saved")
         cls.groups = {g["label"]: g["weeks"] for g in cls.index["groups"]}
         cls.weeks = [w for g in cls.index["groups"] for w in g["weeks"]]
-        cls.now = dt.date.fromisoformat(cls.index["now"]) if cls.index["now"] else None
+        cls.now = dt.date.fromisoformat(cls.index["now"])
 
     def test_index_shape(self):
         self.assertEqual([g["label"] for g in self.index["groups"]], GROUPS)
-        if self.now:
-            self.assertRegex(self.index["now_label"], DAY_TEXT)
+        self.assertRegex(self.index["now_label"], DAY_TEXT)
         for w in self.weeks:
             self.assertEqual(sorted(w), ["date", "file", "label", "note"])
             self.assertEqual(w["file"], f"compare/{w['date']}.geojson")

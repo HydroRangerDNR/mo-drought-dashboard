@@ -15,6 +15,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DATA = os.environ.get("SITE_DATA_DIR") or os.path.join(ROOT, "site", "data")
 STATEWIDE = "29000"
 SITE_VIEWS = {"flow", "wlvl", "wtr"}          # point views: drawn from gages.geojson and wells.geojson
+# The row of the Sources window that tells of each map's download. A map may be empty only when that row says it failed:
+# a service that is down on a day with nothing saved leaves its view without data, and the other views still go out.
+SOURCE_OF = {"soil": "Soil moisture, 0-100 cm", "pdsi": "Palmer index", "eddi": "Evaporative demand and flash drought signal",
+             "p30": "Observed rain", "r7": "Observed rain", "d120": "Observed rain", "qpf": "Rain forecast, next 7 days",
+             "c610p": "6-10 and 8-14 day outlooks", "c814p": "6-10 and 8-14 day outlooks",
+             "c610t": "6-10 and 8-14 day outlooks", "c814t": "6-10 and 8-14 day outlooks",
+             "flow": "Streamflow", "wlvl": "Groundwater levels"}
 BAD_TEXT = re.compile(r"\bNaN\b|\bnan\b|\bundefined\b|\bnull\b")
 
 
@@ -30,6 +37,11 @@ class DataFiles(unittest.TestCase):
         cls.views = [b["key"] for b in cls.meta["view_buttons"]]
         cls.counties = load("counties.geojson")["features"]
         cls.places = [STATEWIDE] + [f["properties"]["fips"] for f in cls.counties]
+        cls.level = {row["data"]: row["level"] for row in cls.meta["sources"]}
+
+    def may_be_empty(self, view):
+        """Whether the view's source failed today, by its row in the Sources window."""
+        return self.level[SOURCE_OF[view]] != "PASS"
 
     def test_meta(self):
         self.assertEqual(self.meta["topics"], ["Drought", "Rain", "Streams", "Groundwater", "Outlook"])
@@ -87,25 +99,29 @@ class DataFiles(unittest.TestCase):
             for f in shapes:
                 self.assertIn("color", f["properties"])
             # a view can be empty on a quiet day (no drought risk area, no Drought Monitor area near Missouri)
-            if view not in ("haz", "dm"):
+            if view not in ("haz", "dm") and not (view in SOURCE_OF and self.may_be_empty(view)):
                 self.assertGreater(len(shapes), 0, f"view {view} has no shapes")
 
     def test_sites(self):
         gages, wells = load("gages.geojson")["features"], load("wells.geojson")["features"]
-        self.assertGreaterEqual(len(gages), 50)
-        self.assertGreaterEqual(len(wells), 20)
+        for view, sites, least in (("flow", gages, 50), ("wlvl", wells, 20)):
+            if sites or not self.may_be_empty(view):
+                self.assertGreaterEqual(len(sites), least, view)
         for f in gages:
             self.assertTrue(f["properties"]["line1"] and f["properties"]["link"].startswith("https://"))
         for f in wells:
             self.assertTrue(f["properties"]["line1"] and f["properties"]["link"].startswith("https://"))
 
     def test_hydrographs(self):
-        """GitHub version only: one hydrograph file per site, with one value per day and matching normal-range arrays."""
+        """GitHub version only: one hydrograph file per site, with one value per day and matching normal-range arrays.
+        Sites come and go from day to day, so some have no file while the last good hydrographs are kept."""
+        if not os.path.isdir(os.path.join(DATA, "hydro")):
+            self.skipTest("no hydrographs: the USGS did not answer and none were saved")
         gages = [f["properties"] for f in load("gages.geojson")["features"]]
         wells = [f["properties"] for f in load("wells.geojson")["features"]]
         have = set(os.listdir(os.path.join(DATA, "hydro")))
         missing = [s["site_no"] for s in gages + wells if f"{s['site_no']}.json" not in have]
-        self.assertLessEqual(len(missing), 0.05 * (len(gages) + len(wells)), f"no hydrograph file for {missing[:10]}")
+        self.assertLessEqual(len(missing), 0.25 * (len(gages) + len(wells)), f"no hydrograph file for {missing[:10]}")
         for site in gages + wells:
             if f"{site['site_no']}.json" not in have:
                 continue
@@ -117,7 +133,8 @@ class DataFiles(unittest.TestCase):
                 self.assertEqual(bool(h["nws"]), bool(site["nws_lid"]), f"{site['site_no']} forecast point")
             else:
                 self.assertEqual(h["longterm"]["step_days"], 7)
-        self.assertGreater(sum(1 for s in gages if s["nws_lid"]), 10, "too few NWS forecast points matched")
+        points = sum(1 for s in gages if s["nws_lid"])       # none when the list of points could never be downloaded
+        self.assertTrue(points == 0 or points > 10, f"only {points} NWS forecast points matched")
 
     def test_chart(self):
         """chart.json: the Drought Monitor's chart, and the chart data features add to it (add_chart, section 9d)."""

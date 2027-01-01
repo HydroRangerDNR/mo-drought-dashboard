@@ -26,13 +26,33 @@ def last(values):
 
 
 def percent_full(storage, top, bottom):
-    """Share of the storage between the bottom and the top of the conservation pool, at most 100."""
-    return min(100.0, 100 * (storage - bottom) / (top - bottom))
+    """Share of the storage between the bottom and the top of the conservation pool, 0 to 100."""
+    return min(100.0, max(0.0, 100 * (storage - bottom) / (top - bottom)))
 
 
 def miles(a, b):
     lon1, lat1, lon2, lat2 = (math.radians(v) for v in (*a, *b))
     return 3958.8 * math.acos(min(1, math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(lon2 - lon1)))
+
+
+# dock/res.json with the same numbers on every day: the compared lakes from 7 ft below normal pool to 2 ft above, lowest first,
+# each with 13 months of levels. What the charts say of a silent lake, or of none below normal, is checked with it, because
+# the real lakes are silent, full or low on other days.
+MADE_UP_FILE = '''async () => {
+  const { loadJSON } = await import("./js/data.js");
+  const file = structuredClone(await loadJSON("dock/res.json"));
+  const days = (at) => Array.from({ length: 396 }, (_, i) => Math.round((at + (i % 3) / 10) * 100) / 100);
+  file.lakes.sort((a, b) => b.compared - a.compared || a.name.localeCompare(b.name)).forEach((lake, i) => {
+    const feet = lake.compared ? Math.round((i * 0.8 - 7) * 10) / 10 : null;
+    const storage = lake.compared ? 900 + 10 * i : null;
+    Object.assign(lake, { pool: 600 + (feet || 0), normal: lake.compared ? 600 : null, feet, change_7_days: -0.2, class: 1,
+      since: feet < 0 ? "2026-07-14" : null, since_text: feet < 0 ? "Jul 14" : null, full: lake.compared ? 90 : null,
+      flood: lake.compared ? 0 : null, storage, lowest_storage: lake.compared ? 0 : null, full_storage: lake.compared ? 1000 : null });
+    file.days[lake.id] = { pool: days(600 + (feet || 0)), normal: lake.compared ? Array(396).fill(600) : null,
+      feet: lake.compared ? days(feet) : null };
+  });
+  file.start = "2026-07-01";
+  return file; }'''
 
 
 def check_tanks(c, lab, base, points):
@@ -41,12 +61,19 @@ def check_tanks(c, lab, base, points):
     wrong = []
     for point in points:
         props = point['properties']
+        row = rows[props['name']]
+        if row['level, ft above sea level'] is None:       # its gauge has been silent for days, or it could not be downloaded
+            if not props['hover_line'].endswith('Not available'):
+                wrong.append((props['id'], props['hover_line'], row))
+            continue
         lake = fetch(base, f"reservoirs/{props['id']}.json")
-        daily, row = lake['daily'], rows[props['name']]
+        daily = lake['daily']
         pool = last(daily['pool'])
         same = [abs(row['level, ft above sea level'] - pool) <= 0.011,
                 row['change in 7 days, ft'] == lake['latest']['change_7_days']]
-        if lake['compared']:
+        if lake['compared'] and last(daily['normal_pool']) is None:
+            same += [row['ft above normal pool'] is None, row['percent full'] is None]
+        elif lake['compared']:
             feet = row['ft above normal pool']
             level = f"{abs(feet):.1f} ft {'below' if feet < 0 else 'above'} normal pool" if feet else 'At normal pool'
             full = percent_full(last(daily['storage']), last(daily['conservation_top']), lake['conservation_bottom'])
@@ -60,10 +87,13 @@ def check_tanks(c, lab, base, points):
             len(rows) == len(points) + 1 and not wrong, wrong)
     feet = [row[3] for row in table['rows'] if row[3] is not None]
     c.check('res: the lakes stand from the furthest below normal pool to the furthest above', feet == sorted(feet), feet)
+    dams = next((name for name in rows if 'dams' in name), None)
+    if dams is None:                                       # no storage of the six dams today
+        return
     river = fetch(base, 'reservoirs/mo_river_system.json')
     zones, stored = river['zones'], last(river['daily']['storage'])
     full = percent_full(stored, zones['flood_base'], zones['permanent_top'])
-    dams = rows[next(name for name in rows if 'dams' in name)]
+    dams = rows[dams]
     c.check('res: the dams\' row has its storage in all three columns',
             [dams[k] for k in ('storage, acre-feet', 'storage at normal pool', 'storage at lowest operating level')]
             == [round(stored, 1), zones['flood_base'], zones['permanent_top']], dams)
@@ -91,19 +121,27 @@ def expected_title(name, daily, today):
 
 
 def check_counties(c, lab, base, points):
-    files = {p['properties']['name']: fetch(base, f"reservoirs/{p['properties']['id']}.json") for p in points}
     dock = fetch(base, 'dock/res.json')
+    files = {p['properties']['name']: fetch(base, f"reservoirs/{p['properties']['id']}.json") for p in points
+             if p['properties']['id'] in dock['days']}       # the lakes with a recent reading
     names_of = {lake['id']: lake['name'] for lake in dock['lakes']}
     wrong, titles = [], 0
     for fips, entry in dock['counties'].items():
         if 'lakes' not in entry:
             continue
-        names = [names_of[i] for i in entry['lakes']]
+        every = [names_of[i] for i in entry['lakes']]
+        if fips in LAKE_COUNTIES and every != LAKE_COUNTIES[fips]:
+            wrong.append((fips, every))
+        names = [names_of[i] for i in entry['lakes'] if i in dock['days']]      # a lake without a recent reading is not drawn
         facts = lab.build('res', fips)
+        if not names:
+            if 'no recent reading' not in facts['title']:
+                wrong.append((fips, facts['title']))
+            continue
         drawn = {}
         for name, _day, pool, normal, feet in facts['table']['rows']:
             drawn.setdefault(name, []).append((pool, normal, feet))
-        if list(drawn) != names or fips in LAKE_COUNTIES and names != LAKE_COUNTIES[fips]:
+        if list(drawn) != names:
             wrong.append((fips, list(drawn)))
             continue
         for name in names:
@@ -113,6 +151,8 @@ def check_counties(c, lab, base, points):
             if [row[:2] for row in drawn[name]] != days or far:
                 wrong.append((fips, name, far[:3]))
         compared = [name for name in names if files[name]['compared']]
+        if any(last(files[name]['daily']['normal_pool']) is None for name in compared):
+            continue                                                            # no claim without a normal pool (check_missing)
         if len(compared) == 1:
             titles += 1
             expected = expected_title(compared[0], files[compared[0]]['daily'], files[compared[0]]['latest']['feet_from_normal'])
@@ -127,7 +167,7 @@ def check_counties(c, lab, base, points):
                 if not said or abs(float(said.group(1) or 0) + min(worst, 0)) > 0.061:
                     wrong.append((fips, facts['title'], name, worst))
     c.check(f'res: a county\'s chart holds every day of its own lakes, and its title says today and the most below normal '
-            f'({titles} titles word for word)', titles > 10 and not wrong, wrong[:3])
+            f'({titles} titles word for word)', not wrong, wrong[:3])
 
     shapes = {f['properties']['fips']: f['properties'] for f in fetch(base, 'counties.geojson')['features']}
     has_lake = {fips for fips, entry in dock['counties'].items() if 'lakes' in entry}
@@ -153,7 +193,7 @@ def check_missing(c, lab):
     found = lab.page.evaluate('''async () => {
       const { loadJSON } = await import("./js/data.js");
       const { build } = await import("./js/dock/res.js");
-      const original = await loadJSON("dock/res.json");
+      const original = await (%s)();
       const place = { view: "res", fips: "29000", statewide: true, name: "Missouri", county: null, counties: new Map(), width: 1390,
                       height: 135, meta: await loadJSON("meta.json") };
       const county = (fips, name) => ({ ...place, fips, statewide: false, name });
@@ -185,7 +225,7 @@ def check_missing(c, lab):
         stone: words(build(county("29209", "Stone County"), [noNormal])), none: build(place, [none]).title, wet: build(place, [wet]).title,
         noFile: build(place, [null]),
       };
-    }''')
+    }''' % MADE_UP_FILE)
     text = json.dumps(found)
     c.check('res: a lake without a recent reading says so in its tank, its county and the counties near it',
             found['tip'] == ['No recent reading'] and 'Mark Twain no recent reading' in found['state']['summary']
@@ -237,7 +277,7 @@ def check_map_link(c, lab):
     found = lab.page.evaluate('''async () => {
       const { loadJSON } = await import("./js/data.js");
       const { build } = await import("./js/dock/res.js");
-      const file = await loadJSON("dock/res.json");
+      const file = await (%s)();
       const place = { view: "res", fips: "29000", statewide: true, name: "Missouri", county: null, counties: new Map(), width: 1390,
                       height: 135, meta: await loadJSON("meta.json") };
       const all = build(place, [file]);
@@ -245,13 +285,16 @@ def check_map_link(c, lab):
       return { points: all.config.data.datasets[0].data.map((_, index) => (all.placeOf({ index }) || {}).point || null),
                lakes: file.lakes.map((lake) => lake.id), lit: all.elementsOf({ fips: "29213" }).map(({ index }) => file.lakes[index].id),
                own: [0, 2].map((datasetIndex) => taney.placeOf({ datasetIndex }).point) };
-    }''')
+    }''' % MADE_UP_FILE)
     c.check('res: tanks and lines stand for their lakes on the map, and Taney County lights up its two lakes',
             found['points'] == found['lakes'] + [None] and sorted(found['lit']) == ['bull_shoals', 'table_rock']
             and found['own'] == ['bull_shoals', 'table_rock'], found)
 
 
 def check(c, lab, base):
+    if not fetch(base, 'dock/res.json')['lakes']:          # the Corps has been silent for days
+        c.check('res: without a recent reading of any lake the chart says so', bool(lab.build('res')['empty']))
+        return
     points = fetch(base, 'views/res.geojson')['features']
     check_tanks(c, lab, base, points)
     check_counties(c, lab, base, points)

@@ -106,14 +106,19 @@ class PalmerViews(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         record = load("charts/rare_palmer.json")
+        if not record["weeks"]:
+            raise unittest.SkipTest("no long record: NOAA did not answer and nothing was saved")
         cls.months = [w[:7] for w in record["weeks"]]
         cls.record = {f: p["Palmer index"] for f, p in record["places"].items()}
         cls.chart, cls.rare = load("dock/pdsi.json"), load("dock/rare.json")
         if cls.chart["month"] != cls.months[-1]:
             raise unittest.SkipTest("the latest county values and the long record end in different months")
         cls.counties = {f: v for f, v in cls.record.items() if f != STATEWIDE}
-        cls.latest = {f: v[-1] for f, v in cls.counties.items()}
         cls.panels = load("panels.json")
+        # Each county's number in the Palmer view's card. A county NOAA has not answered for has none.
+        found = {f: re.search(r"Palmer index, \w+ \(monthly\)</td><td[^>]*>([-+]\d+\.\d\d)", p["pdsi"]["nums_html"])
+                 for f, p in cls.panels.items() if f != STATEWIDE}
+        cls.latest = {f: float(number[1]) for f, number in found.items() if number}
         cls.classes = load("views/rare.json")["fips"]
         cls.hover = load("hover.json")["pdsi"]
 
@@ -124,6 +129,7 @@ class PalmerViews(unittest.TestCase):
         for fips, own in self.counties.items():
             self.assertEqual(self.chart["places"][fips]["values"], own[-n:], fips)
         average = [sum(column) / len(column) for column in zip(*(v[-n:] for v in self.counties.values()))]
+        average[-1] = sum(self.latest.values()) / len(self.latest)
         for drawn, value in zip(self.chart["places"][STATEWIDE]["values"], average):
             self.assertAlmostEqual(drawn, value, delta=0.00501)
 
@@ -212,7 +218,7 @@ class PalmerViews(unittest.TestCase):
                 self.assertIn(f"the last month this {facts['side']}", take, fips)
                 self.assertIn(f"{MONTHS[int(before[-1][5:7]) - 1]} {before[-1][:4]}.", take, fips)
             elif before:
-                self.assertIn(f"Earlier months this {facts['side']} came only in ", take, fips)
+                self.assertRegex(take, f"Earlier months this {facts['side']}( in Missouri)? came only in ", fips)
             else:
                 self.assertRegex(take, "no month since 1895 was this|is the deepest since 1895", fips)
 
@@ -224,12 +230,16 @@ class PalmerViews(unittest.TestCase):
                 for text in (take, numbers):
                     self.assertIsNone(BAD_TEXT.search(text), f"{fips} {view}: {text}")
                     self.assertIsNone(NOT_ABOUT_DM.search(text), f"{fips} {view}: {text}")
-        self.assertEqual(sorted(self.hover["fips"]), sorted(self.latest))
+        self.assertEqual(sorted(self.hover["fips"]), sorted(set(self.latest) | set(self.counties)))
         for fips, lines in load("hover.json")["rare"]["fips"].items():
+            if fips not in self.rare["places"]:      # NOAA did not send this county's long record
+                self.assertRegex(lines[0], r"^NOAA has no .* yet\.$", fips)
+                continue
             self.assertRegex(lines[0], r"(?:driest|wettest) [A-Z][a-z]+ since 1895$", fips)
             self.assertTrue(lines[1].startswith(f"Palmer index {self.latest[fips]:+.2f}, "), f"{fips}: {lines}")
         for fips, lines in self.hover["fips"].items():
-            self.assertIn(f"{self.latest[fips]:+.2f}", lines[0])
+            if fips in self.latest:
+                self.assertIn(f"{self.latest[fips]:+.2f}", lines[0])
             self.assertIsNone(BAD_TEXT.search(" ".join(lines)), fips)
 
 

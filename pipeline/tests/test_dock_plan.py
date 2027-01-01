@@ -165,7 +165,9 @@ class DockPlan(unittest.TestCase):
         text = re.sub(r"<[^>]+>", "", self.panels["29000"]["plan"]["take_html"])
         top = max(p for p in self.middle.values() if p is not None)
         high = sorted((f for f, p in self.middle.items() if p is not None and p >= min(top, 3)), key=lambda f: counties[f]["cx"])
-        if top and counties[high[0]]["cx"] < -93.6 and counties[high[-1]]["cx"] > -91.5:
+        if top and len(set(self.middle.values())) == 1:
+            self.assertTrue(text.startswith(f"The middle index points to Phase {top} in every county."), text)
+        elif top and counties[high[0]]["cx"] < -93.6 and counties[high[-1]]["cx"] > -91.5:
             first, last = (counties[f]["county_name"] for f in (high[0], high[-1]))
             self.assertIn(f"from {first.removesuffix(' County')} to {last}.", text)
         elif top:

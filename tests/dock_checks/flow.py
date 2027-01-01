@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import math
 import re
+import urllib.error
 import urllib.request
 
 LOW = ('Much below normal', 'Below normal')
@@ -16,6 +17,15 @@ JASPER, ST_LOUIS, CALLAWAY, HOWELL, BARTON = '29097', '29189', '29027', '29091',
 def fetch(base, path):
     with urllib.request.urlopen(f'{base}data/{path}') as answer:
         return json.load(answer)
+
+
+def year_of(base, gage):
+    """A streamgage's year of daily flow; empty when its file is missing, as for one that is back after some silent days while
+    the last good hydrographs are kept."""
+    try:
+        return fetch(base, f"hydro/{gage['site_no']}.json")['daily']
+    except urllib.error.HTTPError:
+        return {'values': []}
 
 
 def miles(a, b):
@@ -100,6 +110,8 @@ def check_rank_words(c, lab, gages):
     ranks = {g['site_no']: g['pctl'] for g in gages}
     wrong = []
     for s in said:
+        if s['known'] is None and 'among the' in ' '.join(s['lines']):      # no percentile is on file for the date: no number said
+            continue
         found = re.search(r'(lower|higher) than in (more than )?(\d+) of 100', s['lines'][0])
         rank = ranks[s['site']]
         if not found:
@@ -126,18 +138,20 @@ TICKS = '''const s = window.chartNow.scales.y;
 
 def check_counties(c, lab, base, gages, points, counties):
     wrong_year, wrong_gage, wrong_near, no_name, bad_scale = [], [], [], [], []
+    # Streamgages whose usual flow is not on file for the date: which of two equally low ones is larger is then unknown.
+    unsized = {g['site_no'] for g in fetch(base, 'dock/flow.json')['gages'] if g['usual'] is None}
     for county in counties:
         fips = county['fips']
         spec = lab.build('flow', fips)
         mine = [g for g in gages if g['fips'] == fips]
-        years = {g['site_no']: fetch(base, f"hydro/{g['site_no']}.json")['daily'] for g in mine}
+        years = {g['site_no']: year_of(base, g) for g in mine}
         rated = [g for g in mine if g['pctl'] is not None and any(v is not None for v in years[g['site_no']]['values'])]
         if rated:
             lowest = min(g['pctl'] for g in rated)
             tied = [g for g in rated if g['pctl'] == lowest]
             most = max(on_day(years[g['site_no']], 'p50', g) or 0 for g in tied)
             shown = [g for g in tied if spec['title'].startswith(g['site_name'].split(',')[0] + ' ')
-                     and (on_day(years[g['site_no']], 'p50', g) or 0) == most]
+                     and (unsized & {t['site_no'] for t in tied} or (on_day(years[g['site_no']], 'p50', g) or 0) == most)]
             if not shown:
                 wrong_gage.append((county['county'], spec['title']))
                 continue
@@ -186,7 +200,7 @@ POINT = '''const c = window.chartNow; const box = c.canvas.getBoundingClientRect
     look(); });'''
 
 
-def check_pointing(c, lab, gages):
+def check_pointing(c, lab, base, gages):
     lab.draw('flow', '29000')
     dot = lab.js(DOTS)[0]
     tip = lab.js(POINT % (dot['px'], dot['py']))
@@ -195,6 +209,8 @@ def check_pointing(c, lab, gages):
     strip = lab.js('''const c = window.chartNow; const i = c.data.datasets.findIndex((d) => d.xAxisID === "strip");
       return i < 0 ? [] : c.getDatasetMeta(i).data.map((d, k) => ({ x: d.x, y: d.y, name: c.data.datasets[i].data[k].gage.name }));''')
     here = [g['site_name'] for g in gages if g['fips'] == JASPER and g['pctl'] is not None]
+    if len(here) < 2 or not fetch(base, f'dock/flow/{JASPER}.json')['featured']:      # too few today, or no year of daily flow
+        here = []
     c.check('flow: the strip at the right has every ranked streamgage of the county',
             sorted(s['name'] for s in strip) == sorted(here), strip)
     if strip:
@@ -210,10 +226,13 @@ def check_pointing(c, lab, gages):
 def check(c, lab, base):
     meta = fetch(base, 'meta.json')
     shapes = fetch(base, 'gages.geojson')['features']
+    if not shapes:                       # USGS did not answer and nothing was saved
+        c.check('flow: without streamgages the chart says so', 'not available' in (lab.build('flow')['empty'] or ''))
+        return
     gages = [f['properties'] for f in shapes]
     points = [{**f['properties'], 'at': f['geometry']['coordinates']} for f in shapes]
     counties = [f['properties'] for f in fetch(base, 'counties.geojson')['features']]
     check_state(c, lab, gages, {k['label']: k['color'] for k in meta['site_classes']})
     check_rank_words(c, lab, gages)
     check_counties(c, lab, base, gages, points, counties)
-    check_pointing(c, lab, gages)
+    check_pointing(c, lab, base, gages)

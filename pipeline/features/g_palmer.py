@@ -177,8 +177,9 @@ def palmer_take(place):
         if not PALMER:
             return "No Palmer index values from NOAA yet. See Sources."
         dry = [f for f, v in PALMER.items() if v <= -3]
-        where = (f"{len(dry)} {'county is' if len(dry) == 1 else 'counties are'} very dry or worse, centered on "
-                 f"{region_name(dry)}" if dry else "No county is very dry (-3 or lower)")
+        where = ("No county is very dry (-3 or lower)" if not dry else f"All {len(dry)} counties are very dry or worse"
+                 if len(dry) == len(PALMER) else f"{len(dry)} {'county is' if len(dry) == 1 else 'counties are'} very dry or "
+                 f"worse, centered on {region_name(dry)}")
         return f"{where}. {PALMER_WHAT_IT_IS}"
     fips, name = place["fips"], place["county_name"]
     if fips not in PALMER:
@@ -384,8 +385,9 @@ def rare_take(place):
     month = MONTHS[int(RARE_MONTH[5:7]) - 1]
     if place is None:
         rare = [f for f in county_fips() if rare_class(rank_in_history(series_of(f, "pdsi"), RARE_MONTH)) == 0]
-        lead = (f"{len(rare)} {'county had one of its' if len(rare) == 1 else 'counties had one of their'} driest 5% of {month}s since "
-                f"{RARE_FIRST_YEAR}, centered on {region_name(rare)}." if rare
+        every = len(rare) == len(RARE_FACTS) - 1       # all counties with a record
+        lead = (f"{'All ' if every else ''}{len(rare)} {'county had one of its' if len(rare) == 1 else 'counties had one of their'} "
+                f"driest 5% of {month}s since {RARE_FIRST_YEAR}{'' if every else f', centered on {region_name(rare)}'}." if rare
                 else f"No county had one of its driest 5% of {month}s since {RARE_FIRST_YEAR}.")
         return lead + earlier_sentence(facts, " in Missouri")
     name = place["county_name"]

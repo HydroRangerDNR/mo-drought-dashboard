@@ -27,7 +27,11 @@ function classOf(pctl) {
 
 // "lower than in 93 of 100 past years", as rank_words in the pipeline. A rank of 4 or 96 is beyond the lowest or highest
 // percentile known for the date (gage.known, often [10, 75] for a short record), so the words go no further than that.
+// known is null on a rare day when the newest USGS statistics lack the date of a reading kept from an earlier day.
 function rankWords({ pctl, known }) {
+  if (!known && (pctl < 5 || pctl > 95)) {
+    return `among the ${pctl < 5 ? 'lowest' : 'highest'} for the date`;
+  }
   if (pctl < 5) {
     return `lower than in more than ${100 - known[0]} of 100 past years`;
   }
@@ -76,10 +80,10 @@ const GAP = 0.7;   // px between two dots
 // short to have a 5th (never past the class the map gives the dot).
 function stretchOf({ pctl, known }) {
   if (pctl < 5) {
-    return [0, Math.min(known[0], EDGES[0])];
+    return [0, known ? Math.min(known[0], EDGES[0]) : EDGES[0]];
   }
   if (pctl > 95) {
-    return [Math.max(known[1], EDGES[3]), 100];
+    return [known ? Math.max(known[1], EDGES[3]) : EDGES[3], 100];
   }
   const from = [10, 25].includes(pctl) ? pctl : [75, 90].includes(pctl) ? pctl - 1 : pctl - 0.5;
   return [from, from + 1];
@@ -116,7 +120,7 @@ const LARGEST_DOT = 4.2;
 function pileToFit(gages, along, roomAt) {
   let radius = LARGEST_DOT;
   let spots = pile(gages, along, radius);
-  while (radius > 1.8 && spots.some((s) => s.up + radius > roomAt(s.along))) {
+  while (radius > 1 && spots.some((s) => s.up + radius > roomAt(s.along))) {
     radius -= 0.3;
     spots = pile(gages, along, radius);
   }
@@ -285,7 +289,7 @@ function biggestRivers(ranked) {
     }
   });
   const named = [];
-  [...rivers].slice(0, RIVERS_NAMED).filter(([, gage]) => gage.pctl <= 95 || gage.known[1] >= EDGES[3]).forEach(([label, gage]) => {
+  [...rivers].slice(0, RIVERS_NAMED).filter(([, gage]) => gage.pctl <= 95 || (gage.known && gage.known[1] >= EDGES[3])).forEach(([label, gage]) => {
     const same = named.find((n) => n.gages[0].pctl === gage.pctl);
     if (same && same.gages.length === 1) {   // dots one on the other share a line: "Mississippi River, Missouri River"
       same.label += `, ${label}`;

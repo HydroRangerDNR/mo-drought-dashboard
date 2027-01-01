@@ -102,8 +102,9 @@ class DaysWithoutData(unittest.TestCase):
     """The services are late, down or skip a day now and then; the charts must live with it."""
     today = dt.date(2026, 12, 31)
 
-    def download(self, missing=(), kept=None):
-        """fetch_rain_daily with files made here, all but the missing days; also the days it asked for."""
+    def download(self, missing=(), kept=None, saved=None):
+        """fetch_rain_daily with files made here, all but the missing days; also the days it asked for. kept: the source's
+        last good copy. saved: a dict that takes what the download saves for the next run."""
         asked = []
 
         def http_get(url, **_):
@@ -123,7 +124,9 @@ class DaysWithoutData(unittest.TestCase):
             return out
         import time
         fetch, = functions("fetch_rain_daily", TODAY=self.today, http_get=http_get, parallel=parallel, NOAA_TIMEOUT=1, time=time,
-                           load_cache=lambda name: kept, log=lambda text: None, rain_cell=lambda lon, lat: (0, 0),
+                           load_cache=lambda name: kept if name == "source_rain_daily.json" else saved,
+                           save_cache=lambda name, obj: saved is not None and saved.update(obj), DAILY_PART="rain_daily_part.json",
+                           log=lambda text: None, rain_cell=lambda lon, lat: (0, 0),
                            geotiff_values=lambda data, bands, cells: [[0.2] * len(cells), [0.1] * len(cells)])
         return fetch([{"fips": "29001", "samples": [(-92, 40)]}])["days"], asked
 
@@ -137,6 +140,19 @@ class DaysWithoutData(unittest.TestCase):
     def test_many_days_missing_keeps_the_saved_copy(self):
         with self.assertRaises(RuntimeError):
             self.download(missing=[self.today - dt.timedelta(n) for n in range(20, 31)])
+
+    def test_a_first_run_that_runs_out_of_time_goes_on_the_next_day(self):
+        saved = {}
+        with self.assertRaises(RuntimeError):
+            self.download(missing=[self.today - dt.timedelta(n) for n in range(61, 400)], saved=saved)
+        self.assertEqual(len(saved["days"]), 61)
+        days, asked = self.download(saved=saved)
+        self.assertEqual((len(days), len(asked)), (390, 390 - 61 + 10))           # only the newest 10 are asked for again
+
+    def test_yesterday_not_published_yet(self):
+        yesterday = self.today - dt.timedelta(1)
+        days, _ = self.download(missing=[yesterday])
+        self.assertEqual(max(d for d in days if d < self.today.isoformat()), "2026-12-29")
 
     def test_saved_days_are_kept_and_new_ones_asked_again(self):
         kept = {"days": {(self.today - dt.timedelta(n)).isoformat(): "saved" for n in range(1, 395)}}
@@ -155,6 +171,19 @@ class DaysWithoutData(unittest.TestCase):
         self.assertEqual(text("unknown"), "Dec 11 (last known)")
         for place in ("never", "nothing", "not in the files"):
             self.assertEqual(text(place), "Not available")
+
+    def test_counties_with_the_same_rain_share_a_rank(self):
+        """After a month without any rain every county has 0% of normal: none of them is 'the 14th driest'."""
+        def words(values, county):
+            rain = {f"{i}": {"pn_30d": v} for i, v in enumerate(values)}
+            rank, sentence = functions("standing", "rain_rank", "rank_sentence", RAIN=rain, NORMAL_IS={"pn_30d": 100}, ordinal=lambda n: f"{n}th",
+                                       ranked=lambda key: sorted((r[key], f) for f, r in rain.items()))[1:]
+            return rank("pn_30d", county), sentence("pn_30d", county)
+        self.assertEqual(words([0.0] * 9, "3"), ("Tied for driest", "Compared with normal, all 9 counties are equal."))
+        self.assertEqual(words([0.0, 0.0, *range(50, 57)], "1"),
+                         ("Tied for driest", "Compared with normal, the county is tied for driest of the 9 counties."))
+        self.assertEqual(words([*range(50, 58), 120.0], "8"),
+                         ("Wettest", "Compared with normal, the county is the wettest of the 9 counties."))
 
     def test_percent_steps_over_a_day(self):
         mornings = [self.today - dt.timedelta(n) for n in range(29, -1, -1)]

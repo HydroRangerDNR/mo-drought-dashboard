@@ -106,7 +106,7 @@ def check_counties(c, lab, percentiles, observed, sites, fips_of):
         rows = facts['table']['rows']
         if site is None or weeks_dry[site] != max(weeks_dry.values()):
             wrong.append((fips, 'not its driest streamgage', facts['title']))
-        elif len(own) > 1 and f'Driest of {len(own)} ' not in facts['title']:
+        elif len(own) > 1 and f'driest of {len(own)} ' not in facts['title'].lower():
             wrong.append((fips, 'does not say it is one of several', facts['title']))
         elif rows[0][2] != NAMES[usgs_class(observed[site])] or [r[2:] for r in rows[1:]] != [
                 [NAMES[usgs_class(v)] for v in triple]
@@ -116,17 +116,19 @@ def check_counties(c, lab, percentiles, observed, sites, fips_of):
             wrong.append((fips, facts['title']))
         elif weeks_dry[site] == 13 and 'in drought all 13 weeks' not in facts['title']:
             wrong.append((fips, facts['title']))
-        elif re.search(r'in drought in (\d+) of', facts['title']) and f'in drought in {weeks_dry[site]} of the next 13 weeks' not in facts['title']:
+        elif re.search(r'in drought in (\d+) of', facts['title']) and not re.search(
+                rf'in drought in {weeks_dry[site]} of the (next 13 weeks|{sum(p is not None for p in percentiles[site])} weeks with a forecast)',
+                facts['title']):
             wrong.append((fips, facts['title']))
     c.check('dcast: each county shows its driest forecast streamgage and its ranges, or says it has none', not wrong, wrong[:4])
 
 
 def check_missing(c, lab, base, percentiles):
     """The chart with one streamgage's week 1 and another's ranges taken out, then with no forecast at all."""
-    dry = [s for s, pd in percentiles.items() if is_dry(pd[0])]
+    dry = [s for s, pd in percentiles.items() if is_dry(pd[0])]       # none in a wet spell: then any streamgage will do
     data = fetch(base, 'dcast/sites.json')
     layout = fetch(base, 'dock/dcast.json')
-    fips = next(f for f, p in layout['places'].items() if p['site'] in dry)
+    fips = next(f for f, p in layout['places'].items() if p['site'] and (p['site'] in dry or not dry))
     site = layout['places'][fips]['site']
     data['sites'][site]['cls'][0] = data['sites'][site]['pd'][0] = None
     data['sites'][site]['lo'] = data['sites'][site]['hi'] = [None] * 13
@@ -136,7 +138,7 @@ def check_missing(c, lab, base, percentiles):
     state, county = page.evaluate(build, STATE), page.evaluate(build, fips)
     row = next(r for r in state['table']['rows'] if r[1] == site)
     c.check('dcast: a missing forecast reads "No value" and is not counted',
-            row[4] == 'No value' and f'forecast {len(dry) - 1} on ' in state['summary'], (row[4], state['summary'][:200]))
+            row[4] == 'No value' and f'forecast {len(dry) - (site in dry)} on ' in state['summary'], (row[4], state['summary'][:200]))
     c.check('dcast: a county chart without a value or ranges still draws and says "No value"',
             county['drawn'] and county['table']['rows'][1][2:] == ['No value'] * 3 and county['table']['rows'][2][3] == 'No value',
             county['table']['rows'][:3])

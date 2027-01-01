@@ -128,7 +128,8 @@ def plan_state_take():
     top = max(p for p in phase_of.values() if p is not None)
     # Phase 4 is often one or two counties, too few for a part of the state: Phases 3 and 4 are taken together.
     high = [f for f, p in phase_of.items() if p is not None and p >= min(top, 3)]
-    where = f"The phases are highest {plan_where(high)}. " if top else ""
+    same = len(set(phase_of.values())) == 1
+    where = f"The middle index points to Phase {top} in every county. " if top and same else f"The phases are highest {plan_where(high)}. " if top else ""
     if not PLAN_APART:
         return where + "In no county are the indices two or more phases apart."
     return where + f"In {PLAN_APART} of {len(COUNTIES)} counties, the indices are two or more phases apart."

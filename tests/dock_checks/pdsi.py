@@ -51,12 +51,22 @@ def expected_title(who, values, month):
     return title
 
 
-# What build() says of Howell County when the history has a month without a value, and the words of a column's tooltip.
+def tooltip_lines(values, i):
+    """What the tooltip of the column of month i says: its value and class, and its place in a spell when it is in one."""
+    lines = [f'{values[i]:+.2f}, {words(values[i])}']
+    n = run_before(values, i)
+    after = next((k for k in range(i, len(values)) if values[k] * values[i] <= 0), len(values))    # the first month past its run
+    if n and max(abs(v) for v in values[i - n + 1:after]) >= 1:
+        lines.append(f"Month {n} in a row on the {'dry' if values[i] < 0 else 'wet'} side")
+    return lines
+
+
+# What build() says of Howell County when a dry history has a month without a value, and the words of a column's tooltip.
 GAP = '''async ([fips, side, open]) => {
   const { build } = await import('./js/dock/pdsi.js');
   const data = await (await fetch('data/dock/pdsi.json')).json();
   const own = data.places[fips]; const n = own.values.length;
-  own.values[n - 5] = null;
+  own.values.splice(n - 5, 5, null, -4.1, -4.2, -4.3, -4.4);
   own.spells = own.spells.filter(([, b]) => b < n - 5).concat([[n - 4, n - 1, 1]]);
   own.now = { side, open, months: 4, since: data.first, words: 'extremely dry' };
   const meta = await (await fetch('data/meta.json')).json();
@@ -72,10 +82,18 @@ TIP = '''async ([fips, back]) => { await window.lab.draw('pdsi', fips); const c 
 def check(c, lab, base):
     record = fetch(base, 'charts/rare_palmer.json')
     months = [w[:7] for w in record['weeks']]
-    values = {f: p['Palmer index'] for f, p in record['places'].items() if f != STATEWIDE}
+    if not months or months[-1] != fetch(base, 'dock/pdsi.json')['month']:
+        # Two downloads of one service. When only one of them has the new month, there is nothing to compare with.
+        c.check('pdsi: the long record is not of this month, and the chart still has a title', bool(lab.build('pdsi')['title']))
+        return check_without_data(c, lab)
+    values = {f: p['Palmer index'] for f, p in record['places'].items() if f != STATEWIDE}    # NOAA may leave out a county
     names = {f['properties']['fips']: f['properties']['county_name'] for f in fetch(base, 'counties.geojson')['features']}
     names[STATEWIDE] = 'Missouri'
-    values[STATEWIDE] = [round(sum(column) / len(column), 2) for column in zip(*values.values())]
+    # The state's latest value is the card's, which counts only the counties NOAA answered for today.
+    panels = fetch(base, 'panels.json')
+    in_card = {f: re.search(r'Palmer index, \w+(?:, state average| \(monthly\))</td><td[^>]*>([-+]\d+\.\d\d)', panels[f]['pdsi']['nums_html'])
+               for f in panels}
+    values[STATEWIDE] = [round(sum(column) / len(column), 2) for column in zip(*values.values())][:-1] + [float(in_card[STATEWIDE][1])]
     month = MONTHS[int(months[-1][5:7]) - 1]
     wrong_rows, wrong_titles = [], []
     for fips, own in values.items():
@@ -92,20 +110,22 @@ def check(c, lab, base):
     c.check(f'pdsi: every month drawn is NOAA\'s value, for {len(values)} places', not wrong_rows, wrong_rows[:4])
     c.check('pdsi: the title counts the months in a row and names the latest class', not wrong_titles, wrong_titles[:4])
 
-    panels = fetch(base, 'panels.json')
-    for fips in (STATEWIDE, '29027', '29091'):
-        row = re.search(r'Palmer index, \w+(?:, state average| \(monthly\))</td><td[^>]*>([-+]\d+\.\d\d)', panels[fips]['pdsi']['nums_html'])
+    some = [f for f in ('29091', '29027', *values) if f in values and in_card[f]][:2]
+    for fips in (STATEWIDE, *some):
         last = lab.build('pdsi', fips)['table']['rows'][-1][1]
-        c.check(f'pdsi: the last column is the number in the right card ({fips})',
-                row and abs(float(row.group(1)) - last) < 0.0051, (row and row.group(1), last))
-    tip = lab.page.evaluate(TIP, ['29091', 2])
-    n = run_before(values['29091'], len(months) - 3)
+        c.check(f'pdsi: the last column is the number in the right card ({fips})', abs(float(in_card[fips][1]) - last) < 0.0051,
+                (in_card[fips][1], last))
+    tip = lab.page.evaluate(TIP, [some[0], 2])
+    want = tooltip_lines(values[some[0]], len(months) - 3)
     c.check('pdsi: a column\'s tooltip gives its value, class and month of the spell, and pointing keeps its class color',
-            tip['lines'] == [f"{values['29091'][-3]:+.2f}, {words(values['29091'][-3])}", f'Month {n} in a row on the dry side']
-            and tip['same'], (tip, n))
-    said = lab.page.evaluate(GAP, ['29091', 'dry', True])
+            tip['lines'] == want and tip['same'], (tip, want))
+    said = lab.page.evaluate(GAP, [some[0], 'dry', True])
     c.check('pdsi: after a month without a value the spell is "at least" so long, and no column claims its place in it',
             said[0] == f'Howell County: at least 4 months on the dry side of normal, extremely dry in {month}'
             and said[2] == 'On the dry side of normal', said)
+    check_without_data(c, lab)
+
+
+def check_without_data(c, lab):
     empty = lab.page.evaluate("async () => (await import('./js/dock/pdsi.js')).build({ fips: '29027', name: 'Callaway County' }, [null])")
     c.check('pdsi: without its file the chart says so in a sentence', bool(empty.get('empty')) and not empty.get('config'), empty)

@@ -92,6 +92,9 @@ def check(c, lab, base):
     wrong = []
     for f in fips:
         mine = lab.build('change', f)
+        if all(v is None for v in level[f]):       # the Drought Monitor sent nothing for this county
+            wrong += [] if mine['empty'] else [(f, mine['title'], 'no sentence')]
+            continue
         rows_ok = [r[1].lower() for r in mine['table']['rows']] == [named(k).lower() for k in level[f]]
         if not rows_ok or not county_title_right(mine['title'], level[f], weeks):
             wrong.append((f, mine['title'], rows_ok))

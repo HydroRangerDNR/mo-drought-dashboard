@@ -37,6 +37,8 @@ class ReservoirDock(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.dock = load("dock/res.json")
+        if not cls.dock["lakes"]:
+            raise unittest.SkipTest("no lake has a recent reading: the Corps has not answered for days")
         cls.lakes = {lake["id"]: lake for lake in cls.dock["lakes"]}
         cls.points = {f["properties"]["id"]: f["properties"] for f in load("views/res.geojson")["features"]}
         cls.counties = [f["properties"] for f in load("counties.geojson")["features"]]
@@ -65,7 +67,7 @@ class ReservoirDock(unittest.TestCase):
                 for pool, normal, feet in zip(days["pool"], days["normal"], days["feet"], strict=True):
                     self.assertEqual(feet is None, pool is None or normal is None, lake_id)
                     self.assertTrue(feet is None or abs(feet - (pool - normal)) < 0.061, (lake_id, pool, normal, feet))
-                self.assertEqual([f for f in days["feet"] if f is not None][-1], self.lakes[lake_id]["feet"], lake_id)
+                self.assertEqual(next((f for f in days["feet"][::-1] if f is not None), None), self.lakes[lake_id]["feet"], lake_id)
             since = self.lakes[lake_id]["since"]
             feet = self.lakes[lake_id]["feet"]
             self.assertEqual(since is not None, feet is not None and feet < 0, lake_id)
@@ -124,14 +126,14 @@ def shared_helper(name):
     return names[name]
 
 
-def build(**changes):
+def build(first_day=FIRST.isoformat(), **changes):
     """Runs both files on 13 lakes, each 1 ft above normal pool except those in `changes` ({lake id: record}).
     Returns what they wrote: files, the paragraph, numbers and hover words of the counties above, and the names."""
     ids = ("truman", "stockton", "pomme_de_terre", "smithville", "long_branch", "rathbun", "table_rock", "bull_shoals",
            "norfork", "clearwater", "wappapello", "mark_twain")
     lakes = {**{i: a_lake() for i in ids}, "lake_of_the_ozarks": {**a_lake(), "normal_days": {}, "conservation_days": {}, "storage_days": {}},
              **changes}
-    source = {"first_day": FIRST.isoformat(), "lakes": lakes, "mainstem": {}}
+    source = {"first_day": first_day, "lakes": lakes, "mainstem": {}}
     out = {"files": {}, "take": {}, "numbers": {}, "hover": {}}
 
     def words_of(fn):
@@ -196,6 +198,21 @@ class ReservoirRules(unittest.TestCase):
         self.assertEqual(out["take"]["29137"], "Mark Twain Lake has no recent reading.")
         self.assertEqual(out["hover"]["29137"], ["Mark Twain Lake: no recent reading"])
         self.assertIn("No reading since Aug 15", out["numbers"]["29137"])
+
+    def test_a_service_that_is_silent_for_days(self):
+        """The last good copy: after 2 days the charts still end today; after 5 no lake has a recent reading, and the files the
+        page reads are there all the same."""
+        for days, shown in ((2, True), (5, False)):
+            last = TODAY - dt.timedelta(days=days)
+            ids = ("truman", "stockton", "pomme_de_terre", "smithville", "long_branch", "rathbun", "table_rock", "bull_shoals", "norfork",
+                   "clearwater", "wappapello", "mark_twain")
+            early = FIRST - dt.timedelta(days=days)
+            silent = {**{i: a_lake(-1.0, last) for i in ids}, "lake_of_the_ozarks": {**a_lake(-1.0, last), "normal_days": {}, "storage_days": {}}}
+            out = build(first_day=early.isoformat(), **silent)
+            daily = out["files"]["reservoirs/truman.json"]["daily"]
+            self.assertEqual((daily["start"], len(daily["pool"])), (FIRST.isoformat(), (TODAY - FIRST).days + 1))
+            self.assertEqual(bool(out["files"]["dock/res.json"]["lakes"]), shown, days)
+            self.assertEqual("not available" in out["take"]["29000"], not shown, days)
 
     def test_the_lowest_lakes_are_the_lowest(self):
         """Dec 26, 2026: Norfork was low too, but Stockton, in another part of the state, was lower."""

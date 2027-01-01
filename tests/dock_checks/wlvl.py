@@ -18,11 +18,13 @@ def fetch(base, path):
 
 
 def year_of(base, site_no):
-    """A well's year of daily depths, or None without one. Empty days are added at the end: when USGS did not give new daily
+    """A well's year of daily depths, or None without one or without any level in it. Empty days are added at the end: when USGS did not give new daily
     levels, the site keeps yesterday's, and the map is then newer than they are."""
     try:
         daily = fetch(base, f"hydro/{site_no}.json")["daily"]
     except urllib.error.HTTPError:
+        return None
+    if all(v is None for v in daily["values"]):
         return None
     return {key: value + [None] * 400 if isinstance(value, list) else value for key, value in daily.items()}
 
@@ -61,6 +63,9 @@ def check(c, lab, base):
     ranked = {w["site_no"]: w for w in wells if w["ft"] is not None}
 
     facts = lab.build("wlvl")
+    if not facts["drawn"]:                      # USGS did not answer and nothing was saved
+        c.check("wlvl: without wells the chart says so", not ranked and "not available" in facts["empty"], facts)
+        return
     rows = facts["table"]["rows"]
     c.check("wlvl: every ranked well of the map is one stem", sorted(r[0] for r in rows) == sorted(ranked), (len(rows), len(ranked)))
     wrong = [r for r in rows if r[1:] != [ranked[r[0]]["site_name"], names[ranked[r[0]]["fips"]], ranked[r[0]]["ft"], ranked[r[0]]["level_class"]]]
@@ -93,8 +98,9 @@ def check(c, lab, base):
         if w is None or own["wells"] != len(with_wells[fips]):
             problems.append((fips, "the charted well is not the county's"))
             continue
-        lowest = min(((CLASSES.index(x["level_class"]), x["ft"]) for x in with_wells[fips] if x["level_class"] in CLASSES), default=None)
-        if lowest and (CLASSES.index(w["level_class"]), w["ft"]) != lowest:
+        lowest = min(((CLASSES.index(x["level_class"]), x["ft"]) for x in with_wells[fips]
+                      if x["level_class"] in CLASSES and year_of(base, x["site_no"])), default=None)      # only these can be charted
+        if lowest and (w["level_class"] not in CLASSES or (CLASSES.index(w["level_class"]), w["ft"]) != lowest):
             problems.append((fips, f"{w['site_name']} is not the lowest in the lowest class"))
         daily = year_of(base, w["site_no"])
         table = chart["table"]["rows"]

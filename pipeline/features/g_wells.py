@@ -19,6 +19,7 @@ TREND_MIN_VALUES = 15       # ... and needs at least 15 daily levels in them
 USUAL_MIN_YEARS = 5         # years needed to say what is usual for a date (the notebook's rule for "normal")
 REGION_MIN_WELLS = 5        # a part of the state with fewer wells is not called worst or best
 FAR_FT = 20                 # "20 feet or more below usual" in the numbers and the chart's title
+TITLE_NAME = 52             # letters of a well's name that leave room for the rest of a chart's title (95 letters)
 SWINGS_FT = 10              # a well this far from its usual level and still "Normal" gets a line that says why
 END_DAYS = 3                # feet moved in 30 days: the average of the last 3 days against the average of the first 3
 WELL_ORDER = sorted(WELLS, key=lambda w: (not is_num(w["ft"]), w["ft"] if is_num(w["ft"]) else 0, w["name"]))
@@ -31,7 +32,12 @@ def read_well_history():
     path = cache_path("gw_history.csv.gz")
     if not os.path.exists(path):
         return {}
-    hist = pd.read_csv(path, parse_dates=["time"])
+    try:
+        hist = pd.read_csv(path, parse_dates=["time"])
+    except (OSError, EOFError, ValueError) as e:      # half a file, from a run that was stopped while it wrote it
+        os.remove(path)                               # section 6 downloads it again at the next run
+        log(f"NOTE  The saved well history cannot be read ({str(e)[:80]}); the next run downloads it again.")
+        return {}
     return {sid: h.set_index("time")["value"].sort_index() for sid, h in hist.groupby("site_id")}
 
 
@@ -144,10 +150,10 @@ def trend_weeks():
     percent of wells usually rising on that date (the middle one of the past years). The last week is the map's. No weeks
     without the 10-year record (the thresholds are unknown) or when the daily levels end a week or more before the map's."""
     history_end = max((f["past"].index.max() for f in WELL_FACTS.values() if f["past"] is not None), default=None)
-    end, levels_end = to_date(WELLS_DATE), max((f["levels_to"] or w["date"] for w in WELLS if (f := WELL_FACTS.get(w["site_id"]))), default=None)
-    if history_end is None or (end - to_date(levels_end)).days >= 7:
+    levels_end = max((f["levels_to"] or w["date"] for w in WELLS if (f := WELL_FACTS.get(w["site_id"]))), default=None)
+    if history_end is None or (to_date(WELLS_DATE) - to_date(levels_end)).days >= 7:
         return {"weeks": [], "rising": [], "steady": [], "falling": [], "usual_rising": []}
-    start = min(to_date(f["daily"]["start"]) for f in WELL_FACTS.values())
+    end, start = to_date(WELLS_DATE), min(to_date(f["daily"]["start"]) for f in WELL_FACTS.values())
     weeks = [end - dt.timedelta(days=7 * k) for k in range(53) if end - dt.timedelta(days=7 * k + TREND_DAYS - 1) >= start][::-1]
     at_week = {name: [0] * len(weeks) for name in ("Rising", "Steady", "Falling")}
     past_rising, past_judged = np.zeros((GW_HISTORY_YEARS, len(weeks))), np.zeros((GW_HISTORY_YEARS, len(weeks)))
@@ -231,7 +237,7 @@ def county_file(place):
         return {"wells": len(wells), "well": None, "nearest": near[0][1]["site_no"] if near else None}
     f = WELL_FACTS[w["site_id"]]
     return {"wells": len(wells), "nearest": None,
-            "well": {"site_no": w["site_no"], "name": well_named(w), "date": w["date"], "ft": w["ft"],
+            "well": {"site_no": w["site_no"], "name": report_trimmed(well_named(w), TITLE_NAME), "date": w["date"], "ft": w["ft"],
                      "level": percentile_class(w["pctl"]), "range_end": range_end(w), "levels_to": f["levels_to"],
                      "threshold": round(f["threshold"], 2) if WELL_HISTORY else None, "steps": [s for s in f["steps"] if s]},
             **{key: f["daily"][key] for key in ("start", "values", "p25", "p50", "p75")}}

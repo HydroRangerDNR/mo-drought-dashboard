@@ -10,13 +10,38 @@ BANDS = [0.01, 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5
 WORDS_CLEAR = '''async () => { const { wordsBase } = await import('./js/dock/qpf.js'); const bad = [];
   for (let line = 0; line <= 100; line += 0.5) { const base = wordsBase(50, line);
     if ((line > base - 11 && line < base) || base > 50 || base < 26) bad.push([line, base]); } return bad; }'''
-# Dates under the columns that touch the next one.
-DATES_CLEAR = '''async (extra) => { await lab.draw('qpf', '29027', extra); const { x } = chartNow.scales; const { ctx } = chartNow; ctx.save();
-  ctx.font = Chart.helpers.toFont(x.options.ticks.font).string;
-  const spans = x.ticks.filter((t) => t.label).map((t) => { const at = x.getPixelForValue(t.value);
-    const half = ctx.measureText(t.label).width / 2; return [at - half, at + half, t.label]; }).sort((a, b) => a[0] - b[0]);
-  ctx.restore(); return spans.filter((s, i) => i && s[0] < spans[i - 1][1] + 1).map((s) => s[2]); }'''
-
+# Dates under the columns that touch the next one, with the forecast moved to other days: weekdays and dates differ in width,
+# and a pair of days can lie in two months. [what the printed page sets, the first forecast days to try] -> [[day, dates]].
+DATES_CLEAR = '''async ([extra, starts]) => {
+  const { build } = await import('./js/dock/qpf.js');
+  const { loadJSON } = await import('./js/data.js');
+  const [meta, file] = await Promise.all([loadJSON('meta.json'), loadJSON('dock/qpf.json')]);
+  const box = document.getElementById('chart-box').getBoundingClientRect();
+  const place = { view: 'qpf', fips: '29027', name: 'Callaway County', statewide: false, counties: new Map(), meta,
+    phone: innerWidth <= 900, print: false, width: box.width, height: box.height, ...extra };
+  const holder = document.createElement('div');
+  holder.style.cssText = `position:absolute;left:0;top:0;width:${box.width}px;height:${box.height}px`;
+  document.body.append(holder);
+  const bad = [];
+  starts.forEach((start) => {
+    const by = Date.parse(`${start}T00:00:00Z`) - Date.parse(`${file.week.start.slice(0, 10)}T00:00:00Z`);
+    const moved = JSON.parse(JSON.stringify(file), (key, v) => (typeof v === 'string' && /^\\d{4}-\\d\\d-\\d\\d/.test(v)
+      ? new Date(Date.parse(`${v.slice(0, 10)}T00:00:00Z`) + by).toISOString().slice(0, 10) + v.slice(10) : v));
+    const canvas = document.createElement('canvas');
+    holder.append(canvas);
+    const chart = new Chart(canvas, build(place, [moved]).config);
+    const { x } = chart.scales; const { ctx } = chart; ctx.save();
+    ctx.font = Chart.helpers.toFont(x.options.ticks.font).string;
+    const spans = x.ticks.filter((t) => t.label).map((t) => { const at = x.getPixelForValue(t.value);
+      const half = ctx.measureText(t.label).width / 2; return [at - half, at + half, t.label]; }).sort((a, b) => a[0] - b[0]);
+    ctx.restore();
+    const touching = spans.filter((s, i) => i && s[0] < spans[i - 1][1] + 1).map((s) => s[2]);
+    if (touching.length) bad.push([start, touching]);
+    chart.destroy(); canvas.remove();
+  });
+  holder.remove();
+  return bad; }'''
+STARTS = [f'2027-01-{day}' for day in range(19, 29)]       # every weekday, wide dates, and pairs of days across a month's end
 
 def check(c, lab, base):
     from ui_dock import fetch
@@ -38,7 +63,7 @@ def check(c, lab, base):
         card = cell(panels[fips]['qpf'], 'Next 7 days, forecast') or ''
         numbers = [float(x) for x in re.findall(r'[\d.]+', card)]
         if fips == '29000':
-            if numbers != [round(middle + 1e-9, 1)]:
+            if card != ('under 0.05 in' if middle < 0.05 else f'about {middle + 1e-9:.1f} in'):
                 wrong.append((fips, 'card', card, middle))
         elif low >= 0.01 and (numbers != [low, high] or high != BANDS[BANDS.index(low) + 1]):
             wrong.append((fips, 'card', card, low, high))
@@ -55,9 +80,9 @@ def check(c, lab, base):
     for width in (1440, 1280, 1180, 1024, 920, 720, 390):
         lab.page.set_viewport_size({'width': width, 'height': 760})
         on_paper = {'print': True, 'phone': False} if width == 720 else {}     # about the width of the printed chart
-        crowded[width] = lab.page.evaluate(DATES_CLEAR, on_paper)
+        crowded[width] = lab.page.evaluate(DATES_CLEAR, [on_paper, STARTS])
     lab.page.set_viewport_size(size)
-    c.check('qpf: the dates are readable at every width', not any(crowded.values()), crowded)
+    c.check('qpf: the dates are readable at every width, whatever the day', not any(crowded.values()), {w: bad for w, bad in crowded.items() if bad})
     for i, name in enumerate(('low', 'high', 'middle')):
         mean = sum(week['range'][f][i] for f in counties) / len(counties)
         c.check(f'qpf: the statewide {name} is the mean of the counties', abs(mean - week['range']['29000'][i]) < 0.002, mean)

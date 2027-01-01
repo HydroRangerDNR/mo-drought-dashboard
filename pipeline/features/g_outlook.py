@@ -415,8 +415,8 @@ def meaning_sentence(place, view):
         return ""
     side = step_at(place, view)["side"]
     if place is None:
-        share = in_drought(DM_STATE.get(DM_NOW))
-        k = None if share is None else 1 if share >= 10 else 0
+        shares = DM_STATE.get(DM_NOW)
+        k = None if not shares else 1 if in_drought(shares) >= 10 else 0 if sum(shares[1:]) >= 10 else -1     # -1: hardly any dryness
     else:
         k = county_worst(place["fips"])
     if k is None:
@@ -617,8 +617,9 @@ def hazard_take(place):
             return (f"The outlook would mark any place in severe drought (D2) or worse on the Drought Monitor. It marks none in "
                     f"Missouri for {HAZARD_WHEN}.")
         share = hazard_share(None)
-        size = f"covers {round(share)}% of the state, centered on" if share is not None and share >= 0.5 else "is in"
-        return (f"{HAZARD_RULE} National forecasters list it as a hazard for {HAZARD_WHEN}. It {size} {region_name(HAZARD_FIPS)}, "
+        where = f"is in {region_name(HAZARD_FIPS)}" if share is None or share < 0.5 else "covers the whole state" if share >= 99.5 \
+            else f"covers {round(share)}% of the state, centered on {region_name(HAZARD_FIPS)}"
+        return (f"{HAZARD_RULE} National forecasters list it as a hazard for {HAZARD_WHEN}. It {where}, "
                 "and does not say drought will spread.")
     fips, name = place["fips"], place["county_name"]
     inside, share = IN_HAZARD.get(fips), share_text(HAZARD_SHARE[fips])

@@ -99,8 +99,11 @@ def is_low(g):
 def rank_words(g):
     """'lower than in 93 of 100 past years'. The notebook ranks a flow beyond the percentiles USGS gives for the date 4 or
     96. A record of less than about 20 years has no 5th or 95th percentile, so the words go as far as the last one given:
-    'lower than in more than 90 of 100 past years' when that is the 10th."""
+    'lower than in more than 90 of 100 past years' when that is the 10th. Without any (USGS sent new statistics that lack
+    the date, and then today's flows failed, so the last good ranks are shown) they name no number."""
     pctl, past = g["pctl"], flow_past(g)
+    if not past and not 5 <= pctl <= 95:
+        return f"among the {'lowest' if pctl < 5 else 'highest'} for the date"
     if pctl < 5:
         return f"lower than in more than {100 - min(past)} of 100 past years"
     if pctl > 95:

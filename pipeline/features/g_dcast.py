@@ -12,6 +12,7 @@ DCAST_REGIONS = [("north", "North", "northern Missouri"), ("central", "Central",
                  ("south", "South", "southern Missouri")]     # key, chart label, in a sentence; top to bottom
 DCAST_WORST_LISTED = 6             # streamgages named in the statewide numbers
 DCAST_STEADY = 5                   # statewide counts that stay within this many streamgages "hold steady"
+DCAST_TITLE_LETTERS = 95           # the longest title the dock holds (two lines on a phone)
 EARTH_MILES = 3958.8
 COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]
 
@@ -144,16 +145,26 @@ def dcast_place_name(site, sites):
     return site["name"] if sum(1 for s in sites if short_site(s["name"]) == short) > 1 else short
 
 
+def dcast_that_fits(*titles):
+    """The first title the dock has room for: a long streamgage name gives way to its river's, then to no name."""
+    return next((title for title in titles if len(title) <= DCAST_TITLE_LETTERS), titles[-1])
+
+
 def dcast_place_title(place):
     if place is None:
         return dcast_state_title()
     sites = DCAST_BY_FIPS.get(place["fips"], [])
-    if len(sites) > 1:
-        return f"Driest of {len(sites)} forecast gages here: {dcast_place_name(sites[0], sites)}, {dcast_weeks_words(sites[0])}"
-    if sites and dcast_dry_weeks(sites[0]):
-        return f"{sites[0]['name']} is forecast {dcast_weeks_words(sites[0])}"
     if sites:
-        return f"No drought is forecast at {sites[0]['name']} through {day_text(DCAST_DATES[dcast_known_weeks(sites[0])[-1]])}"
+        weeks, short, n = dcast_weeks_words(sites[0]), short_site(sites[0]["name"]), len(sites)
+    if len(sites) > 1:
+        return dcast_that_fits(*(f"Driest of {n} forecast gages here: {name}, {weeks}" for name in (dcast_place_name(sites[0], sites), short)),
+                               f"The driest of {n} forecast gages here is {weeks}")
+    if sites and dcast_dry_weeks(sites[0]):
+        return dcast_that_fits(*(f"{name} is forecast {weeks}" for name in (sites[0]["name"], short, "The county's one forecast gage")))
+    if sites:
+        end = day_text(DCAST_DATES[dcast_known_weeks(sites[0])[-1]])
+        return dcast_that_fits(*(f"No drought is forecast at {name} through {end}"
+                                 for name in (sites[0]["name"], short, "the county's one forecast gage")))
     region = dcast_region(place["fips"])
     words = next(w for key, _, w in DCAST_REGIONS if key == region)
     dry, known = dcast_dry_of(DCAST_BY_REGION[region], dcast_peak(DCAST_BY_REGION[region]))

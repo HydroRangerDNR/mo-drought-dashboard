@@ -187,7 +187,7 @@ class Words(unittest.TestCase):
         numbers = text_of(self.panels["29000"]["wtr"]["nums_html"])
         for head, way in (("Rose most in 30 days", 1), ("Fell most in 30 days", -1)):
             text = numbers.split(head)[1].split("Fell most")[0] if head in numbers else ""
-            listed = [w for w in self.wells if f"| {w['site_name']}, " in text]
+            listed = [w for w in self.wells if f"| {w['site_name']}, {w['county']} " in text]
             self.assertEqual(bool(listed), bool(text), head)
             for w in listed:
                 depths = np.array(load(f"hydro/{w['site_no']}.json")["daily"]["values"], float)
@@ -208,8 +208,12 @@ class Words(unittest.TestCase):
         levels, trends = (text_of(self.panels["29000"][v]["nums_html"]) for v in VIEWS)
         ranked = [w for w in self.wells if w["ft"] is not None]
         self.assertIn(f"{len(ranked)} of {len(self.wells)}", levels)
-        lowest = min(ranked, key=lambda w: w["ft"])
-        self.assertIn(lowest["site_name"], levels.split("Farthest below usual")[1].split("Farthest above")[0])
+        for head, way in (("Farthest below usual", -1), ("Farthest above usual", 1)):
+            farthest = max(way * w["ft"] for w in ranked)
+            self.assertEqual(head in levels, farthest > 0, levels)      # in a wet spell no well may be below usual
+            if farthest > 0:
+                text = levels.split(head)[1].split("Farthest above")[0]
+                self.assertTrue(any(w["site_name"] in text for w in ranked if way * w["ft"] == farthest), text)     # one of a tie
         self.assertIn(f"{sum(1 for w in ranked if w['ft'] <= -20)} well", levels)
         now = [w["trend_class"] for w in self.wells]
         self.assertIn(f"↑ {now.count('Rising')} of {len(now) - now.count('Not enough data')}", trends)

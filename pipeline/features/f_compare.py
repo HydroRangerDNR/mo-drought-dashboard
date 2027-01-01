@@ -129,7 +129,8 @@ def week_cache_name(date):
 
 
 def have_week(date):
-    return os.path.exists(cache_path(week_cache_name(date)))
+    """Whether a week is saved and readable (a run that was stopped while it wrote can leave half a file)."""
+    return load_cache(week_cache_name(date)) is not None
 
 
 def fetch_week(date):
@@ -198,11 +199,11 @@ run_source("dm_compare", "Drought Monitor past maps (Compare)", fetch_compare)
 COMPARE = RESULTS.get("dm_compare") or {"now": None, "groups": []}
 COMPARE_WRITTEN = set()
 for _group in COMPARE["groups"]:
+    _group["weeks"] = [w for w in _group["weeks"] if have_week(w["date"])]
     for _week in _group["weeks"]:
         _week["file"] = f"compare/{_week['date']}.geojson"
-        _areas = load_cache(week_cache_name(_week["date"]))
-        if _areas is not None and _week["date"] not in COMPARE_WRITTEN:
-            add_file(_week["file"], week_geojson(_areas))
+        if _week["date"] not in COMPARE_WRITTEN:
+            add_file(_week["file"], week_geojson(load_cache(week_cache_name(_week["date"]))))
             COMPARE_WRITTEN.add(_week["date"])
 add_file("compare/index.json", {"now": COMPARE["now"], "now_label": year_text(COMPARE["now"]) if COMPARE["now"] else NA,
                                 "groups": COMPARE["groups"]})
@@ -220,3 +221,14 @@ add_source(("dm_compare",), "Past Drought Monitor maps (Compare)",
            "Nebraska-Lincoln), U.S. Department of Agriculture, National Oceanic and Atmospheric Administration",
            "Weekly", compare_latest)
 log(f"Prepared {len(COMPARE_WRITTEN)} past Drought Monitor maps for Compare.")
+
+
+# ---------------------------------------------------------------- this week's map in a wet spell
+# When no dry area touches Missouri or the 40 miles around it, as for months in 2010, 2016, 2019 and 2020, the notebook's
+# fetch_dm_map takes the empty map for incomplete data and keeps the last one that had areas: drought that is over. When the
+# week's statistics say that none of Missouri is dry, the empty map is right, and it is shown.
+_dm_map = FETCHED.get("dm_map") or {}
+if "no Drought Monitor areas near Missouri" in (_dm_map.get("detail") or "") and (DM_STATE.get(DM_NOW) or [0])[0] >= 99.95:
+    RESULTS["dm_map"], FETCHED["dm_map"] = {"areas": []}, None
+    save_cache("source_dm_map.json", RESULTS["dm_map"])
+    log("OK    Drought Monitor map areas: none near Missouri this week.")

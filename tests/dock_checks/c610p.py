@@ -188,9 +188,9 @@ def check_todays(c, lab, base, view, facts):
     months = cached('normals' if view.endswith('p') else 'temp_normals')
     if months:
         days = days_of(data['periods'][view])
-        off = [(p['county_name'], table[p['county_name']][-len(want):], want) for p in counties
+        off = [(p['county_name'], table[p['county_name']][-len(want):], want) for p in counties if p['fips'] in months
                for want in [normal_of(view, p['fips'], days, months)]
-               if p['fips'] in months and any(abs(a - b) > 0.0101 for a, b in zip(table[p['county_name']][-len(want):], want))]
+               if any(abs(a - b) > 0.0101 for a, b in zip(table[p['county_name']][-len(want):], want))]
         c.check(f"{view}: what is normal comes from the months' 1991-2020 normals", not off, off[:3])
 
     # What the chart says is normal is what the card and the paragraph say.

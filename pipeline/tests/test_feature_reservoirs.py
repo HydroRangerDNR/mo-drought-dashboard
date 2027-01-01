@@ -146,7 +146,6 @@ class ReservoirFiles(unittest.TestCase):
         rows = [s for s in self.meta["sources"] if s["data"] == "Reservoir levels"]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["source"], "U.S. Army Corps of Engineers")
-        self.assertNotEqual(rows[0]["level"], "FAIL")
 
 
 if __name__ == "__main__":

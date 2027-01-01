@@ -15,7 +15,7 @@
 #   not rounded, so "90" always lies in the map's 90th-95th class.
 # - "Rising" means at least one map class (0.4 of the z-score: 0.842, 1.282, 1.645, 2.054) higher; "easing", as far lower.
 #   The chart's title and the count of counties compare the past week with the past 4 weeks; a county's paragraph compares
-#   it with the 2 weeks on the map.
+#   it with the 2 weeks on the map, and speaks of a rise or fall only when the title does too.
 EDDI_LADDER_URL = "https://www.ncei.noaa.gov/pub/data/nidis/geotiff/eddi/EDDI_{}.tif"
 EDDI_LADDER = [("12mn", "12 months"), ("09mn", "9 months"), ("06mn", "6 months"), ("12wk", "12 weeks"), ("08wk", "8 weeks"),
                ("04wk", "4 weeks"), ("02wk", "2 weeks"), ("01wk", "week")]
@@ -259,10 +259,13 @@ def eddi_level(z):
     return "high" if z >= EDDI_HIGH_Z else "low" if z <= -EDDI_HIGH_Z else "near normal"
 
 
-def eddi_two_weeks(z, week):
+def eddi_two_weeks(z, week, before):
     """What the 2 weeks on the map were like in a county and how the past week differs (week: None when it ends on another
-    day). It ties the map and the headline to the chart's title. Blank when both were high, which the headline says."""
+    day). It ties the map and the headline to the chart's title, so a rise or fall the title does not name (before: the
+    past 4 weeks) is left out. Blank when both were high, which the headline says."""
     level, turn = eddi_level(z), eddi_turn(z, week) if week is not None else "steady"
+    if week is not None and turn != eddi_turn(before, week):
+        turn = "steady"
     if turn == "steady" and level == "high":
         return ""
     text = f" Over the 2 weeks on the map it was {level} here"
@@ -290,9 +293,10 @@ def eddi_take(place):
     z, k = EDDI.get(place["fips"]), SOIL.get(place["fips"])
     if z is None:
         return text + f" The map has no values in {place['county_name']}."
-    week = LADDER[place["fips"]][WEEK] if place["fips"] in LADDER and LADDER_DATE == EDDI_DATE else None
+    zs = LADDER.get(place["fips"]) if LADDER_DATE == EDDI_DATE else None
+    week, before = (zs[WEEK], zs[FOUR_WEEKS]) if zs else (None, None)
     high = z >= EDDI_HIGH_Z or (week is not None and week >= EDDI_HIGH_Z)
-    said = eddi_two_weeks(z, week)
+    said = eddi_two_weeks(z, week, before)
     text += said
     if high and k is not None:
         text += (" The soil here is already in its driest 10% for the date, so thirsty air adds to the strain." if k <= 2

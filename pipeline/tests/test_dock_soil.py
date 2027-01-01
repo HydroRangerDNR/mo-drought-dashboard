@@ -105,15 +105,23 @@ class Rules(unittest.TestCase):
     def test_the_paragraph_ties_the_map_to_the_past_week(self):
         said = self.r["eddi_two_weeks"]
         start = " Over the 2 weeks on the map it was "
-        for z, week, text in (
-                (1.45, 2.16, "high here, and it rose further in the past week."),
-                (0.48, 1.25, "near normal here, but it rose to high in the past week."),
-                (-1.5, -0.5, "low here, but it rose in the past week."),
-                (1.45, 0.2, "high here, but it fell in the past week."),
-                (0.1, -1.0, "near normal here, and it fell in the past week."),
-                (0.1, None, "near normal here.")):
-            self.assertEqual(said(z, week), start + text)
-        self.assertEqual((said(1.45, 1.5), said(1.45, None)), ("", ""))       # the headline says it is high
+        for before, z, week, text in (
+                (1.38, 1.45, 2.16, "high here, and it rose further in the past week."),
+                (0.42, 0.48, 1.25, "near normal here, but it rose to high in the past week."),
+                (-1.2, -1.5, -0.5, "low here, but it rose in the past week."),
+                (1.3, 1.45, 0.2, "high here, but it fell in the past week."),
+                (0.2, 0.1, -1.0, "near normal here, and it fell in the past week."),
+                (None, 0.1, None, "near normal here.")):
+            self.assertEqual(said(z, week, before), start + text)
+        self.assertEqual((said(1.45, 1.5, 1.4), said(1.45, None, None)), ("", ""))       # the headline says it is high
+
+    def test_the_paragraph_names_no_rise_the_title_does_not(self):
+        said = self.r["eddi_two_weeks"]
+        # Marion County, Dec 26 2026: a class above its 2 weeks, not above its 4 weeks ("has stayed thirsty").
+        self.assertEqual(said(1.04, 1.77, 1.51), "")
+        self.assertEqual(said(0.5, 0.95, 0.8), " Over the 2 weeks on the map it was near normal here.")
+        # The title says "getting thirstier" (0 to 0.9), so the paragraph does not say that it fell (1.5 to 0.9).
+        self.assertEqual(said(1.5, 0.9, 0.0), "")
 
     def test_a_rank_counts_from_the_nearer_end_unless_demand_is_high(self):
         rank = rules(EDDI=dict(enumerate([2.0, 1.5, 1.5, 0.9, 0.5, 0.3, 0.3])))["eddi_rank"]
@@ -186,6 +194,9 @@ class Files(unittest.TestCase):
             self.assertEqual(len(place["pct"]), 8, fips)
             self.assertTrue(all(0 <= p < 100 for p in place["pct"]), fips)
             self.assertIn(place["turn"], ("up", "down", "steady"))
+            take = self.panels[fips]["eddi"]["take_html"]
+            self.assertFalse("it rose" in take and place["turn"] != "up", fips)
+            self.assertFalse("it fell" in take and place["turn"] != "down", fips)
 
 
 if __name__ == "__main__":

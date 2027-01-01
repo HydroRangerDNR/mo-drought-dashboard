@@ -111,11 +111,12 @@ def check(c, lab, base):
         c.check(f'change: from {start} the chart compares the same weeks as the map', facts['summary'].endswith(
             f'Since {day(start, weeks[-1])}: {better} better, {worse} worse.') and day(start) in facts['key'][0]['text'], facts['summary'])
     # chart-scrub.js drags the look-back's week on any chart of the Drought Monitor view with one entry per week.
-    for place in ('29000', '29027'):
+    some = next(f for f in ('29027', *fips) if level[f][-1] is not None)      # the Drought Monitor can leave out a county
+    for place in ('29000', some):
         lab.draw('change', place)
         c.check(f'change {place}: the look-back cannot take the chart for its own', lab.js(POINTS) != len(weeks))
-    check_missing(c, lab, weekly)
-    check_new_year(c, lab, weekly)
+    check_missing(c, lab, weekly, some)
+    check_new_year(c, lab, weekly, some)
 
 
 def without(weekly, gone):
@@ -124,8 +125,8 @@ def without(weekly, gone):
             'county_worst': {f: [v[i] for i in keep] for f, v in weekly['county_worst'].items()}}
 
 
-def check_missing(c, lab, weekly):
-    """A missing value is "Not available", never "No drought"."""
+def check_missing(c, lab, weekly, county):
+    """A missing value is "Not available", never "No drought". county: one with a value this week."""
     weeks = weekly['weeks']
     build = lambda fips, name, file: lab.page.evaluate(BUILD, [fips, name, file])
     lab.page.evaluate(SET_START, '')
@@ -135,29 +136,31 @@ def check_missing(c, lab, weekly):
     a, b = build('29000', 'Missouri', late), build('29000', 'Missouri', without(weekly, weeks[-1:]))
     c.check('change: a newest week with no county values is left out', a == b and weeks[-1] not in [r[0] for r in a['rows']],
             [a['title'], b['title']])
-    stone = build('29209', 'Stone County', late)
-    c.check('change: that week turns no county into "no drought"', stone == build('29209', 'Stone County', without(weekly, weeks[-1:])),
-            stone['title'])
+    here = build(county, 'The county', late)
+    c.check('change: that week turns no county into "no drought"', here == build(county, 'The county', without(weekly, weeks[-1:])),
+            here['title'])
 
     one = copy.deepcopy(weekly)              # one county has no value in one week
-    one['county_worst']['29091'][-12] = None
-    howell = build('29091', 'Howell County', one)
-    c.check('change: a week with no value is a gap in the staircase and "Not available" in the table', howell['breaks'] == 1
-            and howell['rows'][-12][1] == UNKNOWN and county_title_right(howell['title'], one['county_worst']['29091'], weeks), howell['title'])
-    one['county_worst']['29091'][-1] = None
-    howell = build('29091', 'Howell County', one)
-    c.check('change: a county with no value in the newest week says so', county_title_right(howell['title'], one['county_worst']['29091'], weeks)
-            and howell['summary'].endswith(f'Latest: {UNKNOWN}.'), [howell['title'], howell['summary']])
+    values = one['county_worst'][county]
+    holes = sum(v is None for v in values[:-12] + values[-11:])
+    values[-12] = None
+    here = build(county, 'The county', one)
+    c.check('change: a week with no value is a gap in the staircase and "Not available" in the table', here['breaks'] == holes + 1
+            and here['rows'][-12][1] == UNKNOWN and county_title_right(here['title'], values, weeks), here['title'])
+    values[-1] = None
+    here = build(county, 'The county', one)
+    c.check('change: a county with no value in the newest week says so', county_title_right(here['title'], values, weeks)
+            and here['summary'].endswith(f'Latest: {UNKNOWN}.'), [here['title'], here['summary']])
 
 
-def check_new_year(c, lab, weekly):
-    """Weeks that cross New Year: a date of the earlier year has its year."""
+def check_new_year(c, lab, weekly, county):
+    """Weeks that cross New Year: a date of the earlier year has its year. county: one with a value this week."""
     moved_on = copy.deepcopy(weekly)
     newest = dt.date.fromisoformat(weekly['weeks'][-1])
     days = (dt.date(newest.year + 1, 1, 12) - newest).days // 7 * 7        # the newest map lands early in the next January
     weeks = moved_on['weeks'] = [(dt.date.fromisoformat(w) + dt.timedelta(days=days)).isoformat() for w in weekly['weeks']]
     lab.page.evaluate(SET_START, weeks[0])
-    for fips, name in (('29000', 'Missouri'), ('29027', 'Callaway County')):
+    for fips, name in (('29000', 'Missouri'), (county, 'The county')):
         facts = lab.page.evaluate(BUILD, [fips, name, moved_on])
         full = [f'{day(w)}, {w[:4]}' for w in (weeks[0], weeks[-1])]
         c.check(f'change {fips}: across New Year the key and the description have the years',
@@ -165,4 +168,4 @@ def check_new_year(c, lab, weekly):
         c.check(f'change {fips}: and so do the tooltips', facts['tips'][0].endswith(f', {weeks[0][:4]}'), facts['tips'][0])
         c.check(f'change {fips}: the time line ends at the latest map', facts['last'] == (dt.date.fromisoformat(weeks[-1]) - dt.date(1970, 1, 1)).days,
                 facts['last'])
-    c.check('change 29027: and the title', county_title_right(facts['title'], moved_on['county_worst']['29027'], weeks), facts['title'])
+    c.check(f'change {county}: and the title', county_title_right(facts['title'], moved_on['county_worst'][county], weeks), facts['title'])

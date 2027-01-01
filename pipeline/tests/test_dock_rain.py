@@ -199,6 +199,17 @@ class DaysWithoutData(unittest.TestCase):
         self.assertFalse(join([{"start": 0, "end": 24}, {"start": 36, "end": 84}]))
         self.assertTrue(join([]))
 
+    def test_forecast_parts_never_share_a_day(self):
+        """The service renews the parts one by one, each 12 hours later than before. Only a gap before the newest can be drawn."""
+        def parts(newer):
+            hours = [(0, 24), (24, 48), (48, 72), (72, 120), (120, 168)]
+            return [{"start": f"{a + 12 * (i in newer):03d}", "end": f"{b + 12 * (i in newer):03d}"} for i, (a, b) in enumerate(hours)]
+        apart, = functions("parts_apart")
+        for newer, total, drawn in (((), "000", 5), ((4,), "000", 5), ((2, 3, 4), "000", 5), ((0, 1, 2, 3, 4), "012", 5),
+                                    ((1,), "000", 0), ((3,), "000", 0), ((0, 1), "012", 0), ((0, 1, 2, 3, 4), "000", 0), ((), "012", 0)):
+            self.assertEqual(len(apart({"start": total, "parts": parts(newer)})), drawn, (newer, total))
+        self.assertEqual(apart(None), [])
+
 
 @unittest.skipUnless(os.path.exists(os.path.join(DATA, "dock", "d120.json")), "the pipeline has not written the rain charts")
 class RainCharts(unittest.TestCase):
@@ -325,8 +336,8 @@ class RainCharts(unittest.TestCase):
             self.assertEqual(week["start"], self.qpf["parts"][0]["start"])
         for ranges in [week["range"]] + [p["range"] for p in self.qpf["parts"]]:
             self.assertTrue(all(0 <= low <= middle <= high for low, high, middle in ranges.values()))
-        ends = [p["end"] for p in self.qpf["parts"]]
-        self.assertEqual(ends, sorted(ends))
+        for before, part in zip(self.qpf["parts"], self.qpf["parts"][1:]):
+            self.assertLessEqual(before["end"], part["start"], "two parts of the forecast share a day")
         for fips, verdict in week["against"].items():
             low, high, _ = week["range"][fips]
             normal = week["normal"][fips]

@@ -806,7 +806,10 @@ def lake_rows(n):
     """The rows about one lake in the rail of a county."""
     if n["pool"] is None:
         return [("Lake level", no_reading(n), False)]
-    rows = [(f"Lake level, {time_text(n['time'])}", f"{n['pool']:.2f} ft above sea level", False)]
+    # The card's heading has the day of the newest reading of any lake. A reading of an earlier day gets its own date.
+    when = n["time"].astimezone(CENTRAL)
+    day = "" if when.date() == RES_NEWEST.astimezone(CENTRAL).date() else f"{day_text(when)}, "
+    rows = [(f"Lake level, {day}{time_text(n['time'])}", f"{n['pool']:.2f} ft above sea level", False)]
     if n["compared"] and n["feet"] is None:
         rows.append(("Normal pool", NA, False))
     elif n["compared"]:

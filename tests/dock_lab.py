@@ -27,9 +27,10 @@ PAGE = '''<!doctype html><html lang="en" data-features="lab" data-panels="ready"
 <link rel="stylesheet" href="css/fonts.css"><link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/controls.css"><link rel="stylesheet" href="css/map.css">
 <link rel="stylesheet" href="css/mobile.css"><script src="vendor/chart.js/chart.umd.min.js"></script></head>
-<body><div class="app"><main class="main" id="main">%s</main></div>
+<body><div class="app"><main class="main" id="main">%s</main></div><div id="hero" hidden></div>
 <script type="module">
 import { loadJSON } from './js/data.js';
+import * as headline from './js/features/headline.js';
 import { loadDockChart, buildDockChart } from './js/dock/render.js';
 import { setChartLine } from './js/panels.js';
 const [meta, shapes] = await Promise.all([loadJSON('meta.json'), loadJSON('counties.geojson')]);
@@ -45,8 +46,18 @@ function facts(spec) {
   return spec && { title: spec.title, note: spec.note, key: spec.key, summary: spec.summary, empty: spec.empty,
                    table: spec.table, drawn: Boolean(spec.config) };
 }
+// The headline module draws into #hero when the page's state changes (features.js); here the lab is the state.
+const state = { view: 'dm', county: meta.statewide_fips, statewide: true, param: () => null, subscribe: (draw) => { redraw = draw; } };
+let redraw = null;
+headline.setup({ meta, state, data: { optional: (path) => loadJSON(path).catch(() => null) } });
 window.lab = {
   counties: [...counties.keys()],
+  // The three lines of the story card's headline (features/headline.js).
+  async headline(view, fips) {
+    Object.assign(state, { view, county: fips, statewide: !counties.has(fips) });
+    await redraw();
+    return [...document.querySelectorAll('#hero .hero-box > div > div')].map((line) => line.textContent.trim());
+  },
   // The chart's words and table, without drawing it.
   async build(view, fips, extra) {
     const place = placeFor(view, fips, extra);
@@ -91,10 +102,11 @@ def serve(site):
     return f'http://127.0.0.1:{server.server_address[1]}/', server
 
 
-def open_lab(browser, base, size='desktop'):
-    """The lab page at a window size. page.problems collects console errors and warnings."""
+def open_lab(browser, base, size='desktop', context=None):
+    """The lab page at a window size. page.problems collects console errors and warnings. context: a browser context of
+    the caller's own (one that answers for a data file, for example)."""
     width, height = SIZES[size]
-    context = browser.new_context(viewport={'width': width, 'height': height}, service_workers='block',
+    context = context or browser.new_context(viewport={'width': width, 'height': height}, service_workers='block',
                                   device_scale_factor=2 if size == 'phone' else 1, has_touch=size == 'phone')
     page = context.new_page()
     page.problems = []

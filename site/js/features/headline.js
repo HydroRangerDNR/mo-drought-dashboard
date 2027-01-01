@@ -5,10 +5,12 @@
 //
 // Every number is read from the data files the page already loads: the right card's numbers (panels.json, so the
 // headline and the card never disagree), the legend titles for the dates (legend.json), the view files under
-// data/views/, the streamgages and wells (gages.geojson, wells.geojson), the River DroughtCast weeks (chart.json) and
-// the county shapes (counties.geojson). The rows of panels.json are found by their labels (rowValue below), so a label
-// this file reads must keep its words when the pipeline changes a view's numbers. A place with no value in a view says
-// so; it never falls back to the Drought Monitor's headline, which is about another dataset.
+// data/views/, the streamgages and wells (gages.geojson, wells.geojson), the counties of each lake (dock/res.json) and
+// the River DroughtCast weeks (chart.json). The rows of panels.json are found by their labels (rowValue below), so a
+// label this file reads must keep its words when the pipeline changes a view's numbers. A place with no value in a view
+// says so; it never falls back to the Drought Monitor's headline, which is about another dataset.
+// The big line is in everyday words ("Soil is drier than in 9 of 10 years"); the measure's own number or name is in the
+// line under it.
 // The Drought Monitor view keeps the pipeline's headline for this week: it is the notebook's own wording. While the
 // look-back (playback.js) shows a past week, that headline is the week's, as in the v4 mockup: "23% of Missouri was in
 // drought" (or the county's category), from dm_weekly.json.
@@ -26,9 +28,10 @@ const DARK_TEXT = '#14284A';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
-const SHORT_DATE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:-\d{1,2})?\b/g;
+// "Dec 29", a range ("Jan 5-9") or a range over the end of a month ("Jan 28-Feb 1"), as the pipeline writes them.
+const MONTH = `(?:${MONTHS.join('|')})`;
+const SHORT_DATE = new RegExp(`\\b${MONTH} \\d{1,2}(?:-(?:${MONTH} )?\\d{1,2})?\\b`, 'g');
 const DROUGHT_CLASSES = ['moderate', 'severe', 'extreme'];   // River DroughtCast classes that count as drought
-const SAMPLE_POINTS = 3000;         // grid points over a county's box when a map's share in the county is estimated
 
 // The words of the short line above the headline, by view (the date comes from the legend title).
 const KICKER = {
@@ -128,145 +131,69 @@ function placeName(files, fips) {
   return (place && (place.county_name || place.county)) || 'Missouri';
 }
 
-// ---------------------------------------------------------------------------------------------- map shares
-
-// Area of a ring of [longitude, latitude] points on the sphere, in square radians (the formula of d3-geo and turf:
-// the sum of (lon2 - lon1)(2 + sin lat1 + sin lat2) / 2). Only shares are used, so the units cancel.
-function ringArea(ring) {
-  const rad = Math.PI / 180;
-  let sum = 0;
-  for (let i = 0; i < ring.length - 1; i += 1) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[i + 1];
-    sum += (x2 - x1) * rad * (2 + Math.sin(y1 * rad) + Math.sin(y2 * rad));
-  }
-  return Math.abs(sum / 2);
-}
-
-// The polygons of a Polygon or MultiPolygon geometry, as lists of rings.
-function polygonsOf(geometry) {
-  if (!geometry) {
-    return [];
-  }
-  return geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
-}
-
-function featureArea(feature) {
-  return polygonsOf(feature.geometry).reduce((total, rings) => total + ringArea(rings[0])
-    - rings.slice(1).reduce((holes, ring) => holes + ringArea(ring), 0), 0);
-}
-
-// Whether a point is inside a polygon with holes (even-odd rule over all its rings).
-function insideRings(rings, x, y) {
-  let inside = false;
-  rings.forEach((ring) => {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-      const [xi, yi] = ring[i];
-      const [xj, yj] = ring[j];
-      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
-        inside = !inside;
-      }
-    }
-  });
-  return inside;
-}
-
-function boxOf(geometry) {
-  const box = [Infinity, Infinity, -Infinity, -Infinity];
-  polygonsOf(geometry).forEach((rings) => rings[0].forEach(([x, y]) => {
-    box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y);
-    box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
-  }));
-  return box;
-}
-
-const inBox = (box, x, y) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
-const insideGeometry = (geometry, box, x, y) => inBox(box, x, y)
-  && polygonsOf(geometry).some((rings) => insideRings(rings, x, y));
-
-// Share (0 to 1) of a view's mapped area whose feature passes `pick`: over the whole map exactly (statewide), or
-// within one county estimated on a grid of points (the view's shapes are not cut at county lines). Null when the map
-// has no area there.
-function mapShare(view, pick, county) {
-  const features = (view && view.features) || [];
-  if (!county) {
-    let all = 0;
-    let picked = 0;
-    features.forEach((f) => {
-      const area = featureArea(f);
-      all += area;
-      picked += pick(f.properties) ? area : 0;
-    });
-    return all > 0 ? picked / all : null;
-  }
-  const shapes = features.map((f) => ({ f, box: boxOf(f.geometry) }));
-  const box = boxOf(county.geometry);
-  const wide = (box[2] - box[0]) * Math.cos(((box[1] + box[3]) / 2) * (Math.PI / 180));
-  const tall = box[3] - box[1];
-  const step = Math.sqrt((wide * tall) / SAMPLE_POINTS);
-  const across = Math.max(1, Math.round(wide / step));
-  const down = Math.max(1, Math.round(tall / step));
-  let all = 0;
-  let picked = 0;
-  for (let i = 0; i < across; i += 1) {
-    for (let j = 0; j < down; j += 1) {
-      const x = box[0] + ((i + 0.5) / across) * (box[2] - box[0]);
-      const y = box[1] + ((j + 0.5) / down) * tall;
-      const hit = insideGeometry(county.geometry, box, x, y)
-        && shapes.find((s) => insideGeometry(s.f.geometry, s.box, x, y));
-      if (hit) {
-        all += 1;
-        picked += pick(hit.f.properties) ? 1 : 0;
-      }
-    }
-  }
-  return all > 0 ? picked / all : null;
-}
-
 // ---------------------------------------------------------------------------------------------- the views
-// Each takes the place ({ fips, statewide, name, panel, files }) and returns { head, sub } (and optionally color, the
-// bar beside the headline), or null when the place has no value in the view. They may be async (a view file to load).
+// Each takes the place ({ view, fips, statewide, name, panel, files }) and returns { head, sub } (and optionally color,
+// the bar beside the headline, and date, when the short line's date is not the legend's), or null when the place has no
+// value in the view. They may be async (a view file to load).
 const noValue = (p) => ({ head: `No value for ${p.name} today`, sub: 'Sources, in the menu, has the state of each dataset' });
+
+// A county's soil class (the middle of its map cells, as the right card's row gives it) -> in how many years the soil was
+// wetter or drier on this date: the near end of the class, so "5th-10th percentile" is "drier than in 9 of 10 years".
+const SOIL_SAID = {
+  '0-2nd': 'drier than in 98 of 100 years', '2nd-5th': 'drier than in 95 of 100 years',
+  '5th-10th': 'drier than in 9 of 10 years', '10th-20th': 'drier than in 8 of 10 years',
+  '20th-30th': 'drier than in 7 of 10 years', '30th-70th': 'near normal',
+  '70th-80th': 'wetter than in 7 of 10 years', '80th-90th': 'wetter than in 8 of 10 years',
+  '90th-95th': 'wetter than in 9 of 10 years', '95th-98th': 'wetter than in 95 of 100 years',
+  '98th-100th': 'wetter than in 98 of 100 years',
+};
+const SOIL_WHAT = 'Top 3 feet of ground, for the date';
 
 function soil(p) {
   if (p.statewide) {
     const row = rowValue(p.panel, /^Soil moisture driest 10%/);
     const n = row ? parseInt(row.value, 10) : NaN;
-    return Number.isFinite(n) ? { head: `Soil is in its driest 10% in ${plural(n, 'county', 'counties')}`,
-      sub: 'For the time of year, 0-100 cm deep' } : null;
+    return Number.isFinite(n) ? { head: `Soil is in its driest 10% in ${plural(n, 'county', 'counties')}`, sub: SOIL_WHAT }
+      : null;
   }
   const row = rowValue(p.panel, /^Soil moisture, 0-100 cm/);
-  return row ? { head: `Soil moisture is in the ${row.value}`, sub: 'For the time of year, 0-100 cm deep. Lower is drier' }
-    : null;
+  const said = row && SOIL_SAID[row.value.replace(/ percentile.*$/, '')];
+  return said ? { head: `Soil is ${said}`, sub: SOIL_WHAT } : null;
 }
 
-// "Palmer index, November, state average" (statewide) or "Palmer index, November (monthly)" (a county).
+// "Palmer index, November, state average" (statewide) or "Palmer index, November (monthly)" (a county). The card's value
+// is a month's, and the map is newer (its legend has its date), so the short line above names no date here.
 function pdsi(p) {
   const row = rowValue(p.panel, p.statewide ? /^Palmer index, (\w+), state average/ : /^Palmer index, (\w+) \(monthly\)/);
   if (!row) {
     return null;
   }
-  const [number, ...words] = row.value.split(', ');
-  const mapDate = viewDate(p.files, 'pdsi');
-  const how = cap1(words.join(', ')) + (p.statewide ? ', state average' : '');
-  return { head: `Palmer index was ${number} in ${row.match[1]}`, sub: mapDate ? `${how}. The map is newer: ${mapDate}` : how };
+  const [number, words] = row.value.split(/, (.+)$/);
+  return { head: `${cap1(words)} in ${row.match[1]}`, date: '',
+    sub: `${p.statewide ? 'State average:' : 'Palmer index'} ${number}. 0 is normal` };
 }
 
-// Evaporative demand at the 80th percentile or higher: classes 0 to 3 of the view (Top 2%, 95th-98th, 90th-95th,
-// 80th-90th; legend.json eddi).
-async function eddi(p) {
-  const view = await ctx.data.optional('views/eddi.geojson');
-  const county = p.statewide ? null : p.county;
-  if (!view || (!p.statewide && !county)) {
-    return null;
-  }
-  const share = mapShare(view, (props) => props.cls <= 3, county);
-  if (share === null) {
-    return null;
-  }
+// Evaporative demand: a county by its average, which the right card, the paragraph and the chart give too ("thirstier than
+// 92 of 100 years", or "less thirsty than 84 of 100 years" in the map's lowest class); the state by its counties in the
+// map's high classes, the 80th percentile and up.
+const HIGH_DEMAND = 80;
+
+function eddi(p) {
   const weeks = (legendHead(p.files, 'eddi').sub.match(/\d+ weeks? to \w+ \d+/) || [''])[0];
-  return { head: `${Math.round(share * 100)}% of ${p.name} has high evaporative demand`,
-    sub: `80th percentile or higher${weeks ? `, ${weeks}` : ''}` };
+  const during = weeks ? `, ${weeks}` : '';
+  if (p.statewide) {
+    const row = rowValue(p.panel, /^Counties with high demand/);
+    return row ? { head: row.value.startsWith('0 ') ? 'No county has unusually thirsty air' : `Thirsty air in ${row.value} counties`,
+      sub: `High evaporative demand for the season${during}` } : null;
+  }
+  const row = rowValue(p.panel, /^Past 2 weeks, county average/);
+  const [, way, years] = (row && row.value.match(/^(thirstier|less thirsty) than (\d+) of 100 years/)) || [];
+  if (!way) {
+    return null;
+  }
+  const head = way === 'less thirsty' ? 'The air is less thirsty than usual'
+    : Number(years) >= HIGH_DEMAND ? 'The air is unusually thirsty' : 'The air\'s thirst is near normal';
+  return { head, sub: `${cap1(way)} than in ${years} of 100 years${during}` };
 }
 
 // The rain views read the right card's own rows, so the headline and the card show the same number.
@@ -275,7 +202,7 @@ function rainUntil(p) {
 }
 
 function rainSub(p, period) {
-  return [period, p.statewide ? 'county average' : '', rainUntil(p)].filter(Boolean).join(', ');
+  return [p.statewide ? 'county average' : period, rainUntil(p)].filter(Boolean).join(', ');
 }
 
 function p30(p) {
@@ -300,14 +227,28 @@ function qpf(p) {
     sub: `Next 7 days${p.statewide ? ', county average' : ''}, forecast issued ${row.match[1]}` } : null;
 }
 
-// Streamgages and wells: below normal is "Below normal" or "Much below normal"; "Not ranked" (or no class) is left out.
-const isBelow = (cls) => /below normal/i.test(cls || '');
-const isRanked = (cls) => Boolean(cls) && cls !== 'Not ranked';
+// Streamgages and wells. A county with one site gets a sentence about it, and a count is never zero: "0 of 1 streamgages is
+// below normal" would hide that the county's one river runs high. Below normal is "Below normal" or "Much below normal";
+// "Not ranked" (or no class) is a site with too few past years to compare.
+const allOf = (n, word) => (n === 2 ? `Both ${word}s` : `All ${n} ${word}s`);
+const COMPARED = 'Against past years for the date';
+const SHORT_RECORD = 'without enough past years to compare';
 
-// "For the date, 1 much below normal, 1 not ranked".
-function countySub(much, unranked) {
-  return ['For the date', much ? `${much} much below normal` : '', unranked ? `${unranked} not ranked` : '']
-    .filter(Boolean).join(', ');
+function standing(sites, key) {
+  const ranked = sites.map((s) => s[key]).filter((cls) => cls && cls !== 'Not ranked');
+  const count = (pattern) => ranked.filter((cls) => pattern.test(cls)).length;
+  return { total: sites.length, ranked: ranked.length, below: count(/below normal/i), much: count(/^much below normal/i),
+    above: count(/above normal/i) };
+}
+
+// Several sites of a county. normal(n): how n sites at normal are said.
+function severalSites({ total, ranked, below, much, above }, word, normal) {
+  const short = total - ranked;
+  const say = (n, state) => (n === total ? `${allOf(n, word)} are ${state}` : countOf(n, total, word, state));
+  const head = below ? say(below, much === below ? 'much below normal' : 'below normal')
+    : say(ranked, above === ranked ? 'above normal' : normal(ranked) + (above ? ' or higher' : ''));
+  const notes = [much && much < below ? `${much} of them much below normal` : '', short ? `${short} ${SHORT_RECORD}` : ''];
+  return { head, sub: notes.filter(Boolean).join(', ') || COMPARED };
 }
 
 async function sites(file, p) {
@@ -318,6 +259,9 @@ async function sites(file, p) {
   return all.features.map((f) => f.properties).filter((s) => p.statewide || s.fips === p.fips);
 }
 
+// "Auxvasse Creek" of "Auxvasse Creek near Reform".
+const riverOf = (gage) => gage.split(/ (?:at|near|above|below|ab|bl) /i)[0];
+
 async function flow(p) {
   const gages = await sites('gages.geojson', p);
   if (!gages) {
@@ -326,18 +270,28 @@ async function flow(p) {
   if (!gages.length) {
     return { head: `No streamgage in ${p.name}`, sub: 'Streamgages in neighboring counties are on the map' };
   }
-  const ranked = gages.filter((g) => isRanked(g.flow_class));
-  const below = ranked.filter((g) => isBelow(g.flow_class)).length;
-  const much = ranked.filter((g) => g.flow_class === 'Much below normal').length;
-  if (!ranked.length) {
-    return { head: `${plural(gages.length, 'streamgage')}, none ranked`, sub: 'Too short a record to compare with normal' };
+  const count = standing(gages, 'flow_class');
+  if (!count.ranked) {
+    return { head: 'No normal flow to compare with here', sub: `${plural(gages.length, 'streamgage')} ${SHORT_RECORD}` };
   }
   if (p.statewide) {
-    return { head: `${Math.round((below / ranked.length) * 100)}% of streamgages are below normal`,
-      sub: `${below} of ${ranked.length} ranked streamgages, ${much} much below normal` };
+    return { head: `${Math.round((count.below / count.ranked) * 100)}% of streamgages are below normal`,
+      sub: `${count.below} of ${count.ranked} with enough past years to compare. ${count.much} much below normal` };
   }
-  // A county counts all its streamgages, as the paragraph under the headline does; the unranked ones are named.
-  return { head: countOf(below, gages.length, 'streamgage', 'below normal'), sub: countySub(much, gages.length - ranked.length) };
+  if (gages.length === 1) {
+    const [{ site_name: name, flow_class: cls }] = gages;
+    return { head: `${riverOf(name)} is ${cls === 'Normal' ? 'at a normal flow' : low1(cls)}`,
+      sub: [name, viewDate(p.files, 'flow')].filter(Boolean).join(', ') };
+  }
+  return severalSites(count, 'streamgage', () => 'at normal flow');
+}
+
+const theOneWell = (p) => `${p.name.endsWith(' City') ? 'The city' : 'The county'}'s one well`;
+
+// "Hermann 4 well, Dec 30" (some names already say "Well").
+function wellAndDate(p, well, lead = '') {
+  const name = /\bwell\b/i.test(well.site_name) ? well.site_name : `${well.site_name} well`;
+  return [name, `${lead}${viewDate(p.files, p.view)}`.trim()].filter(Boolean).join(', ');
 }
 
 async function wlvl(p) {
@@ -348,17 +302,22 @@ async function wlvl(p) {
   if (!wells.length) {
     return { head: `No monitoring well in ${p.name}`, sub: 'Wells in neighboring counties are on the map' };
   }
-  const ranked = wells.filter((w) => isRanked(w.level_class));
-  const below = ranked.filter((w) => isBelow(w.level_class)).length;
-  const much = ranked.filter((w) => w.level_class === 'Much below normal').length;
-  if (!ranked.length) {
-    return { head: `${plural(wells.length, 'well')}, none ranked`, sub: 'Too short a record to compare with normal' };
+  const count = standing(wells, 'level_class');
+  if (!count.ranked) {
+    return { head: 'No normal level to compare with here', sub: `${plural(wells.length, 'well')} ${SHORT_RECORD}` };
   }
   if (p.statewide) {
-    return { head: `${below} of ${ranked.length} ranked wells are below normal`, sub: `For the date, ${much} much below normal` };
+    return { head: countOf(count.below, count.ranked, 'well', 'below normal'),
+      sub: `Wells with enough past years to compare. ${count.much} much below normal` };
   }
-  return { head: countOf(below, wells.length, 'well', 'below normal'), sub: countySub(much, wells.length - ranked.length) };
+  if (wells.length === 1) {
+    const cls = wells[0].level_class;
+    return { head: `${theOneWell(p)} is ${cls === 'Normal' ? 'in its normal range' : low1(cls)}`, sub: wellAndDate(p, wells[0]) };
+  }
+  return severalSites(count, 'well', (n) => `in ${n === 1 ? 'its' : 'their'} normal range`);
 }
+
+const TREND_SAID = { Rising: 'rising', Falling: 'falling', Steady: 'holding steady' };
 
 async function wtr(p) {
   const wells = await sites('wells.geojson', p);
@@ -368,13 +327,27 @@ async function wtr(p) {
   if (!wells.length) {
     return { head: `No monitoring well in ${p.name}`, sub: 'Wells in neighboring counties are on the map' };
   }
-  const count = (name) => wells.filter((w) => w.trend_class === name).length;
-  const rising = count('Rising');
-  const steady = count('Steady');
-  const unknown = wells.length - rising - steady - count('Falling');
-  const rest = [steady ? `${steady} steady` : '', unknown ? `${unknown} without enough data` : ''].filter(Boolean);
-  return { head: `${plural(rising, 'well')} ${rising === 1 ? 'is' : 'are'} rising, ${count('Falling')} falling`,
-    sub: ['30-day trend', ...rest].join(', ') };
+  if (wells.length === 1) {
+    const said = TREND_SAID[wells[0].trend_class];
+    return { head: said ? `${theOneWell(p)} is ${said}` : `No trend for ${low1(theOneWell(p))}`,
+      sub: wellAndDate(p, wells[0], 'last 30 days to ') };
+  }
+  const number = (name) => wells.filter((w) => w.trend_class === name).length;
+  const counts = Object.entries(TREND_SAID).map(([name, said]) => ({ n: number(name), said })).filter(({ n }) => n);
+  const unknown = wells.length - counts.reduce((sum, { n }) => sum + n, 0);
+  const [first, ...rest] = counts;
+  const during = `Last 30 days to ${viewDate(p.files, 'wtr')}`;
+  if (!first) {
+    return { head: 'No trend for these wells', sub: `${during}, ${unknown} without enough data` };
+  }
+  // "All 3 wells are rising"; "2 wells are rising, 1 falling" with the steady ones in the line below; "2 of 3 wells are
+  // holding steady" when nothing moves and one has no trend.
+  const verb = first.n === 1 ? 'is' : 'are';
+  const head = first.n === wells.length ? `${allOf(first.n, 'well')} are ${first.said}`
+    : first.said === TREND_SAID.Steady ? countOf(first.n, wells.length, 'well', first.said)
+      : `${plural(first.n, 'well')} ${verb} ${first.said}${rest[0] && rest[0].said === 'falling' ? `, ${rest[0].n} falling` : ''}`;
+  const steady = first.said === TREND_SAID.Steady ? 0 : number('Steady');
+  return { head, sub: [during, steady ? `${steady} steady` : '', unknown ? `${unknown} without enough data` : ''].filter(Boolean).join(', ') };
 }
 
 // The River DroughtCast week the map shows (droughtcast.js keeps it in the address as week=1..13; week 1 otherwise).
@@ -392,39 +365,48 @@ async function dcast(p) {
   const n = dcastWeek(weeks.length);
   shownWeek = n;
   const issued = (legendHead(p.files, 'dcast').sub.match(SHORT_DATE) || [''])[0];
-  const when = `Week ${n}, ${isoDay(weeks[n - 1])}${issued ? `. USGS forecast issued ${issued}` : ''}`;
-  const gages = view.features.map((f) => f.properties)
-    .filter((g) => (p.statewide || g.fips === p.fips) && g[`cls_w${n}`]);
-  if (!gages.length) {
+  const when = `Week ${n} of ${weeks.length}${issued ? `. USGS forecast issued ${issued}` : ''}`;
+  // The date is in the headline: it is that week's, and the chart and the paragraph below cover all the weeks.
+  const day = isoDay(weeks[n - 1]);
+  const here = view.features.map((f) => f.properties).filter((g) => p.statewide || g.fips === p.fips);
+  if (!here.length) {
     return p.statewide ? null : { head: `No forecast streamgage in ${p.name}`,
-      sub: 'Forecast streamgages in neighboring counties are on the map' };
+      sub: `The ${view.features.length} forecast streamgages are on the map` };
+  }
+  const gages = here.filter((g) => g[`cls_w${n}`]);
+  if (!gages.length) {
+    return { head: `No forecast for ${day}`, sub: when };
   }
   const dry = gages.filter((g) => DROUGHT_CLASSES.includes(g[`cls_w${n}`])).length;
-  return { head: `${dry} of ${plural(gages.length, 'streamgage')} ${dry === 1 || gages.length === 1 ? 'is' : 'are'} forecast in drought`,
-    sub: when };
+  if (here.length === 1) {
+    return { head: `${riverOf(here[0].name)} is ${dry ? '' : 'not '}forecast in drought on ${day}`, sub: when };
+  }
+  return { head: dry ? `${countOf(dry, gages.length, 'streamgage', 'forecast in drought')} on ${day}`
+    : `No streamgage here is forecast in drought on ${day}`, sub: when };
 }
 
-// Lakes: the hover line is "Reservoir · 5.2 ft below normal pool" ("Pool elevation ..." when a lake has no normal pool
-// to compare with). The list is statewide; a county with a lake on the list gets that lake's line.
+// Lakes: the hover line is "Reservoir · 5.2 ft below normal pool" ("Level 658.94 ft" for a lake that is not compared with
+// a normal pool). A county gets its own lakes, the one with the most water there first: dock/res.json has every county a
+// lake lies in, and the lake's point on the map is only its dam. The other counties get the statewide count.
 async function res(p) {
-  const view = await ctx.data.optional('views/res.geojson');
+  const [view, dock] = await Promise.all([ctx.data.optional('views/res.geojson'), ctx.data.optional('dock/res.json')]);
   if (!view) {
     return null;
   }
   const lakes = view.features.map((f) => ({ ...f.properties, how: (f.properties.hover_line || '').split(' · ').pop() }));
   const compared = lakes.filter((l) => /normal pool/.test(l.how));
   const below = compared.filter((l) => /below normal pool/.test(l.how)).length;
-  const statewide = `${below} of ${compared.length} lakes are below normal pool`;
-  const source = legendHead(p.files, 'res').sub;
+  const statewide = compared.length ? `${below} of ${compared.length} lakes are below normal pool` : 'Lake levels are not available today';
   if (p.statewide) {
-    return { head: statewide, sub: source };
+    return { head: statewide, sub: legendHead(p.files, 'res').sub };
   }
-  const mine = lakes.find((l) => l.fips === p.fips);
-  if (mine) {
-    return { head: /normal pool/.test(mine.how) ? `${mine.name} is ${mine.how}` : `${mine.name}: ${low1(mine.how)}`,
-      sub: `Statewide, ${low1(statewide)}` };
+  const own = (((dock && dock.counties) || {})[p.fips] || {}).lakes || [];
+  const says = own.map((id) => lakes.find((l) => l.id === id)).filter(Boolean)
+    .map((l) => (/normal pool/.test(l.how) ? `${l.name} is ${low1(l.how)}` : `${l.name}: ${low1(l.how)}`));
+  if (says.length) {
+    return { head: says[0], sub: says[1] || `Statewide, ${low1(statewide)}` };
   }
-  return { head: statewide, sub: `Statewide list. No lake on it is in ${p.name}` };
+  return { head: statewide, sub: `Statewide. No lake on the map is in ${p.name}` };
 }
 
 // Phases come from views/plan.json: classes [[color, "Phase 4 Emergency"], ...] and the phase of each county.
@@ -440,7 +422,7 @@ async function plan(p) {
     const top = Math.max(...phases);
     const atTop = phases.filter((n) => n === top).length;
     return { head: `Indices point to Phase 1 or higher in ${phases.filter((n) => n >= 1).length} of ${phases.length} counties`,
-      sub: `Highest: ${phaseName(view.classes[top])} in ${plural(atTop, 'county', 'counties')}` };
+      sub: `Highest: Phase ${top} in ${plural(atTop, 'county', 'counties')}` };
   }
   const phase = view.fips[p.fips];
   if (!Number.isInteger(phase)) {
@@ -517,27 +499,31 @@ function outlook(kind) {
   };
 }
 
-// Hazards: statewide "29 counties: drought risk area (...)"; a county "Drought risk area (...)" or "Not in a drought
-// risk area". The risk area is a forecast, not a Drought Monitor category.
+// Hazards: statewide "29 counties: drought risk area, ..." or "No counties in a drought risk area"; a county "Drought risk area for ...", "Drought risk area in part
+// of the county ...", "Drought risk area at the edge of the county ..." or "Not in a drought risk area ...". The area marks
+// places the Drought Monitor shows in severe drought (D2) or worse (pipeline/features/g_outlook.py).
 function haz(p) {
   const period = (legendHead(p.files, 'haz').title.match(SHORT_DATE) || [''])[0];
-  const sub = `${period ? `Forecast for ${period}. ` : ''}Not a Drought Monitor category`;
+  const sub = `Risk area${period ? ` for ${period}` : ''}: severe drought (D2) or worse`;
   const texts = (p.panel && p.panel.texts) || [];
   if (p.statewide) {
-    const line = texts.map((t) => t.match(/^(\d+) count(?:y|ies): drought risk area/)).find(Boolean);
-    if (!line) {
-      return null;
+    if (texts.some((t) => /^No counties in a drought risk area/.test(t))) {
+      return { head: 'No county is in a drought risk area', sub };
     }
-    const n = Number(line[1]);
-    return { head: `${plural(n, 'county', 'counties')} ${n === 1 ? 'is' : 'are'} in a drought risk area`, sub };
+    const line = texts.map((t) => t.match(/^(\d+) count(?:y|ies): drought risk area/)).find(Boolean);
+    const n = line && Number(line[1]);
+    return n ? { head: `${plural(n, 'county', 'counties')} ${n === 1 ? 'is' : 'are'} in a drought risk area`, sub } : null;
   }
   if (texts.some((t) => /^Not in a drought risk area/.test(t))) {
     return { head: `${p.name} is not in a drought risk area`, sub };
   }
-  if (texts.some((t) => /^Drought risk area/.test(t))) {
-    return { head: `${p.name} is in a drought risk area`, sub };
+  const inside = texts.find((t) => /^Drought risk area/.test(t));
+  if (!inside) {
+    return null;
   }
-  return null;
+  const head = inside.includes('in part of') ? `Part of ${p.name} is in a drought risk area`
+    : `${p.name} is ${inside.includes('at the edge of') ? 'at the edge of' : 'in'} a drought risk area`;
+  return { head, sub };
 }
 
 const VIEWS = {
@@ -587,6 +573,10 @@ function drawPipelineHero(hero, place) {
   box.style.setProperty('--hero-color', place.hero_bg || NEUTRAL);
   box.innerHTML = place.hero_html;
   box.dataset.headline = 'pipeline';
+  const kicker = box.querySelector(':scope > div > div');
+  if (kicker) {
+    kicker.replaceChildren(...kickerPieces(kicker.textContent));
+  }
   hero.replaceChildren(box);
 }
 
@@ -606,6 +596,23 @@ function wholePieces(text) {
   });
 }
 
+// The short line: the place, the dot, then the view and its date. With a county picked, the "All of Missouri" link shares
+// the line with the place where height is short: a low window puts the rest on the next line (layout.css), and a phone
+// leaves it out (mobile.css), because the legend's title under the headline says the same there.
+function kickerPieces(text) {
+  const [place, ...rest] = text.split(' · ');
+  if (!rest.length) {
+    return wholePieces(text);
+  }
+  const dot = document.createElement('span');
+  dot.className = 'kicker-dot';
+  dot.textContent = ' · ';
+  const what = document.createElement('span');
+  what.className = 'kicker-what';
+  what.append(...wholePieces(rest.join(' · ')));
+  return [place, dot, what];
+}
+
 // The view's headline in the same three lines as the pipeline's (kicker, headline, subline), with the pipeline's
 // type sizes inline so the print page and the older rail layout show it as they show the pipeline's.
 function drawViewHero(hero, kicker, line, view) {
@@ -621,7 +628,7 @@ function drawViewHero(hero, kicker, line, view) {
     .forEach(([text, style]) => {
       const part = document.createElement('div');
       part.style.cssText = style;
-      part.append(...wholePieces(text));
+      part.append(...(text === kicker ? kickerPieces(text) : wholePieces(text)));
       lines.append(part);
     });
   box.append(lines);
@@ -629,10 +636,10 @@ function drawViewHero(hero, kicker, line, view) {
 }
 
 async function loadFiles() {
-  const [places, panels, legend, counties] = await Promise.all(
-    ['places.json', 'panels.json', 'legend.json', 'counties.geojson'].map((path) => ctx.data.optional(path)),
+  const [places, panels, legend] = await Promise.all(
+    ['places.json', 'panels.json', 'legend.json'].map((path) => ctx.data.optional(path)),
   );
-  return { places: places || {}, panels: panels || {}, legend: legend || {}, counties };
+  return { places: places || {}, panels: panels || {}, legend: legend || {} };
 }
 
 async function draw() {
@@ -653,9 +660,7 @@ async function draw() {
   const build = lookingBack ? pastWeekLine : VIEWS[view];
   let line = null;
   if (build) {
-    const county = statewide || !files.counties ? null
-      : files.counties.features.find((f) => f.properties.fips === fips) || null;
-    const place = { view, fips, statewide, county, files, name: placeName(files, fips), panel: panelOf(files, fips, view) };
+    const place = { view, fips, statewide, files, name: placeName(files, fips), panel: panelOf(files, fips, view) };
     try {
       line = await build(place);
     } catch (error) {
@@ -677,7 +682,7 @@ async function draw() {
     drawViewHero(hero, line.kicker, line, 'dm-past');
     return;
   }
-  const date = viewDate(files, view);
+  const date = line.date ?? viewDate(files, view);
   const kicker = `${placeName(files, fips)} · ${KICKER[view]}${date ? `, ${date}` : ''}`;
   drawViewHero(hero, kicker, line, view);
 }

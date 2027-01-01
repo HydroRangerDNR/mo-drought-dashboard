@@ -185,7 +185,8 @@ function sitesLine(ctx, fips, { view, label, sites, classKey, noun }) {
   if (mine.length) {
     const ranked = mine.filter((f) => f.properties[classKey] && f.properties[classKey] !== NOT_RANKED);
     const low = ranked.filter((f) => BELOW_NORMAL.test(f.properties[classKey])).length;
-    const value = ranked.length ? `${low} of ${ranked.length} below normal` : NOT_RANKED;
+    // Counted over all the county's sites, as the view's headline counts them.
+    const value = ranked.length ? `${low} of ${mine.length} below normal` : NOT_RANKED;
     const detail = `${plural(mine.length, noun)} in the county${ranked.length < mine.length
       ? `, ${mine.length - ranked.length} not ranked` : ''}`;
     const names = mine.map((f) => `${f.properties.site_name}: ${f.properties[classKey] || NO_READING}`).join('; ');

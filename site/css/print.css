@@ -152,6 +152,29 @@
   vertical-align: -2px;
 }
 
+/* White symbols ("Not ranked") have the dark edge they have on the map. */
+.pr-legend span[style*="color:#FFFFFF"] {
+  -webkit-text-stroke: 1px #4C5868;
+}
+
+/* Better or worse has its own legend, words and lists (js/features/change.css styles the legend). */
+.pr-hero .change-headline {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.pr-page .change-rank {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
 .pr-legend .legend-share {
   margin-left: 6px;
 }

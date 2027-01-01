@@ -48,9 +48,16 @@ function textLine(text, className) {
   return line;
 }
 
-// A map class in words that stand alone: the legend's "5th-10th" is "5th-10th percentile" here.
-function classWords(label) {
-  return String(label).replace(/\d(?:st|nd|rd|th)(?![-\w])(?! percentile)/, '$& percentile');
+// A map class in words that stand alone, since the box has no legend title beside it: the legend's "5th-10th" is "5th-10th
+// percentile" here, "75-90%" is "75-90% of normal" and "2-4 in below" is "2-4 in below normal".
+const CLASS_IN_FULL = {
+  p30: (label) => label.replace('%', '% of normal'),
+  d120: (label) => label.replace(/ (below|above)$/, ' $1 normal').replace(/^Within .+/, '$& of normal'),
+};
+
+function classWords(view, label) {
+  const full = Object.hasOwn(CLASS_IN_FULL, view) ? CLASS_IN_FULL[view](String(label)) : String(label);
+  return full.replace(/\d(?:st|nd|rd|th)(?![-\w])(?! percentile)/, '$& percentile');
 }
 
 // The class of a "counties" view (one color per county): [color, label], or null until its file is in.
@@ -85,9 +92,9 @@ export function countyLines(county, spot) {
   const lines = [];
   const cls = viewKind(view) === 'counties' ? countyClass(view, county.fips) : null;
   if (spot && !isMissing(spot.label)) {
-    lines.push(swatchLine(spot.color, classWords(spot.label).replace(/ \(|$/, ' here$&')));   // "90-110% here (near normal)"
+    lines.push(swatchLine(spot.color, classWords(view, spot.label).replace(/ \(|$/, ' here$&')));   // "90-110% of normal here (near normal)"
   } else if (cls) {
-    lines.push(swatchLine(cls[0], classWords(cls[1])));
+    lines.push(swatchLine(cls[0], classWords(view, cls[1])));
   }
   ((said.fips || {})[county.fips] || []).forEach((line) => lines.push(textLine(line)));
   if (said.what) {

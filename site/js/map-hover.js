@@ -3,11 +3,13 @@
 // and a tooltip with its name and what the map view on screen shows there (view-words.js). A click keeps the tooltip,
 // so a tap on a phone shows it too; it goes with a tap anywhere else, Esc, or a moving map. Both use feature states, so
 // hovering never redraws the map's data. The cursor is a pointer over anything that can be clicked. The chart in the
-// dock can point at a county or site here, and hears what the pointer is over (map-link.js).
+// dock can point at a county or site here, and hears what the pointer is over (map-link.js). The reader's eyes are then
+// on the chart, so its place gets the marks of a picked one, which catch the eye: the strong outline or the cyan ring.
 import { isMissing } from './text.js';
 import { state, onStateChange } from './state.js';
 import { countyLines } from './view-words.js';
 import { tellMapHover, samePlace } from './map-link.js';
+import { EMPTY } from './geo.js';
 
 const GROW_MS = 120;
 
@@ -164,6 +166,15 @@ const TIP_EDGE = 6;      // px between the tooltip and the edge of the open map
 // Parts that float on the open map: the tool buttons, the phone's "Numbers" button, the forecast week slider.
 const ON_THE_MAP = '.map-card, .numbers-btn, .dcast-week';
 
+// The open map between the cards and the parts that float on it, as boxes in pixels of the map.
+export function openMap() {
+  const size = map.getContainer();
+  return {
+    open: boxesOf(document.querySelectorAll('#map-open'))[0] || { left: 0, top: 0, right: size.clientWidth, bottom: size.clientHeight },
+    taken: boxesOf(document.querySelectorAll(ON_THE_MAP)),
+  };
+}
+
 // The boxes of elements on screen, in pixels of the map: { left, top, right, bottom }.
 function boxesOf(elements) {
   const origin = map.getContainer().getBoundingClientRect();
@@ -222,13 +233,12 @@ function placeTip() {
   const size = map.getContainer();
   const whole = { left: 0, top: 0, right: size.clientWidth, bottom: size.clientHeight };
   const anchor = anchorBox();
-  const open = boxesOf(document.querySelectorAll('#map-open'))[0];
+  const { open, taken } = openMap();
   // Outside the open map (the narrow strips beside the cards) the whole window is as good.
-  const room = open && sharedArea(open, { ...anchor, right: anchor.right + 1, bottom: anchor.bottom + 1 }) ? open : whole;
+  const room = sharedArea(open, { ...anchor, right: anchor.right + 1, bottom: anchor.bottom + 1 }) ? open : whole;
   const area = {
     left: room.left + TIP_EDGE, top: room.top + TIP_EDGE, right: room.right - TIP_EDGE, bottom: room.bottom - TIP_EDGE,
   };
-  const taken = boxesOf(document.querySelectorAll(ON_THE_MAP));
   const w = tip.offsetWidth;
   const h = tip.offsetHeight;
   let best = null;
@@ -341,20 +351,58 @@ function clearHover() {
   tellPlace(null);
 }
 
-// Lights up the place the dock's chart points at (null: none), as the pointer on the map would, without the tooltip.
-const SITE_SOURCES = { gage: 'gages', well: 'wells' };
+// ------------------------------------------------------------------ the place the dock's chart points at
+// Kind of site -> its map source and the property that holds its id (map-setup.js; map-views.js for a points view).
+const siteSource = (kind) => ({ gage: ['gages', 'site_no'], well: ['wells', 'site_no'], point: [`view-${state.view}`, 'id'] }[kind]);
+const RING = 9;          // px around a streamgage's symbol, as map-select.js rings a picked one
 
+// The marks, over everything else on the map (map-setup.js draws a picked county and site the same way).
+function addPointedLayers() {
+  const none = ['==', ['get', 'fips'], ''];
+  const outline = (id, color, width) => map.addLayer({
+    id, type: 'line', source: 'counties', filter: none, layout: { 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width },
+  });
+  outline('pointed-halo', '#FFFFFF', 5);
+  outline('pointed-line', '#1E3A62', 3);
+  map.addSource('pointed-site', { type: 'geojson', data: EMPTY });
+  map.addLayer({
+    id: 'pointed-site',
+    type: 'circle',
+    source: 'pointed-site',
+    paint: {
+      'circle-radius': ['get', 'ring'],
+      'circle-color': 'rgba(0, 255, 255, 0.25)',
+      'circle-stroke-color': '#00FFFF',
+      'circle-stroke-width': 2,
+    },
+  });
+}
+
+// The ring around a streamgage, well or point, a little outside its symbol; nothing when it is not on the map now.
+function ringAround(source, key, id) {
+  const site = map.querySourceFeatures(source, { filter: ['==', ['get', key], id] })[0];
+  const size = site && site.properties.symbol_radius;
+  return site ? { type: 'Feature', properties: { ring: size ? size + 2.3 : RING }, geometry: site.geometry } : EMPTY;
+}
+
+// Marks the place the dock's chart points at (null: none), without the tooltip.
 export function hoverPlace(place) {
   const [kind, id] = place ? Object.entries(place)[0] : [];
-  const source = SITE_SOURCES[kind] || (kind === 'point' ? `view-${state.view}` : null);
+  const [source, key] = siteSource(kind) || [];
+  const onMap = source && map.getSource(source);
   setCountyHover(kind === 'fips' ? id : null);
-  setSiteHover(source && map.getSource(source) ? { source, id } : null);
+  setSiteHover(onMap ? { source, id } : null);
+  const county = ['==', ['get', 'fips'], kind === 'fips' ? id : ''];
+  map.setFilter('pointed-halo', county);
+  map.setFilter('pointed-line', county);
+  map.getSource('pointed-site').setData(onMap ? ringAround(source, key, id) : EMPTY);
 }
 
 export function setupHover(theMap, tooltip, options) {
   map = theMap;
   tip = tooltip;
   reducedMotion = options.reducedMotion;
+  addPointedLayers();
   map.on('mousemove', onMove);
   // After a tap browsers may report a mouse that leaves at once; a tap's tooltip goes with the next tap (below).
   map.on('mouseout', () => {
@@ -362,9 +410,17 @@ export function setupHover(theMap, tooltip, options) {
       clearHover();
     }
   });
-  // The tooltip would lag behind a moving map (a drag or a zoom); it comes back with the next pointer move.
-  map.on('movestart', () => {
-    tip.hidden = true;
+  // The tooltip would lag behind a moving map (a drag or a zoom); it comes back with the next pointer move. When the page
+  // itself moves the map to show the picked county (map-select.js), the tooltip is about that county and goes along.
+  map.on('movestart', (event) => {
+    if (!event.showsPicked) {
+      tip.hidden = true;
+    }
+  });
+  map.on('move', (event) => {
+    if (event.showsPicked && !tip.hidden) {
+      placeTip();
+    }
   });
   ['pointerdown', 'pointermove'].forEach((type) => map.getCanvasContainer().addEventListener(type, (event) => {
     byTouch = event.pointerType === 'touch';

@@ -141,7 +141,7 @@ def sites_expected(data, fips, sites, key, noun, label, view):
     if mine:
         ranked = [f for f in mine if f['properties'][key] and f['properties'][key] != 'Not ranked']
         low = sum(1 for f in ranked if 'below normal' in f['properties'][key].lower())
-        value = f'{low} of {len(ranked)} below normal' if ranked else 'Not ranked'
+        value = f'{low} of {len(mine)} below normal' if ranked else 'Not ranked'      # over all its sites, as the headline
         detail = f"{len(mine)} {noun}{'' if len(mine) == 1 else 's'} in the county"
         if len(ranked) < len(mine):
             detail += f', {len(mine) - len(ranked)} not ranked'

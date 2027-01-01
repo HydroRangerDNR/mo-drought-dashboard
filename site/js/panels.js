@@ -138,11 +138,29 @@ export function drawChartLine() {
     : `<div class="chart-note-text">${escapeHtml(panel.chart_note)}</div>`;
 }
 
+// A legend's note starts with the dot that parts it from the title (" · To Dec 30"). The dot gets an element of its own,
+// because on a wide screen the note has its own line, which would start with it (layout.css .legend-dot).
+function partTitleDot(legend) {
+  const note = legend.querySelector(':scope > div:first-child > span + span');
+  const text = note ? note.textContent : '';
+  if (text.startsWith(' · ')) {
+    const dot = document.createElement('span');
+    dot.className = 'legend-dot';
+    dot.textContent = ' · ';
+    note.replaceChildren(dot, text.slice(3));
+  }
+}
+
+// Better or worse (features/change.js) is a mode of the Drought Monitor view; it marks the page with change-on.
+function drawAboutNow() {
+  drawAbout(document.documentElement.classList.contains('change-on') ? 'change' : state.view);
+}
+
 function drawView() {
   // For the styles: which view is on screen (layout.css keeps the Drought Monitor headline off the other views).
   document.documentElement.dataset.view = state.view;
   setRailHeight();
-  drawAbout(state.view);
+  drawAboutNow();
   const panel = ((data.panels[state.fips] || {})[state.view]) || {};
   drawTake(panel);
   document.getElementById('nums').innerHTML = htmlOr(panel.nums_html, 'nums');
@@ -152,6 +170,7 @@ function drawView() {
   const legend = document.getElementById('legend');
   legend.classList.remove('has-shares');
   legend.innerHTML = htmlOr(data.legend[state.view], 'legend');
+  partTitleDot(legend);
   if (!isMissing(data.legend[state.view]) && !isMissing(panel.nums_html)) {
     mergeShares(legend, document.getElementById('nums'));
   }
@@ -162,6 +181,7 @@ export function setupPanels(startupData) {
   document.getElementById('map-title').textContent = data.meta.map_title || '';
   drawPlace();
   drawView();
+  new MutationObserver(drawAboutNow).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   onStateChange((s, changed) => {
     if (changed.fips) {
       drawPlace();

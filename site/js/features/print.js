@@ -7,8 +7,9 @@
 // screen (with the NWS drought statement line when the place has one); the chart, drawn again at print resolution,
 // with its title and note; and a footer with the link to this view, the provisional-data line and the AI-use note.
 // Every part is read from what the page shows or has loaded, so it works for every topic, view and place, and offline
-// it prints from the stored data (a part that cannot be loaded is left out or says so).
-import { chartConfigNow, chartSettled } from '../chart-panel.js';
+// it prints from the stored data (a part that cannot be loaded is left out or says so). While Better or worse is on
+// (features/change.js, a mode of the Drought Monitor view), its own map colors, legend, words and numbers are printed.
+import { chartConfigNow, chartNoteForPrint, chartSettled } from '../chart-panel.js';
 import { viewKind, viewFile } from '../map-views.js';
 import { mapPicture, siteFile } from './print-map.js';
 import { thisWeekHeadline } from './headline.js';
@@ -48,7 +49,7 @@ function pictureFile(view) {
 
 // Loads what the printed page of the current view needs.
 function prepare() {
-  return Promise.all(['counties.geojson', 'outline.geojson', pictureFile(ctx.state.view)].map(remember));
+  return Promise.all(['places.json', 'counties.geojson', 'outline.geojson', pictureFile(ctx.state.view)].map(remember));
 }
 
 // The chart of a view is drawn a moment after the view opens (its files load first): wait for it, up to 3 seconds.
@@ -79,20 +80,45 @@ function panelHtml(id) {
   return copy.innerHTML;
 }
 
-function placeName(counties) {
-  if (ctx.state.statewide || !counties) {
-    return 'Missouri';
+// ------------------------------------------------------------------ Better or worse
+// The mode marks the page with change-on and draws its words in a card of its own (change.js); they are read from the
+// screen like every other part.
+const changeOn = () => document.documentElement.classList.contains('change-on');
+
+function changeHtml(...selectors) {
+  return selectors.flatMap((selector) => [...document.querySelectorAll(selector)]).map((el) => el.outerHTML).join('');
+}
+
+// Each county's change color, from the mode's map layer, in the form of a view of counties (print-map.js):
+// { classes: [[color]], fips: { fips: class number } }. The layer's color is ['match', ['get', 'fips'], fips, color, ...].
+function changeMap() {
+  const paint = ctx.map && ctx.map.getLayer('change-fill') ? ctx.map.getPaintProperty('change-fill', 'fill-color') : null;
+  if (!Array.isArray(paint)) {
+    return null;
   }
-  const county = counties.features.find((f) => f.properties.fips === ctx.state.county);
-  return county ? county.properties.county_name : 'Missouri';
+  const pairs = paint.slice(2, -1);
+  const colors = [...new Set(pairs.filter((_, i) => i % 2))];
+  return {
+    classes: colors.map((color) => [color]),
+    fips: Object.fromEntries(pairs.flatMap((fips, i) => (i % 2 ? [] : [[fips, colors.indexOf(pairs[i + 1])]]))),
+  };
+}
+
+// ------------------------------------------------------------------ the header, the map and the chart
+function placeName() {
+  const place = (loaded.get('places.json') || {})[ctx.state.county];
+  return ctx.state.statewide ? 'Missouri' : (place && place.county_name) || '';
 }
 
 function viewLabel() {
+  if (changeOn()) {
+    return `${ctx.state.topic}: Better or worse`;
+  }
   const button = (ctx.meta.view_buttons || []).find((b) => b.key === ctx.state.view);
   return button ? `${ctx.state.topic}: ${button.label}` : ctx.state.topic;
 }
 
-function header(counties) {
+function header() {
   const head = div('pr-head');
   const left = div('pr-head-left');
   const title = div('pr-title');
@@ -102,7 +128,7 @@ function header(counties) {
   left.append(title, date);
   const right = div('pr-head-right');
   const place = div('pr-place');
-  place.textContent = placeName(counties);
+  place.textContent = placeName();
   const view = div('pr-view');
   view.textContent = viewLabel();
   right.append(place, view);
@@ -120,11 +146,11 @@ function mapBox() {
     return box;
   }
   const view = ctx.state.view;
-  const viewData = loaded.get(pictureFile(view)) || null;
+  const viewData = changeOn() ? changeMap() : loaded.get(pictureFile(view)) || null;
   box.append(mapPicture({
     meta: ctx.meta,
     view,
-    kind: viewKind(view),
+    kind: changeOn() ? 'counties' : viewKind(view),
     viewData,
     counties,
     outline,
@@ -169,6 +195,17 @@ function chartPicture() {
   return picture;
 }
 
+function chartNote() {
+  const text = chartNoteForPrint();
+  if (text === null) {
+    return div('pr-chart-note', panelHtml('chart-note'));
+  }
+  const note = div('pr-chart-note');
+  note.append(div('chart-note-text'));
+  note.firstChild.textContent = text;
+  return note;
+}
+
 function footer() {
   const foot = div('pr-foot');
   const link = document.createElement('a');
@@ -211,23 +248,26 @@ function stateKey() {
 
 // Builds the printed page from what is on screen and loaded now (no waiting, so it also works inside beforeprint).
 function build() {
-  const counties = loaded.get('counties.geojson');
-  const legend = fitBox('pr-legend-box', [div('pr-legend', panelHtml('legend'))]);
+  const change = changeOn();
+  const legend = fitBox('pr-legend-box', [div('pr-legend', change ? changeHtml('#legend .change-map-legend') : panelHtml('legend'))]);
   const left = div('pr-left');
   left.append(mapBox(), legend);
   // While the look-back shows a past week, the headline on screen is that week's; the printed map is this week's.
-  const hero = thisWeekHeadline() || panelHtml('hero');
-  const right = fitBox('pr-right', [
-    div('pr-hero', hero), div('pr-take', panelHtml('take')), div('pr-nums', panelHtml('nums')),
-  ]);
+  const words = change ? [
+    div('pr-hero', changeHtml('.change-headline', '.change-sub', '.change-county')),
+    div('pr-nums', changeHtml('.change-lists', '.change-note')),
+  ] : [
+    div('pr-hero', thisWeekHeadline() || panelHtml('hero')), div('pr-take', panelHtml('take')), div('pr-nums', panelHtml('nums')),
+  ];
+  const right = fitBox('pr-right', words);
   const main = div('pr-main');
   main.append(left, right);
   const chart = fitBox('pr-chart', [
-    div('pr-chart-title', panelHtml('chart-title')), div('pr-chart-key', panelHtml('chart-key')), chartPicture(), div('pr-chart-note', panelHtml('chart-note')),
+    div('pr-chart-title', panelHtml('chart-title')), div('pr-chart-key', panelHtml('chart-key')), chartPicture(), chartNote(),
   ]);
   const foot = fitBox('pr-footer', [footer()]);
   const page = div('pr-page');
-  page.append(header(counties), main, chart, foot);
+  page.append(header(), main, chart, foot);
   root.replaceChildren(page);
   // Lay the page out off screen (the print stylesheet uses the same sizes) to shrink any box that is too full.
   root.classList.add('pr-measuring');

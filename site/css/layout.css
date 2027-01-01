@@ -639,8 +639,95 @@ html:not([data-features]):not([data-view="dm"]) #hero {
   display: none !important;
 }
 
+/* "Not ranked" and "Not enough data" are white circles with a dark edge on the map, so in the legend too. */
+.legend-panel span[style*="color:#FFFFFF"] {
+  -webkit-text-stroke: 1px #4C5868;
+}
+
+/* The dot between a legend's title and its note (panels.js) is for a phone, where both share a line (mobile.css). */
+.legend-dot {
+  display: none;
+}
+
 .nowrap {
   white-space: nowrap;
+}
+
+/* A low window (a laptop): the story card tightens so that the first lines of its paragraph show. The line above the
+   headline names the dataset and its date, so the legend's title goes. Three notes stay, because they say what the
+   classes are ("Percentile for the date"), and so does the title of the Palmer index, whose map is newer than the month
+   in its headline. */
+@media (min-width: 901px) and (max-height: 760px) {
+  .story-card {
+    padding-top: 10px;
+  }
+
+  /* With a county picked: its name and the link back ("< Missouri") on one line, the dataset and its date on the next. */
+  .story-card .back-link {
+    position: absolute;
+    top: 9px;
+    right: 16px;
+    z-index: 1;
+    margin: 0;
+    padding: 0 0 4px 8px;
+    font-size: 13px;
+  }
+
+  .story-card .back-link-rest {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .story-card .back-link:not([hidden]) ~ .rail-hero .kicker-dot {
+    display: none;
+  }
+
+  .story-card .back-link:not([hidden]) ~ .rail-hero .kicker-what {
+    display: block;
+  }
+
+  .story-card .hero-box > div > div:nth-child(1) {
+    font-size: 12px !important;
+  }
+
+  .story-card .hero-box > div > div:nth-child(3) {
+    margin-top: 3px;
+    font-size: 13px !important;
+  }
+
+  .story-actions {
+    margin-top: 6px;
+  }
+
+  .story-card .legend-panel {
+    margin-top: 7px;
+  }
+
+  html:not([data-view="soil"], [data-view="eddi"], [data-view="rare"], [data-view="pdsi"]) .legend-panel > div:first-child:not(.lookback-badge),
+  html:not([data-view="pdsi"]) .legend-panel > div:first-child > span:first-child,
+  html[data-view="pdsi"] .legend-panel > div:first-child > span + span {
+    display: none;
+  }
+
+  .story-card .legend-panel table {
+    margin-top: 3px !important;
+  }
+
+  .story-card .legend-panel td {
+    min-height: 19px;
+    padding-block: 0 !important;
+    font-size: 13.5px !important;
+  }
+
+  .story-card .rail-take {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  .story-card .rail-take > div {
+    font-size: 14px !important;
+    line-height: 1.4 !important;
+  }
 }
 
 /* "Click a county for details ...": a quiet hint under the legend. */

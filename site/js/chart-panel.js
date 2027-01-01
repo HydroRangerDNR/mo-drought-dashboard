@@ -2,7 +2,8 @@
 // there lists them): this file asks for the current view's chart, draws it with its title, color key and note, and
 // links it to the map (map-link.js). The Drought Monitor's chart, the weekly share in each category, is drawn here,
 // because it is also the look-back's slider (chart-scrub.js); a view with no module in js/dock/ gets its topic's chart
-// the same way. (A module that fails says so in a sentence: another dataset's chart never takes its place.)
+// the same way. (A module that fails, or has nothing for the view, says so in a sentence: another dataset's chart never
+// takes its place.)
 // That chart: stacked bars, one color per series, a few value ticks, month labels on the date axis, a tooltip with the
 // series, week and value, and a vertical cursor line. A chart may also ask for lines ("type": "line"), months or years
 // in place of weeks ("x"), and shaded periods with a small label ("marks"). A place with no values at all shows the "no
@@ -411,6 +412,12 @@ export function chartConfigNow(width, height) {
   return at === 'topic' ? chartConfig(currentChartSeries()) : null;
 }
 
+// The note of the chart as printed: a view's own chart is asked again for the printed page, where there is nothing to
+// point at or click. Null for the weekly chart, whose note is the one on screen.
+export function chartNoteForPrint() {
+  return onScreen() === 'view' ? buildDockChart(shown.loaded, { ...shown.place, phone: false, print: true }).note || '' : null;
+}
+
 // The numbers behind the chart on screen, for the CSV download: { columns, rows }, or null when there is no chart. A
 // view's own chart gives its table; the weekly chart has a row per period: its first day (in a column named "week",
 // "month" or "year"), then a column per series, empty where a period has no value.
@@ -497,7 +504,7 @@ const LOADING = 'Loading the chart.';
 const FAILED = 'The chart could not be drawn. Please reload the page.';
 
 let mode = null;           // a mode that takes the place of the view's chart ("change", features/change.js), or null
-let counties = new Map();  // fips -> the county's properties (counties.geojson)
+let counties = new Map();  // fips -> the county's properties (counties.geojson; its names alone without that file)
 let shown = null;          // the view chart on screen: { loaded, place, spec, width, height (of its box, px) }
 let draws = 0;             // counts draws, so a slow file never draws over a newer view
 let settled = Promise.resolve();   // done when the last draw asked for is on screen
@@ -521,14 +528,24 @@ export async function chartSettled() {
   } while (waiting !== settled);
 }
 
-// The place and room a chart is built for (js/dock/README.md).
+// The counties by FIPS code. Without their shapes (counties.geojson) the charts still need their names, which
+// places.json has: a county's chart must never call it "Missouri".
+function countyList(shapes, places) {
+  if (shapes && shapes.features) {
+    return new Map(shapes.features.map((f) => [f.properties.fips, f.properties]));
+  }
+  return new Map(Object.entries(places || {}).filter(([fips]) => fips !== meta.statewide_fips)
+    .map(([fips, { county, county_name }]) => [fips, { fips, county, county_name }]));
+}
+
+// The place and room a chart is built for (js/dock/README.md). The name is null for a county no file names.
 function placeNow() {
   const box = document.getElementById('chart-box').getBoundingClientRect();
   const statewide = state.fips === meta.statewide_fips;
   const county = statewide ? null : counties.get(state.fips) || null;
   return {
     view: dockView(), fips: state.fips, statewide, county, counties, meta, phone: PHONE.matches, print: false,
-    name: county ? county.county_name : 'Missouri', width: box.width, height: box.height,
+    name: statewide ? 'Missouri' : (county && county.county_name) || null, width: box.width, height: box.height,
   };
 }
 
@@ -537,7 +554,7 @@ function placeNow() {
 function buildToFit(loaded, place) {
   const first = buildDockChart(loaded, place);
   if (!first) {
-    return { spec: null, place };
+    throw new Error('its module gave no chart and no sentence');
   }
   document.getElementById('dock').classList.add('tailored');
   setChartLine(first);
@@ -559,6 +576,9 @@ async function drawViewChart() {
   }, BLANK_AFTER_MS);
   const asked = placeNow();
   try {
+    if (!asked.name) {
+      throw new Error(`no file names the county ${asked.fips}`);
+    }
     const loaded = await loadDockChart(asked);
     if (mine === draws) {
       showViewChart(loaded, asked);
@@ -582,10 +602,6 @@ function showSentenceAlone(text) {
 
 function showViewChart(loaded, asked) {
   const { spec, place } = buildToFit(loaded, asked);
-  if (!spec) {
-    drawTopicChart();
-    return;
-  }
   clearChart();
   drawnKey = null;
   if (!spec.config) {
@@ -650,15 +666,16 @@ export function preloadCharts() {
 export async function setupChart(metaData) {
   meta = metaData;
   window.Chart.defaults.font.family = AXIS_FONT.family;
-  const [topics, shapes] = await Promise.all([
+  const [topics, shapes, places] = await Promise.all([
     loadJSON('chart.json').catch((error) => {
       console.warn('Chart data could not be loaded.', error);
       return {};
     }),
     loadJSON('counties.geojson').catch(() => null),
+    loadJSON('places.json').catch(() => null),
   ]);
   chartData = topics;
-  counties = new Map(((shapes && shapes.features) || []).map((f) => [f.properties.fips, f.properties]));
+  counties = countyList(shapes, places);
   draw();
   // A font that arrives late (main.js waits a second for it) is in the page's text at once but not in a drawn canvas.
   if (document.fonts.status !== 'loaded') {

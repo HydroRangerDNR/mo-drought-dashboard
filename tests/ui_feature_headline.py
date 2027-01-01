@@ -1,11 +1,12 @@
 """Browser test of the view headlines of the story card (site/js/features/headline.js).
 
-For every map view, statewide and for Howell (29091: no streamgage, three wells, Phase 4) and Boone (29019: one
-streamgage, wells, Phase 0), it works out the expected short line, headline and subline here on its own, from the
-data files the page loads (panels.json, legend.json, places.json, the view files under data/views/, gages.geojson,
-wells.geojson, chart.json, counties.geojson), and compares them with the page. The evaporative demand share is
-computed here with an equal-area projection and a fine grid of points (the page uses the spherical area formula and
-a coarser grid), so the two agree within one point statewide and two points in a county.
+For every map view it works out the expected short line, headline and subline here on its own, from the data files the
+page loads (panels.json, legend.json, places.json, the view files under data/views/, gages.geojson, wells.geojson,
+chart.json, dock/res.json), and compares them with the page: for Missouri and all 115 counties in the chart lab
+(tests/dock_lab.py, a page without the map), and on the real page statewide and for Howell (29091: no streamgage, three
+wells, Phase 4) and Boone (29019: one streamgage, wells, Phase 0). In the lab it also checks that the headline of the
+well levels and the title of the chart under it never say opposite things, and that a headline copes with an outlook
+over the end of a month.
 
 It also checks that the Drought Monitor view keeps the pipeline's headline (also after another view), that no other view
 ever shows it (a view with no value for a place says so), that the paragraph under the headline is the view's own, as
@@ -15,9 +16,9 @@ that the Drought Monitor's chart line is the pipeline's, that its paragraph and 
 change of the address redraws it, that it fits at 1440x900, 1280x650 and 390x844, no em dash, no NaN, null,
 undefined or None, and no console errors. Screenshots go to --out.
 
-Usage (from the repository root, with the site served locally):
+Usage (from the repository root, with the site served locally; --part words is the lab alone, a minute without the map):
     python3 -m http.server 8822 --directory site &
-    python3 tests/ui_feature_headline.py --base http://127.0.0.1:8822/ --out /tmp/ui-headline
+    python3 tests/ui_feature_headline.py --base http://127.0.0.1:8822/ --out /tmp/ui-headline [--part words|page]
 
 Exit code 0 when every check passes, 1 otherwise.
 """
@@ -31,10 +32,9 @@ import time
 import urllib.request
 from html.parser import HTMLParser
 
-import numpy as np
-from matplotlib.path import Path
 from playwright.sync_api import sync_playwright
 
+from dock_lab import open_lab
 from ui_smoke import Checks, launch, new_page, js, wait_until, wait_map_idle, bad_text, FAILED_ANSWERS
 
 STATEWIDE, HOWELL, BOONE = '29000', '29091', '29019'
@@ -45,7 +45,8 @@ START_S = 120
 MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
                'November', 'December']
-DAY = r'\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:-\d{1,2})?\b'
+MONTH = f'(?:{"|".join(MONTHS)})'
+DAY = rf'\b{MONTH} \d{{1,2}}(?:-(?:{MONTH} )?\d{{1,2}})?\b'      # "Dec 29", "Jan 5-9" or "Jan 28-Feb 1"
 KICKER = {
     'soil': 'Soil moisture', 'pdsi': 'Palmer index', 'eddi': 'Evaporative demand', 'rare': 'How rare is this',
     'plan': 'Plan indices', 'reports': 'Condition reports', 'p30': 'Rain, last 30 days', 'r7': 'Rain, last 7 days',
@@ -149,49 +150,13 @@ def is_are(*counts):
     return 'is' if 1 in counts else 'are'
 
 
-# Equal-area share of the evaporative demand map: Lambert cylindrical equal-area (x = longitude, y = sine of latitude)
-# keeps areas, so the plain shoelace area there is the true share. A county's share is counted on a 160 x 160 grid.
-def polygons(geometry):
-    return [geometry['coordinates']] if geometry['type'] == 'Polygon' else geometry['coordinates']
-
-
-def shoelace(ring):
-    x = np.radians(np.array([p[0] for p in ring]))
-    y = np.sin(np.radians(np.array([p[1] for p in ring])))
-    return abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2
-
-
-def area(geometry):
-    return sum(shoelace(rings[0]) - sum(shoelace(h) for h in rings[1:]) for rings in polygons(geometry))
-
-
-def inside(geometry, points):
-    hit = np.zeros(len(points), bool)
-    for rings in polygons(geometry):
-        odd = np.zeros(len(points), bool)
-        for ring in rings:
-            odd ^= Path(np.array(ring)).contains_points(points)
-        hit |= odd
-    return hit
-
-
-def eddi_share(data, fips):
-    features = data['eddi']['features']
-    if fips == STATEWIDE:
-        total = sum(area(f['geometry']) for f in features)
-        return 100 * sum(area(f['geometry']) for f in features if f['properties']['cls'] <= 3) / total
-    county = data['county'][fips]
-    xs = [p[0] for rings in polygons(county['geometry']) for p in rings[0]]
-    ys = [p[1] for rings in polygons(county['geometry']) for p in rings[0]]
-    gx, gy = np.meshgrid(np.linspace(min(xs), max(xs), 160), np.linspace(min(ys), max(ys), 160))
-    points = np.column_stack([gx.ravel(), gy.ravel()])
-    points = points[inside(county['geometry'], points)]
-    high = covered = 0
-    for f in features:
-        hit = inside(f['geometry'], points)
-        covered += hit.sum()
-        high += hit.sum() if f['properties']['cls'] <= 3 else 0
-    return 100 * high / covered
+# The near end of each soil class in plain words: how many of 100 (or 10) years were wetter, or drier, on this date.
+def soil_words(label):
+    low, high = (int(re.match(r'\d+', end).group(0)) for end in label.replace(' percentile', '').split('-'))
+    if (low, high) == (30, 70):
+        return 'near normal'
+    side, n = ('drier', 100 - high) if high <= 30 else ('wetter', low)
+    return f'{side} than in {n // 10} of 10 years' if n % 10 == 0 else f'{side} than in {n} of 100 years'
 
 
 def no_value(name):
@@ -200,8 +165,7 @@ def no_value(name):
 
 
 def expected(data, view, fips, week=1):
-    """(head, sub) the page should show, the share for eddi (compared within a tolerance), or None for the
-    pipeline's own headline (the Drought Monitor view)."""
+    """(head, sub) the page should show, or None for the pipeline's own headline (the Drought Monitor view)."""
     sw = fips == STATEWIDE
     name = data['places'][fips]['county_name']
     panel = Panel(data['panels'][fips][view]['nums_html'])
@@ -209,35 +173,44 @@ def expected(data, view, fips, week=1):
     if view == 'dm':
         return None
     row = {'soil': r'^Soil moisture', 'pdsi': r'^Palmer index, ', 'p30': r'^Last 30 days, % of normal', 'r7': r'^Last 7 days',
-           'd120': r'^Last 120 days vs normal', 'qpf': r'^Next 7 days, forecast issued ', 'rare': r'^Palmer index, '}.get(view)
+           'd120': r'^Last 120 days vs normal', 'qpf': r'^Next 7 days, forecast issued ', 'rare': r'^Palmer index, ',
+           'eddi': r'^Counties with high demand' if sw else r'^Past 2 weeks, county average'}.get(view)
     if row and panel.value(row)[0] in (None, 'Not available'):
         return no_value(name)
     if view == 'soil':
+        what = 'Top 3 feet of ground, for the date'
         if sw:
             v, _ = panel.value(r'^Soil moisture driest 10%')
-            return f'Soil is in its driest 10% in {n_of(int(v.split()[0]), "county", "counties")}', \
-                'For the time of year, 0-100 cm deep'
+            return f'Soil is in its driest 10% in {n_of(int(v.split()[0]), "county", "counties")}', what
         v, _ = panel.value(r'^Soil moisture, 0-100 cm')
-        return f'Soil moisture is in the {v}', 'For the time of year, 0-100 cm deep. Lower is drier'
+        return f'Soil is {soil_words(v)}', what
     if view == 'pdsi':
         v, m = panel.value(r'^Palmer index, (\w+), state average' if sw else r'^Palmer index, (\w+) \(monthly\)')
         number, words = v.split(', ', 1)
-        return f'Palmer index was {number} in {m.group(1)}', \
-            f'{upper1(words)}{", state average" if sw else ""}. The map is newer: {view_date(data, "pdsi")}'
+        return f'{upper1(words)} in {m.group(1)}', \
+            f'{"State average:" if sw else "Palmer index"} {number}. 0 is normal'
     if view == 'eddi':
-        return ('share', eddi_share(data, fips), name, '80th percentile or higher, ' +
-                re.search(r'\d+ weeks? to \w+ \d+', sub).group(0))
+        during = re.search(r'\d+ weeks? to \w+ \d+', sub).group(0)
+        if sw:
+            v, _ = panel.value(r'^Counties with high demand')
+            return 'No county has unusually thirsty air' if v.startswith('0 ') else f'Thirsty air in {v} counties', \
+                f'High evaporative demand for the season, {during}'
+        v, _ = panel.value(r'^Past 2 weeks, county average')
+        n = int(re.search(r'\d+', v).group(0))
+        head = 'The air is less thirsty than usual' if v.startswith('less') else \
+            'The air is unusually thirsty' if n >= 80 else "The air's thirst is near normal"
+        return head, f'{upper1(v).replace(" than ", " than in ")}, {during}'
     until = lower1(sub)
     if view == 'p30':
         v, _ = panel.value(r'^Last 30 days, % of normal')
-        return f'Rain was {v} of normal', ', '.join(x for x in ['Last 30 days', 'county average' if sw else '', until] if x)
+        return f'Rain was {v} of normal', f'{"County average" if sw else "Last 30 days"}, {until}'
     if view == 'r7':
         v, _ = panel.value(r'^Last 7 days')
         amount = 'No measurable rain' if v == '0.00 in' else f'{v} of rain'
         return f'{amount} in the last 7 days', upper1(', '.join(x for x in ['county average' if sw else '', until] if x))
     if view == 'd120':
         v, _ = panel.value(r'^Last 120 days vs normal')
-        return f'Rain was {lower1(v)}', ', '.join(x for x in ['Last 120 days', 'county average' if sw else '', until] if x)
+        return f'Rain was {lower1(v)}', f'{"County average" if sw else "Last 120 days"}, {until}'
     if view == 'qpf':
         v, m = panel.value(r'^Next 7 days, forecast issued (.+)$')
         return f'{upper1(v)} of rain expected', \
@@ -247,29 +220,35 @@ def expected(data, view, fips, week=1):
     if view == 'dcast':
         weeks = data['chart']['dcast']['weeks']
         y, mo, d = map(int, weeks[week - 1].split('-'))
-        issued = re.search(DAY, sub).group(0)
-        gages = [f['properties'] for f in data['dcast']['features']
-                 if (sw or f['properties']['fips'] == fips) and f['properties'].get(f'cls_w{week}')]
-        if not gages:
+        day = f'{MONTHS[mo - 1]} {d}'
+        here = [f['properties'] for f in data['dcast']['features'] if sw or f['properties']['fips'] == fips]
+        if not here:
             return no_value(name) if sw else (f'No forecast streamgage in {name}',
-                                    'Forecast streamgages in neighboring counties are on the map')
+                                    f'The {len(data["dcast"]["features"])} forecast streamgages are on the map')
+        when = f'Week {week} of {len(weeks)}. USGS forecast issued {re.search(DAY, sub).group(0)}'
+        gages = [g for g in here if g.get(f'cls_w{week}')]
+        if not gages:
+            return f'No forecast for {day}', when
         dry = sum(g[f'cls_w{week}'] in ('moderate', 'severe', 'extreme') for g in gages)
-        return f'{dry} of {n_of(len(gages), "streamgage", "streamgages")} {is_are(dry, len(gages))} forecast in drought', \
-            f'Week {week}, {MONTHS[mo - 1]} {d}. USGS forecast issued {issued}'
+        if len(here) == 1:
+            return f'{river(here[0]["name"])} is {"" if dry else "not "}forecast in drought on {day}', when
+        if not dry:
+            return f'No streamgage here is forecast in drought on {day}', when
+        return f'{dry} of {n_of(len(gages), "streamgage", "streamgages")} {is_are(dry, len(gages))} forecast in drought on {day}', when
     if view == 'res':
         lakes = [dict(f['properties'], how=f['properties']['hover_line'].split(' · ')[-1])
                  for f in data['res']['features']]
         compared = [x for x in lakes if 'normal pool' in x['how']]
         below = sum('below normal pool' in x['how'] for x in compared)
-        whole = f'{below} of {len(compared)} lakes are below normal pool'
+        whole = f'{below} of {len(compared)} lakes are below normal pool' if compared else 'Lake levels are not available today'
         if sw:
             return whole, sub
-        mine = [x for x in lakes if x.get('fips') == fips]
-        if mine:
-            m = mine[0]
-            return (f'{m["name"]} is {m["how"]}' if 'normal pool' in m['how'] else f'{m["name"]}: {lower1(m["how"])}',
-                    f'Statewide, {lower1(whole)}')
-        return whole, f'Statewide list. No lake on it is in {name}'
+        by_id = {x['id']: x for x in lakes}
+        mine = [by_id[i] for i in data['dock_res']['counties'][fips].get('lakes', [])]      # the one with the most water first
+        says = [f'{m["name"]} is {lower1(m["how"])}' if 'normal pool' in m['how'] else f'{m["name"]}: {lower1(m["how"])}' for m in mine]
+        if says:
+            return says[0], says[1] if len(says) > 1 else f'Statewide, {lower1(whole)}'
+        return whole, f'Statewide. No lake on the map is in {name}'
     if view == 'plan':
         plan = data['plan']
         phase_name = lambda cls: re.sub(r'^(Phase \d) (.+)$', r'\1 (\2)', cls[1])
@@ -277,7 +256,7 @@ def expected(data, view, fips, week=1):
             phases = list(plan['fips'].values())
             top = max(phases)
             return f'Indices point to Phase 1 or higher in {sum(p >= 1 for p in phases)} of {len(phases)} counties', \
-                f'Highest: {phase_name(plan["classes"][top])} in {n_of(phases.count(top), "county", "counties")}'
+                f'Highest: Phase {top} in {n_of(phases.count(top), "county", "counties")}'
         phase = plan['fips'][fips]
         a, b = re.search(r'(\d+) of (\d+) primary indices', plan['hover'][fips]).groups()
         return f'Indices point to {phase_name(plan["classes"][phase])}', \
@@ -308,59 +287,98 @@ def expected(data, view, fips, week=1):
         kind = 'Precipitation' if view.endswith('p') else 'Temperature'
         period = re.search(DAY, title).group(0)
         row = next(r for r in panel.rows if r['heading'].startswith(kind) and r['label'] == period)
-        word, chance = re.match(r'^(.*) \((.*)\)$', row['value']).groups()
-        return f'{word}, {period}', f'{kind}{", most counties" if sw else ""}. {upper1(chance)}'
+        word, chance = re.match(r'^(.*?)(?: \((.*)\))?$', row['value']).groups()      # "Equal chances" has no chance after it
+        return f'{word}, {period}', f'{kind}{", most counties" if sw else ""}' + (f'. {upper1(chance)}' if chance else '')
     if view == 'haz':
         period = re.search(DAY, title).group(0)
-        tail = f'Forecast for {period}. Not a Drought Monitor category'
+        tail = f'Risk area for {period}: severe drought (D2) or worse'
         if sw:
-            n = int(next(re.match(r'^(\d+) count', t).group(1) for t in panel.texts if re.match(r'^\d+ count', t)))
-            return f'{n_of(n, "county", "counties")} {is_are(n)} in a drought risk area', tail
+            n = next((int(t.split()[0]) for t in panel.texts if re.match(r'^\d+ count', t)), 0)
+            return f'{n_of(n, "county", "counties") if n else "No county"} {is_are(n or 1)} in a drought risk area', tail
         if any(t.startswith('Not in a drought risk area') for t in panel.texts):
             return f'{name} is not in a drought risk area', tail
-        return f'{name} is in a drought risk area', tail
+        if any('in part of the county' in t for t in panel.texts):
+            return f'Part of {name} is in a drought risk area', tail
+        where = 'at the edge of' if any('at the edge of the county' in t for t in panel.texts) else 'in'
+        return f'{name} is {where} a drought risk area', tail
     raise ValueError(view)
+
+
+def river(gage):
+    """'Auxvasse Creek' of 'Auxvasse Creek near Reform'."""
+    return re.split(r' (?:at|near|above|below|ab|bl) ', gage, flags=re.I)[0]
+
+
+def all_of(n, many):
+    return f'Both {many}' if n == 2 else f'All {n} {many}'
 
 
 def sites_expected(data, view, fips, name):
     sw = fips == STATEWIDE
-    file = 'gages' if view == 'flow' else 'wells'
-    mine = [f['properties'] for f in data[file]['features'] if sw or f['properties']['fips'] == fips]
+    mine = [f['properties'] for f in data['gages' if view == 'flow' else 'wells']['features']
+            if sw or f['properties']['fips'] == fips]
     word, many = ('streamgage', 'streamgages') if view == 'flow' else ('well', 'wells')
+    day = view_date(data, view)
     if not mine:
         return (f'No streamgage in {name}', 'Streamgages in neighboring counties are on the map') if view == 'flow' \
             else (f'No monitoring well in {name}', 'Wells in neighboring counties are on the map')
+    one = f'The {"city" if name.endswith(" City") else "county"}\'s one well'
+    label = mine[0]['site_name'] + ('' if re.search(r'\bwell\b', mine[0]['site_name'], re.I) else ' well')
     if view == 'wtr':
-        count = {k: sum(s['trend_class'] == k for s in mine) for k in ('Rising', 'Steady', 'Falling')}
-        unknown = len(mine) - sum(count.values())
-        rest = [f'{count["Steady"]} steady' if count['Steady'] else '', f'{unknown} without enough data' if unknown else '']
-        return f'{n_of(count["Rising"], "well", "wells")} {is_are(count["Rising"])} rising, {count["Falling"]} falling', \
-            ', '.join(['30-day trend'] + [r for r in rest if r])
-    key = 'flow_class' if view == 'flow' else 'level_class'
-    ranked = [s for s in mine if s.get(key) and s[key] != 'Not ranked']
-    below = sum('below normal' in s[key].lower() for s in ranked)
-    much = sum(s[key] == 'Much below normal' for s in ranked)
+        trends = [s['trend_class'] for s in mine]
+        if len(mine) == 1:
+            says = {'Rising': 'rising', 'Falling': 'falling', 'Steady': 'holding steady'}.get(trends[0])
+            return f'{one} is {says}' if says else f'No trend for {lower1(one)}', f'{label}, last 30 days to {day}'
+        up, flat, down = (trends.count(k) for k in ('Rising', 'Steady', 'Falling'))
+        unknown = len(mine) - up - flat - down
+        if len(mine) in (up, flat, down):
+            head = f'{all_of(len(mine), many)} are {"rising" if up else "falling" if down else "holding steady"}'
+        elif up:
+            head = f'{n_of(up, word, many)} {is_are(up)} rising' + (f', {down} falling' if down else '')
+        elif down:
+            head = f'{n_of(down, word, many)} {is_are(down)} falling'
+        else:
+            head = f'{flat} of {n_of(len(mine), word, many)} {is_are(flat)} holding steady' if flat else 'No trend for these wells'
+        return head, ', '.join(x for x in [f'Last 30 days to {day}', f'{flat} steady' if flat and (up or down) else '',
+                                           f'{unknown} without enough data' if unknown else ''] if x)
+    classes = [s.get('flow_class' if view == 'flow' else 'level_class') for s in mine]
+    ranked = [k for k in classes if k and k != 'Not ranked']
+    below, much, above = (sum(re.search(p, k) is not None for k in ranked) for p in ('elow normal', '^Much below', 'bove normal'))
+    short = 'without enough past years to compare'
+    if not ranked:
+        return f'No normal {"flow" if view == "flow" else "level"} to compare with here', f'{n_of(len(mine), word, many)} {short}'
     if view == 'flow' and sw:
         return f'{round(100 * below / len(ranked))}% of streamgages are below normal', \
-            f'{below} of {len(ranked)} ranked streamgages, {much} much below normal'
+            f'{below} of {len(ranked)} with enough past years to compare. {much} much below normal'
     if sw:
-        return f'{below} of {len(ranked)} ranked wells are below normal', f'For the date, {much} much below normal'
-    # A county counts all its sites (as the paragraph does) and names the unranked ones.
+        return f'{below} of {len(ranked)} wells {is_are(below)} below normal', \
+            f'Wells with enough past years to compare. {much} much below normal'
+    if len(mine) == 1:
+        kind = lower1(ranked[0])
+        if view == 'flow':
+            return f'{river(mine[0]["site_name"])} is {"at a normal flow" if kind == "normal" else kind}', f'{mine[0]["site_name"]}, {day}'
+        return f'{one} is {"in its normal range" if kind == "normal" else kind}', f'{label}, {day}'
+    # A county counts all its sites and names the ones that cannot be compared.
     unranked = len(mine) - len(ranked)
-    sub = ', '.join(x for x in ['For the date', f'{much} much below normal' if much else '',
-                                f'{unranked} not ranked' if unranked else ''] if x)
-    return f'{below} of {n_of(len(mine), word, many)} {is_are(below, len(mine))} below normal', sub
+    sub = ', '.join(x for x in [f'{much} of them much below normal' if 0 < much < below else '', f'{unranked} {short}' if unranked else ''] if x) \
+        or 'Against past years for the date'
+    count = below or len(ranked)
+    if below:
+        state = 'much below normal' if much == below else 'below normal'
+    elif above == len(ranked):
+        state = 'above normal'
+    else:
+        state = ('at normal flow' if view == 'flow' else f'in {"its" if count == 1 else "their"} normal range') + (' or higher' if above else '')
+    who = f'{all_of(count, many)} are' if count == len(mine) else f'{count} of {len(mine)} {many} {is_are(count)}'
+    return f'{who} {state}', sub
 
 
 def load_data(base):
     names = {'meta': 'meta.json', 'places': 'places.json', 'panels': 'panels.json', 'legend': 'legend.json',
              'gages': 'gages.geojson', 'wells': 'wells.geojson', 'chart': 'chart.json',
-             'counties': 'counties.geojson', 'eddi': 'views/eddi.geojson', 'dcast': 'views/dcast.geojson',
-             'res': 'views/res.geojson', 'plan': 'views/plan.json', 'rare': 'views/rare.json',
+             'dcast': 'views/dcast.geojson', 'res': 'views/res.geojson', 'dock_res': 'dock/res.json', 'plan': 'views/plan.json', 'rare': 'views/rare.json',
              'reports': 'views/reports.geojson'}
-    data = {key: fetch(base, path) for key, path in names.items()}
-    data['county'] = {f['properties']['fips']: f for f in data['counties']['features']}
-    return data
+    return {key: fetch(base, path) for key, path in names.items()}
 
 
 # ---------------------------------------------------------------------------------------------- the page
@@ -382,7 +400,7 @@ def hash_for(meta, view, fips, extra=''):
 
 
 def kicker_of(data, view, fips):
-    date = view_date(data, view)
+    date = '' if view == 'pdsi' else view_date(data, view)      # its headline is a month's, the map is newer
     return f'{data["places"][fips]["county_name"]} · {KICKER[view]}' + (f', {date}' if date else '')
 
 
@@ -416,16 +434,6 @@ def test_every_view(c, page, data, table):
                 lines = pipeline_lines(data, fips)
                 hero = read_hero(page, 'pipeline', lines)
                 c.check(f'{where}: keeps the pipeline headline', hero and hero['lines'] == lines, hero)
-            elif want[0] == 'share':
-                _, share, name, sub = want
-                hero = read_hero(page, view)
-                head = hero['lines'][1] if hero else ''
-                m = re.match(r'^(\d+)% of (.+) has high evaporative demand$', head)
-                limit = 1 if fips == STATEWIDE else 2
-                c.check(f'{where}: share within {limit} point(s) of the equal-area value {share:.1f}%',
-                        bool(m) and m.group(2) == name and abs(int(m.group(1)) - share) <= limit + 0.5, head)
-                c.check(f'{where}: short line and subline', hero and hero['lines'][0] == kicker_of(data, view, fips)
-                        and hero['lines'][2] == sub, hero)
             else:
                 lines = [kicker_of(data, view, fips), want[0], want[1]]
                 hero = read_hero(page, view, lines)
@@ -435,6 +443,54 @@ def test_every_view(c, page, data, table):
             text = ' '.join(hero['lines']) if hero else ''
             c.check(f'{where}: no em dash and no NaN/null/undefined/None in the headline',
                     '\u2014' not in text and not re.search(r'\b(NaN|undefined|null|None)\b', text), text)
+
+
+def check_lab(c, lab_page, data, views, where):
+    """Every view's three lines for Missouri and all 115 counties, in the chart lab. Returns {(view, fips): lines}."""
+    lines_of = {}
+    for view in views:
+        wrong = []
+        for fips in data['places']:
+            want = expected(data, view, fips)
+            lines = lab_page.evaluate('([v, f]) => window.lab.headline(v, f)', [view, fips])
+            lines_of[(view, fips)] = lines
+            whole = pipeline_lines(data, fips) if want is None else [kicker_of(data, view, fips), want[0], want[1]]
+            if lines != whole or re.search(r'\u2014|\b(NaN|undefined|null|None)\b', ' '.join(lines)):
+                wrong.append((fips, lines, whole))
+        c.check(f'{where}{view}: the headline of Missouri and {len(data["places"]) - 1} counties', not wrong,
+                f'{len(wrong)} differ, such as {wrong[:2]}')
+    return lines_of
+
+
+def test_in_the_lab(c, browser, base, data):
+    """All places without the map; the well levels' headline against the title of its chart; an outlook over a month's end."""
+    page = open_lab(browser, base)
+    lines_of = check_lab(c, page, data, [b['key'] for b in data['meta']['view_buttons']], '')
+    opposite = []
+    for fips in data['places']:
+        head = lines_of[('wlvl', fips)][1]
+        title = page.evaluate('(f) => window.lab.build("wlvl", f)', fips)['title']
+        # "below normal" in the title is the map's class. A distance below the usual level alone is not.
+        if fips != STATEWIDE and 'below normal' in title and 'below normal' not in head:
+            opposite.append((fips, head, title))
+    c.check('well levels: no chart title says below normal where the headline does not', not opposite, opposite[:3])
+    page.context.close()
+
+    # The same data on a day when every outlook period runs over the end of a month ("Jan 28-Feb 1").
+    swap = {}
+    for view in ('c610p', 'c814p', 'haz'):
+        swap[re.search(DAY, legend_head(data, view)[0]).group(0)] = f'Jan {27 + len(swap)}-Feb {1 + len(swap)}'
+    def moved(text):
+        return re.sub('|'.join(map(re.escape, swap)), lambda m: swap[m.group(0)], text)
+    late = {**data, **{k: json.loads(moved(json.dumps(data[k], ensure_ascii=False))) for k in ('legend', 'panels')}}
+    context = browser.new_context()
+    for key in ('legend', 'panels'):
+        context.route(f'**/data/{key}.json', lambda route, _, key=key: route.fulfill(content_type='application/json', body=json.dumps(late[key])))
+    page = open_lab(browser, base, context=context)
+    lines_of = check_lab(c, page, late, ['c610p', 'c814p', 'c610t', 'c814t', 'haz'], 'over the end of a month: ')
+    lost = [(k, v) for k, v in lines_of.items() if 'No value' in v[1] and 'No value' not in expected(data, *k)[0]]
+    c.check('over the end of a month: every place with an outlook keeps its headline', not lost, lost[:3])
+    context.close()
 
 
 def words_of(html_text):
@@ -499,13 +555,16 @@ def test_paragraph(c, page, data):
                     f'{rain.group(1)}% of normal' in heads['p30'], heads['p30'])
         if re.search(r'no streamgage', take, re.I):
             c.check(f'{fips}: "no streamgage" in both', heads['flow'].startswith('No streamgage'), heads['flow'])
-        wells = re.search(r'(\d+) of (\d+) wells are (much )?below normal', take)
+        wells = re.search(r'(\d+) of (\d+) wells? (?:is|are) (much )?below normal', take)
         if wells and fips != STATEWIDE:
+            # "All 3 wells are much below normal", "1 of 2 wells is below normal", "2 of them much below normal".
             part, whole, much = wells.groups()
-            ok = re.match(rf'^\d+ of {whole} wells? (is|are) below normal$', heads['wlvl']) and (
-                f'{part} much below normal' in subs['wlvl'] if much else heads['wlvl'].startswith(f'{part} of'))
-            c.check(f'{fips}: wells below normal agree with the paragraph ({wells.group(0)})', bool(ok),
-                    f'{heads["wlvl"]} / {subs["wlvl"]}')
+            head, sub = heads['wlvl'], subs['wlvl']
+            counted = re.match(r'(\d+) of', head)
+            count = counted.group(1) if counted else '1' if 'one well' in head else whole
+            ok = count == part if much is None or 'much below normal' in head else f'{part} of them much below normal' in sub
+            c.check(f'{fips}: wells below normal agree with the paragraph ({wells.group(0)})', 'below normal' in head and ok,
+                    f'{head} / {sub}')
 
 
 def test_back_to_dm(c, page, data):
@@ -609,6 +668,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--base', default='http://127.0.0.1:8822/', help='address of the served site')
     parser.add_argument('--out', default='ui-shots-headline', help='folder for the screenshots')
+    parser.add_argument('--part', choices=['words', 'page'], help='only the lab without the map, or only the real page')
     args = parser.parse_args()
     base = args.base if args.base.endswith('/') else args.base + '/'
     os.makedirs(args.out, exist_ok=True)
@@ -618,15 +678,17 @@ def main():
     data = load_data(base)
     with sync_playwright() as playwright:
         browser = launch(playwright)
-        page = new_page(browser, VIEWPORTS[0][1], errors)
-        page.set_default_timeout(120000)
-        open_slowly(page, base, '#topic=Drought&view=dm')
-        steps = [lambda: test_every_view(c, page, data, table),
-                 lambda: test_paragraph(c, page, data),
-                 lambda: test_back_to_dm(c, page, data),
-                 lambda: test_dcast_week(c, page, data)]
-        steps += [lambda: test_missing_files(c, browser, base, data)]
-        steps += [lambda n=n, v=v: test_fit(c, browser, base, args.out, errors, n, v, data) for n, v in VIEWPORTS]
+        steps = [] if args.part == 'page' else [lambda: test_in_the_lab(c, browser, base, data)]
+        if args.part != 'words':
+            page = new_page(browser, VIEWPORTS[0][1], errors)
+            page.set_default_timeout(120000)
+            open_slowly(page, base, '#topic=Drought&view=dm')
+            steps += [lambda: test_every_view(c, page, data, table),
+                      lambda: test_paragraph(c, page, data),
+                      lambda: test_back_to_dm(c, page, data),
+                      lambda: test_dcast_week(c, page, data),
+                      lambda: test_missing_files(c, browser, base, data)]
+            steps += [lambda n=n, v=v: test_fit(c, browser, base, args.out, errors, n, v, data) for n, v in VIEWPORTS]
         for step in steps:
             try:
                 step()

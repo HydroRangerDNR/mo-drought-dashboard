@@ -39,7 +39,7 @@ export async function loadDockChart(place) {
 }
 
 // The chart of a place: what build() of its module returns (README.md), with the shared parts added to its config.
-// { empty } for a sentence in place of a chart, null when the module has no chart for the view.
+// { empty } for a sentence in place of a chart.
 export function buildDockChart(loaded, place) {
   const spec = loaded.module.build(place, loaded.data);
   if (!spec || !spec.config) {
@@ -252,6 +252,7 @@ function showTip({ chart, tooltip }) {
   }
   box.replaceChildren(...(title.textContent ? [title] : []), ...lines);
   box.hidden = false;
+  box.style.left = '0';   // measured at its full width, not squeezed against the window's edge by its last place
   const canvas = chart.canvas.getBoundingClientRect();
   const x = canvas.left + tooltip.caretX;
   const y = canvas.top + Math.max(chart.chartArea.top, Math.min(tooltip.caretY, chart.chartArea.bottom));

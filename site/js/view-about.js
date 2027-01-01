@@ -7,6 +7,11 @@ const ODDS = 'When there is no signal, below, near and above normal have the sam
 const CLICK_WELL = 'Click a well for its charts. The same click selects its county.';
 
 const ABOUT = {
+  // Better or worse, a mode of the Drought Monitor view with a map of its own.
+  change: ['Each county\'s Drought Monitor category in the week you pick, compared with the latest map. Blue-green counties '
+    + 'got better, brown ones worse, gray ones stayed the same.',
+  'A step is one category: no drought, then D0 to D4. A county counts at the worst category that, with anything worse, covers '
+    + '10% or more of it.'],
   dm: ['Drought experts draw the U.S. Drought Monitor every week from rain, soil, stream and other data.',
     'A county is named by the worst category that, with anything worse, covers 10% or more of it.'],
   soil: ['How wet the top 100 cm of soil (about 3 feet) is, compared with the same date in past years.',
@@ -54,6 +59,7 @@ const ABOUT = {
 };
 const FOR_EVERY_VIEW = 'For awareness only. Data are provisional. Sources and dates: menu at top right.';
 
+// view: the map view, or 'change' while Better or worse is on.
 export function drawAbout(view) {
   document.getElementById('sidebar-note').replaceChildren(...[...(ABOUT[view] || []), FOR_EVERY_VIEW].map((text) => {
     const line = document.createElement('p');

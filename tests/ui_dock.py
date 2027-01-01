@@ -223,6 +223,7 @@ def check_dock(c, browser, lab_browser, base, meta, only, out):
 
     check_about_and_glance(c, page, buttons)
     page.context.close()
+    check_low_window(c, browser, base, buttons, errors)
 
     # Fast changes of view, with files that arrive late and out of order.
     page = open_without_map(browser, base, '#topic=Drought&view=dm', errors, slow='data/(dock|charts|views)')
@@ -309,6 +310,31 @@ def check_dock(c, browser, lab_browser, base, meta, only, out):
     page.context.close()
     lab_page.context.close()
     c.check('dock: no page errors', not errors, errors[:4])
+
+
+# How many lines of the story card's paragraph show above the card's bottom fade, and how many it has.
+LINES = '''const card = document.getElementById("story-card").getBoundingClientRect();
+  const words = document.createRange(); words.selectNodeContents(document.querySelector("#take > div"));
+  const ends = [...new Set([...words.getClientRects()].map((r) => Math.round(r.bottom)))];
+  const more = document.getElementById("story-card").classList.contains("has-more");
+  return { shown: ends.filter((y) => y <= card.bottom - (more ? 14 : 0)).length, lines: ends.length,
+           legend: document.getElementById("legend").getBoundingClientRect().bottom <= card.bottom };'''
+
+
+def check_low_window(c, browser, base, buttons, errors):
+    """In a low laptop window every legend is whole and the paragraph under it starts to show: two lines, or all of it."""
+    page = open_without_map(browser, base, '#topic=Drought&view=dm', errors, viewport={'width': 1280, 'height': 650})
+    hidden = []
+    for fips in (STATEWIDE, CALLAWAY):
+        for b in buttons:
+            show(page, topic=b['topic'], view=b['key'], fips=fips)
+            settle(page)
+            page.wait_for_timeout(60)
+            now = js(page, LINES)
+            if not now['legend'] or now['shown'] < min(2, now['lines']):
+                hidden.append((b['key'], fips, now))
+    c.check('1280 x 650: every view shows its whole legend and the start of its paragraph', not hidden, hidden[:5])
+    page.context.close()
 
 
 GLANCE = '''const b = document.getElementById("county-glance"); if (!b) return null;

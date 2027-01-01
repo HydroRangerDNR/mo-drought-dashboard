@@ -4,9 +4,9 @@
 It checks, against the data files read here on their own (dm_weekly.json, places.json, panels.json, meta.json):
 "Most severe now, past 12 months" on the Drought Monitor view statewide (the six counties, their order, every strip
 color of every week, a click picks the county), that the list is absent for a county, on other views and while Better or
-worse is on; a county picked from the keyboard leaves the focus on "All of Missouri", not the page; the row reworded
-as mock-up v4 has it ("Counties since 4 weeks ago | 83 better, 0 worse" from "... | 0 / 83", the pipeline's words kept
-as the tooltip); the notes folded under "About this map" (closed at first; opened, they are about the view on screen); that the card's feature
+worse is on; a county picked from the keyboard leaves the focus on "All of Missouri", not the page; the row of counties
+that got better and worse, counted by category as Better or worse counts it ("Category change in 4 weeks | 72 counties
+better, none worse"); the notes folded under "About this map" (closed at first; opened, they are about the view on screen); that the card's feature
 blocks come in the fixed order (view blocks first, right after the page's numbers); the fit at 1440x900, 1280x650 and
 390x844; no NaN, null, undefined or None on screen and no console errors. Screenshots go to --out.
 
@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import time
+from datetime import date, timedelta
 from html.parser import HTMLParser
 
 from playwright.sync_api import sync_playwright
@@ -51,9 +52,6 @@ ORDER = '''
 
 ROWS = '''
   return [...document.querySelectorAll("#nums tr")].map((r) => [...r.cells].map((c) => c.textContent.trim()));'''
-
-TIPS = '''
-  return [...document.querySelectorAll("#nums tr")].map((r) => [...r.cells].map((c) => c.title));'''
 
 FOCUS = '''
   const a = document.activeElement;
@@ -161,17 +159,19 @@ def test_row(c, page, base, data):
     parser.feed(html)
     text = ' '.join(parser.parts)
     m = re.search(r'Counties worse / better than (\d+) weeks ago\s+(\d+) / (\d+)', text)
-    if not m:
-        c.check('row: the pipeline row is not in panels.json today, so nothing is rewritten',
-                not any(r and r[0].startswith('Counties since') for r in rows), rows)
+    weekly = data['weekly']
+    last = date.fromisoformat(weekly['weeks'][-1])
+    then = (last - timedelta(weeks=int(m.group(1)))).isoformat() if m else None
+    if then not in weekly['weeks']:
+        c.check('row: without the pipeline\'s row, or that week in dm_weekly.json, nothing is rewritten',
+                not any(r and r[0].startswith('Category change') for r in rows), rows)
         return
-    weeks, worse, better = m.groups()
-    want = [f'Counties since {weeks} weeks ago', f'{better} better, {worse} worse']
-    c.check(f'row: "{worse} / {better}" reads as mock-up v4 words it, "{want[0]} | {want[1]}"', want in rows, rows)
-    pipeline_words = f'Counties worse / better than {weeks} weeks ago: {worse} / {better}'
-    tips = js(page, TIPS)
-    c.check('row: the pipeline\'s own words stay available as the tooltip of both cells',
-            [pipeline_words, pipeline_words] in tips, tips)
+    at = weekly['weeks'].index(then)
+    steps = [w[-1] - w[at] for w in weekly['county_worst'].values() if None not in (w[-1], w[at])]
+    better, worse = sum(s < 0 for s in steps), sum(s > 0 for s in steps)
+    counties = 'No county' if not better else '1 county' if better == 1 else f'{better} counties'
+    want = [f'Category change in {m.group(1)} weeks', f'{counties} better, {worse or "none"} worse']
+    c.check(f'row: counted by category, as Better or worse counts ("{want[0]} | {want[1]}")', want in rows, rows)
     # Only the Drought Monitor view has the row (each other view's numbers are about its own dataset); coming back to it
     # draws the numbers again.
     page.evaluate('() => { location.hash = "#topic=Drought&view=soil"; }')

@@ -61,12 +61,13 @@ def check_tanks(c, lab, base, points):
     wrong = []
     for point in points:
         props = point['properties']
-        lake = fetch(base, f"reservoirs/{props['id']}.json")
-        daily, row = lake['daily'], rows[props['name']]
-        if row['level, ft above sea level'] is None:       # its gauge has been silent for days
+        row = rows[props['name']]
+        if row['level, ft above sea level'] is None:       # its gauge has been silent for days, or it could not be downloaded
             if not props['hover_line'].endswith('Not available'):
                 wrong.append((props['id'], props['hover_line'], row))
             continue
+        lake = fetch(base, f"reservoirs/{props['id']}.json")
+        daily = lake['daily']
         pool = last(daily['pool'])
         same = [abs(row['level, ft above sea level'] - pool) <= 0.011,
                 row['change in 7 days, ft'] == lake['latest']['change_7_days']]
@@ -120,8 +121,9 @@ def expected_title(name, daily, today):
 
 
 def check_counties(c, lab, base, points):
-    files = {p['properties']['name']: fetch(base, f"reservoirs/{p['properties']['id']}.json") for p in points}
     dock = fetch(base, 'dock/res.json')
+    files = {p['properties']['name']: fetch(base, f"reservoirs/{p['properties']['id']}.json") for p in points
+             if p['properties']['id'] in dock['days']}       # the lakes with a recent reading
     names_of = {lake['id']: lake['name'] for lake in dock['lakes']}
     wrong, titles = [], 0
     for fips, entry in dock['counties'].items():

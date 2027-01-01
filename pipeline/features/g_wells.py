@@ -19,6 +19,7 @@ TREND_MIN_VALUES = 15       # ... and needs at least 15 daily levels in them
 USUAL_MIN_YEARS = 5         # years needed to say what is usual for a date (the notebook's rule for "normal")
 REGION_MIN_WELLS = 5        # a part of the state with fewer wells is not called worst or best
 FAR_FT = 20                 # "20 feet or more below usual" in the numbers and the chart's title
+TITLE_NAME = 50             # letters of a well's name that leave room for the rest of a chart's title (95 letters)
 SWINGS_FT = 10              # a well this far from its usual level and still "Normal" gets a line that says why
 END_DAYS = 3                # feet moved in 30 days: the average of the last 3 days against the average of the first 3
 WELL_ORDER = sorted(WELLS, key=lambda w: (not is_num(w["ft"]), w["ft"] if is_num(w["ft"]) else 0, w["name"]))
@@ -236,7 +237,7 @@ def county_file(place):
         return {"wells": len(wells), "well": None, "nearest": near[0][1]["site_no"] if near else None}
     f = WELL_FACTS[w["site_id"]]
     return {"wells": len(wells), "nearest": None,
-            "well": {"site_no": w["site_no"], "name": well_named(w), "date": w["date"], "ft": w["ft"],
+            "well": {"site_no": w["site_no"], "name": report_trimmed(well_named(w), TITLE_NAME), "date": w["date"], "ft": w["ft"],
                      "level": percentile_class(w["pctl"]), "range_end": range_end(w), "levels_to": f["levels_to"],
                      "threshold": round(f["threshold"], 2) if WELL_HISTORY else None, "steps": [s for s in f["steps"] if s]},
             **{key: f["daily"][key] for key in ("start", "values", "p25", "p50", "p75")}}

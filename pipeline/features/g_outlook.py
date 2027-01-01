@@ -270,11 +270,13 @@ def row_text(place, view):
 
 
 def area_word(fips_list):
-    """Where in the state a set of counties is: 'north' or 'south' for a large group on one side, else the notebook's
-    region words ('northwest', 'south-central'). region_name takes the middle of a group, which for the whole northern half is
-    "north-central"."""
-    if len(fips_list) >= 30:
-        lat, lon = (mean_of([BY_FIPS[f][k] for f in fips_list]) - mean_of([c[k] for c in COUNTIES]) for k in ("cy", "cx"))
+    """Where in the state a set of counties is: 'north' or 'south' for a group on one side that is large or reaches most of the
+    way across, else the notebook's region words ('northwest', 'south-central'). region_name takes the middle of a group, which
+    for a strip along the whole southern border is "south-central"."""
+    here = [BY_FIPS[f] for f in fips_list]
+    wide = lambda places, k: max(c[k] for c in places) - min(c[k] for c in places)      # noqa: E731
+    if len(here) >= 30 or any(wide(here, k) > 0.6 * wide(COUNTIES, k) for k in ("cx", "cy")):
+        lat, lon = (mean_of([c[k] for c in here]) - mean_of([c[k] for c in COUNTIES]) for k in ("cy", "cx"))
         if max(abs(lat), abs(lon)) >= 0.5:
             return ("north" if lat > 0 else "south") if abs(lat) >= abs(lon) else ("east" if lon > 0 else "west")
     return region_name(fips_list).removesuffix(" Missouri")

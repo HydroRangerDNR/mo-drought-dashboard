@@ -49,7 +49,7 @@ function flowText(q) {
 
 // "Gasconade River at Jerome" -> "Gasconade River".
 function riverOf(name) {
-  return name.split(/ (?:at|near|above|below|ab) /i)[0];
+  return name.split(/ (?:at|near|above|below|ab|bl) /i)[0];
 }
 
 // "is much below normal", "is normal for the date".

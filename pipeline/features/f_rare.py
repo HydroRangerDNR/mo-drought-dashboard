@@ -340,7 +340,7 @@ def rare_history_latest():
 
 add_view("Drought", RARE_VIEW, "How rare is this", "counties", classes=RARE_CLASSES, after="eddi", module="rare")
 add_file(f"views/{RARE_VIEW}.json", rare_view_file())
-# Without NOAA's history there is no chart of its own, so the view keeps the Drought topic's chart and its lines.
+# Without NOAA's history the chart says that there is none.
 # The numbers are g_palmer.py's (rare_card).
 add_view_panels(RARE_VIEW, lambda place: "", chart_title=rare_chart_title if RARE_MONTH else None,
                 chart_note=(lambda place: RARE_CHART_NOTE) if RARE_MONTH else None)

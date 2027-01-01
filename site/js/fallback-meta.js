@@ -25,13 +25,6 @@ export const FALLBACK_META = {
     { topic: 'Outlook', key: 'c814t', label: 'Temperature, 8-14 days' },
     { topic: 'Outlook', key: 'haz', label: 'Hazards, 3-7 days' },
   ],
-  chart_topic_data: {
-    Drought: 'Drought',
-    Rain: 'Rain',
-    Streams: 'Streams',
-    Groundwater: 'Groundwater',
-    Outlook: 'Drought',
-  },
   site_classes: [
     { color: '#8C510A', label: 'Much below normal' },
     { color: '#D8B365', label: 'Below normal' },

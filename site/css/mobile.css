@@ -698,6 +698,13 @@
   .map-card {
     grid-template-columns: repeat(4, 44px);
   }
+
+  /* The forecast week's slider has no room beside them: dragging along the chart sets the week here. The keyboard still
+     reaches the slider, and it shows while it has the focus. */
+  .dcast-week:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 /* Phones held sideways and browsers zoomed to 200% or more: too short for the cards and the map in one screen, so the

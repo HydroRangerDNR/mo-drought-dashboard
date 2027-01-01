@@ -6,8 +6,8 @@
 #   qpf  how much is coming, when, is it enough?  chart: dock/qpf.json, the forecast by day and a normal week
 #
 # The map and the cards show rain from the National Weather Service (NWS), so the charts do too: its daily files, added up,
-# give the map's own 7-day, 30-day and 120-day numbers (checked in pipeline/tests/test_dock_rain.py). (The weekly history
-# in chart.json is PRISM's, a second estimate that can differ from the map by 50 points in a county, so it is not used.)
+# give the map's own 7-day, 30-day and 120-day numbers (checked in pipeline/tests/test_dock_rain.py). PRISM's history, which
+# the notebook's chart used, is a second estimate that can differ from the map by 50 points in a county.
 # A rain day runs from 12:00 UTC to 12:00 UTC (6 AM to 6 AM Central standard time). The NWS names it after the morning it
 # ends. The charts and words name it after the day it starts, because 18 of its 24 hours fall on that date: rain "on Dec
 # 22" fell between 6 AM Dec 22 and 6 AM Dec 23.

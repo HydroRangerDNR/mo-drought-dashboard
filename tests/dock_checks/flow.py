@@ -200,7 +200,7 @@ POINT = '''const c = window.chartNow; const box = c.canvas.getBoundingClientRect
     look(); });'''
 
 
-def check_pointing(c, lab, gages):
+def check_pointing(c, lab, base, gages):
     lab.draw('flow', '29000')
     dot = lab.js(DOTS)[0]
     tip = lab.js(POINT % (dot['px'], dot['py']))
@@ -209,6 +209,8 @@ def check_pointing(c, lab, gages):
     strip = lab.js('''const c = window.chartNow; const i = c.data.datasets.findIndex((d) => d.xAxisID === "strip");
       return i < 0 ? [] : c.getDatasetMeta(i).data.map((d, k) => ({ x: d.x, y: d.y, name: c.data.datasets[i].data[k].gage.name }));''')
     here = [g['site_name'] for g in gages if g['fips'] == JASPER and g['pctl'] is not None]
+    if len(here) < 2 or not fetch(base, f'dock/flow/{JASPER}.json')['featured']:      # too few today, or no year of daily flow
+        here = []
     c.check('flow: the strip at the right has every ranked streamgage of the county',
             sorted(s['name'] for s in strip) == sorted(here), strip)
     if strip:
@@ -233,4 +235,4 @@ def check(c, lab, base):
     check_state(c, lab, gages, {k['label']: k['color'] for k in meta['site_classes']})
     check_rank_words(c, lab, gages)
     check_counties(c, lab, base, gages, points, counties)
-    check_pointing(c, lab, gages)
+    check_pointing(c, lab, base, gages)

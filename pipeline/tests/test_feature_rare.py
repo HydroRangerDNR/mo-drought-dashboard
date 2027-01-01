@@ -53,7 +53,10 @@ class HowRareIsThis(unittest.TestCase):
         self.assertEqual([c for c, _ in self.view["classes"]], CLASS_COLORS)
         self.assertEqual(len(self.view["fips"]), 115)
         classed = [c for c in self.view["fips"].values() if c is not None]
-        self.assertGreaterEqual(len(classed), 100, "most counties should have a rank")
+        if self.chart is None:
+            self.assertFalse(classed, "no county can have a rank without NOAA's history")
+        else:
+            self.assertGreaterEqual(len(classed), 100, "most counties should have a rank")
         self.assertTrue(all(0 <= c < len(CLASS_COLORS) for c in classed))
 
     def test_every_place_has_the_panel(self):
@@ -62,7 +65,8 @@ class HowRareIsThis(unittest.TestCase):
             text = plain(row["nums_html"])
             self.assertIn("How rare is this", text, fips)
             self.assertIsNone(BAD_TEXT.search(text), f"{fips}: {BAD_TEXT.search(text)}")
-        self.assertIn("NOAA statewide Palmer index", plain(self.panels[STATEWIDE][VIEW]["chart_title_html"]))
+        if self.chart is not None:
+            self.assertIn("NOAA statewide Palmer index", plain(self.panels[STATEWIDE][VIEW]["chart_title_html"]))
 
     def test_legend_and_sources(self):
         legend = plain(load("legend.json")[VIEW])

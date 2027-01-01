@@ -106,6 +106,8 @@ class PalmerViews(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         record = load("charts/rare_palmer.json")
+        if not record["weeks"]:
+            raise unittest.SkipTest("no long record: NOAA did not answer and nothing was saved")
         cls.months = [w[:7] for w in record["weeks"]]
         cls.record = {f: p["Palmer index"] for f, p in record["places"].items()}
         cls.chart, cls.rare = load("dock/pdsi.json"), load("dock/rare.json")

@@ -86,6 +86,8 @@ def check(c, lab, base):
         check_weeks(c, facts, wells, hydro)
     else:                                       # USGS gave no daily levels or no long record
         c.check("wtr: without past weeks the chart says so", "not available" in facts["empty"], facts)
+    if not wells:                               # USGS did not answer and nothing was saved
+        return
     check_counties(c, lab, base, wells, counties, hydro, facts)
 
 

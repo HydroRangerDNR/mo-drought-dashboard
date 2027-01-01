@@ -221,3 +221,14 @@ add_source(("dm_compare",), "Past Drought Monitor maps (Compare)",
            "Nebraska-Lincoln), U.S. Department of Agriculture, National Oceanic and Atmospheric Administration",
            "Weekly", compare_latest)
 log(f"Prepared {len(COMPARE_WRITTEN)} past Drought Monitor maps for Compare.")
+
+
+# ---------------------------------------------------------------- this week's map in a wet spell
+# When no dry area touches Missouri or the 40 miles around it, as for months in 2010, 2016, 2019 and 2020, the notebook's
+# fetch_dm_map takes the empty map for incomplete data and keeps the last one that had areas: drought that is over. When the
+# week's statistics say that none of Missouri is dry, the empty map is right, and it is shown.
+_dm_map = FETCHED.get("dm_map") or {}
+if "no Drought Monitor areas near Missouri" in (_dm_map.get("detail") or "") and (DM_STATE.get(DM_NOW) or [0])[0] >= 99.95:
+    RESULTS["dm_map"], FETCHED["dm_map"] = {"areas": []}, None
+    save_cache("source_dm_map.json", RESULTS["dm_map"])
+    log("OK    Drought Monitor map areas: none near Missouri this week.")

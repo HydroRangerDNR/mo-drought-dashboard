@@ -63,6 +63,9 @@ def check(c, lab, base):
     ranked = {w["site_no"]: w for w in wells if w["ft"] is not None}
 
     facts = lab.build("wlvl")
+    if not facts["drawn"]:                      # USGS did not answer and nothing was saved
+        c.check("wlvl: without wells the chart says so", not ranked and "not available" in facts["empty"], facts)
+        return
     rows = facts["table"]["rows"]
     c.check("wlvl: every ranked well of the map is one stem", sorted(r[0] for r in rows) == sorted(ranked), (len(rows), len(ranked)))
     wrong = [r for r in rows if r[1:] != [ranked[r[0]]["site_name"], names[ranked[r[0]]["fips"]], ranked[r[0]]["ft"], ranked[r[0]]["level_class"]]]

@@ -138,6 +138,8 @@ TICKS = '''const s = window.chartNow.scales.y;
 
 def check_counties(c, lab, base, gages, points, counties):
     wrong_year, wrong_gage, wrong_near, no_name, bad_scale = [], [], [], [], []
+    # Streamgages whose usual flow is not on file for the date: which of two equally low ones is larger is then unknown.
+    unsized = {g['site_no'] for g in fetch(base, 'dock/flow.json')['gages'] if g['usual'] is None}
     for county in counties:
         fips = county['fips']
         spec = lab.build('flow', fips)
@@ -149,7 +151,7 @@ def check_counties(c, lab, base, gages, points, counties):
             tied = [g for g in rated if g['pctl'] == lowest]
             most = max(on_day(years[g['site_no']], 'p50', g) or 0 for g in tied)
             shown = [g for g in tied if spec['title'].startswith(g['site_name'].split(',')[0] + ' ')
-                     and (on_day(years[g['site_no']], 'p50', g) or 0) == most]
+                     and (unsized & {t['site_no'] for t in tied} or (on_day(years[g['site_no']], 'p50', g) or 0) == most)]
             if not shown:
                 wrong_gage.append((county['county'], spec['title']))
                 continue

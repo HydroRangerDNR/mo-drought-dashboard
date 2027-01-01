@@ -102,8 +102,9 @@ class DaysWithoutData(unittest.TestCase):
     """The services are late, down or skip a day now and then; the charts must live with it."""
     today = dt.date(2026, 12, 31)
 
-    def download(self, missing=(), kept=None):
-        """fetch_rain_daily with files made here, all but the missing days; also the days it asked for."""
+    def download(self, missing=(), kept=None, saved=None):
+        """fetch_rain_daily with files made here, all but the missing days; also the days it asked for. kept: the source's
+        last good copy. saved: a dict that takes what the download saves for the next run."""
         asked = []
 
         def http_get(url, **_):
@@ -123,7 +124,9 @@ class DaysWithoutData(unittest.TestCase):
             return out
         import time
         fetch, = functions("fetch_rain_daily", TODAY=self.today, http_get=http_get, parallel=parallel, NOAA_TIMEOUT=1, time=time,
-                           load_cache=lambda name: kept, log=lambda text: None, rain_cell=lambda lon, lat: (0, 0),
+                           load_cache=lambda name: kept if name == "source_rain_daily.json" else saved,
+                           save_cache=lambda name, obj: saved is not None and saved.update(obj), DAILY_PART="rain_daily_part.json",
+                           log=lambda text: None, rain_cell=lambda lon, lat: (0, 0),
                            geotiff_values=lambda data, bands, cells: [[0.2] * len(cells), [0.1] * len(cells)])
         return fetch([{"fips": "29001", "samples": [(-92, 40)]}])["days"], asked
 
@@ -137,6 +140,19 @@ class DaysWithoutData(unittest.TestCase):
     def test_many_days_missing_keeps_the_saved_copy(self):
         with self.assertRaises(RuntimeError):
             self.download(missing=[self.today - dt.timedelta(n) for n in range(20, 31)])
+
+    def test_a_first_run_that_runs_out_of_time_goes_on_the_next_day(self):
+        saved = {}
+        with self.assertRaises(RuntimeError):
+            self.download(missing=[self.today - dt.timedelta(n) for n in range(61, 400)], saved=saved)
+        self.assertEqual(len(saved["days"]), 61)
+        days, asked = self.download(saved=saved)
+        self.assertEqual((len(days), len(asked)), (390, 390 - 61 + 10))           # only the newest 10 are asked for again
+
+    def test_yesterday_not_published_yet(self):
+        yesterday = self.today - dt.timedelta(1)
+        days, _ = self.download(missing=[yesterday])
+        self.assertEqual(max(d for d in days if d < self.today.isoformat()), "2026-12-29")
 
     def test_saved_days_are_kept_and_new_ones_asked_again(self):
         kept = {"days": {(self.today - dt.timedelta(n)).isoformat(): "saved" for n in range(1, 395)}}

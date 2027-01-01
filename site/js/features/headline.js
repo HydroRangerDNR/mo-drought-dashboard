@@ -347,7 +347,8 @@ async function wtr(p) {
     : first.said === TREND_SAID.Steady ? countOf(first.n, wells.length, 'well', first.said)
       : `${plural(first.n, 'well')} ${verb} ${first.said}${rest[0] && rest[0].said === 'falling' ? `, ${rest[0].n} falling` : ''}`;
   const steady = first.said === TREND_SAID.Steady ? 0 : number('Steady');
-  return { head, sub: [during, steady ? `${steady} steady` : '', unknown ? `${unknown} without enough data` : ''].filter(Boolean).join(', ') };
+  const others = [during, steady ? `${steady} steady` : '', unknown ? `${unknown} without enough data` : ''];
+  return { head, sub: others.filter(Boolean).join(', ') };
 }
 
 // The River DroughtCast week the map shows (droughtcast.js keeps it in the address as week=1..13; week 1 otherwise).

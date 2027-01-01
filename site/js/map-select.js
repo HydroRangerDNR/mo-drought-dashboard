@@ -8,9 +8,10 @@
 // selected county returns to statewide.
 // The map stays where the user left it on these clicks, with one exception: a picked county that lies under a card or a
 // button is moved just clear of it (keepPickedClear). On a desktop the pop-up lies over the data card (the right card),
-// as wide as it, and ends above the chart dock, so it covers neither the map's open area nor the chart; a cyan ring marks the clicked site while its pop-up is open, and a light white veil fades everything outside
-// the selected county. Otherwise only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons, the
-// Zoom to selection button, and a gentle pan after a search or "Use my location" when the place is not on screen.
+// as wide as it, and ends above the chart dock, so it covers neither the map's open area nor the chart; a cyan ring marks
+// the clicked site while its pop-up is open, and a light white veil fades everything outside the selected county.
+// Otherwise only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons, the Zoom to selection
+// button, and a gentle pan after a search or "Use my location" when the place is not on screen.
 // On a narrow map (a phone, under 600 px wide) the pop-up is a bottom sheet over the lower part of the map instead (at
 // most 45% of its height); so is it on a wider map when the data card's place would cover the clicked point. When the
 // clicked point would be under the sheet, the map moves up just far enough to show it above the sheet (a short, gentle
@@ -327,8 +328,9 @@ async function keepPickedClear() {
     const a = map.project([west, north]);
     const b = map.project([east, south]);
     // Where the county would be without the pan in effect.
-    want = clearingMove({ left: a.x - was.x - CLEAR_PX, top: a.y - was.y - CLEAR_PX, right: b.x - was.x + CLEAR_PX, bottom: b.y - was.y + CLEAR_PX },
-      openMap());
+    want = clearingMove({
+      left: a.x - was.x - CLEAR_PX, top: a.y - was.y - CLEAR_PX, right: b.x - was.x + CLEAR_PX, bottom: b.y - was.y + CLEAR_PX,
+    }, openMap());
   }
   const [x, y] = want;
   if (x === was.x && y === was.y) {

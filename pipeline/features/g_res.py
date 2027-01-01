@@ -32,7 +32,8 @@ def low_sentence():
     words, ids = next(area for area in LAKE_AREAS if low[0]["lake"]["id"] in area[1])
     tied = [n["lake"] for n in low if n["feet"] == low[0]["feet"]]
     if any(lake["id"] not in ids for lake in tied):      # equally low in two parts of the state
-        return f"The lowest lakes are {and_list([lake['short'] for lake in tied])}."
+        return (f"{len(tied)} lakes are equally low, in several parts of the state." if len(tied) > 3 else
+                f"The lowest lakes are {and_list([lake['short'] for lake in tied])}.")
     here = [n["lake"]["short"] for n in takewhile(lambda n: n["lake"]["id"] in ids, low)]
     return f"The lowest {'lake is' if len(here) == 1 else 'lakes are'} {words}: {and_list(here)}."
 

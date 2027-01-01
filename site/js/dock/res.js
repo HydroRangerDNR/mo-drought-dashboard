@@ -94,6 +94,8 @@ function wordsUnder(lake, brief, roomy) {
   return [lake.short, level, ...(roomy && change !== null ? [arrow] : [])];
 }
 
+const TIED_NAMED = 3;   // lakes equally low that the title names; more are counted
+
 // silent: the county's own lakes, when none has a recent reading. shown: how many lakes there is room for.
 function tanksTitle(place, file, { nearest, silent, shown }) {
   const lake = file.lakes[0];
@@ -113,7 +115,7 @@ function tanksTitle(place, file, { nearest, silent, shown }) {
   const compared = file.lakes.filter(({ feet }) => feet !== null);   // as many as the headline counts
   const tied = compared.filter(({ feet }) => feet === lake.feet);
   if (tied.length > 1) {
-    return `${andList(tied.map(({ short }) => short))} are the lowest: ${poolText(lake.feet)}`;
+    return `${tied.length > TIED_NAMED ? `${tied.length} lakes` : andList(tied.map(({ short }) => short))} are the lowest: ${poolText(lake.feet)}`;
   }
   const how = `${lake.full === null ? '' : `${fullText(lake)} and `}${poolText(lake.feet)}`;
   return shown < compared.length ? `The ${shown} lowest of ${compared.length} lakes. ${lake.name}: ${how}`

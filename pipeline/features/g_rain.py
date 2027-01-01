@@ -388,27 +388,35 @@ def ranked(key):
 NORMAL_IS = {"pn_30d": 100, "dep_120d": 0}     # the value that means normal
 
 
+def standing(key, fips):
+    """(counties with less rain for their normal, counties with exactly as much, all counties with a value)."""
+    values, mine = [v for v, _ in ranked(key)], RAIN[fips][key]
+    return sum(1 for v in values if v < mine), values.count(mine) - 1, len(values)
+
+
 def rain_rank(key, fips):
     """'8th driest' for a county with less rain than normal, '3rd wettest' for one with more, so the word never argues
-    with the county's number; None without a value."""
-    order = [f for _, f in ranked(key)]
-    if fips not in order:
+    with the county's number; 'Tied for driest' when others have the very same value, as after a month without any rain;
+    None without a value."""
+    if not is_num((RAIN.get(fips) or {}).get(key)):
         return None
-    n = order.index(fips) + 1
-    place, word = (n, "driest") if RAIN[fips][key] < NORMAL_IS[key] else (len(order) + 1 - n, "wettest")
-    return f"{ordinal(place)} {word}" if place > 1 else word.capitalize()
+    drier, tied, n = standing(key, fips)
+    place, word = (drier + 1, "driest") if RAIN[fips][key] < NORMAL_IS[key] else (n - drier - tied, "wettest")
+    rank = f"{ordinal(place)} {word}" if place > 1 else word
+    return f"Tied for {rank}" if tied else rank[0].upper() + rank[1:]
 
 
 def rank_sentence(key, fips):
     """'Compared with normal, the county is the 8th driest of the 115 counties.' The middle third gets no rank."""
-    order = [f for _, f in ranked(key)]
-    drier = order.index(fips)
-    if abs(drier + 0.5 - len(order) / 2) <= len(order) / 6:
-        return f"Compared with normal, the county is near the middle of the {len(order)} counties."
-    if (RAIN[fips][key] < NORMAL_IS[key]) != (drier < len(order) / 2):     # most counties are on its side of normal
-        return f"Compared with normal, {drier} of the {len(order)} counties are drier."
+    drier, tied, n = standing(key, fips)
+    if tied == n - 1:
+        return f"Compared with normal, all {n} counties are equal." if tied else ""
+    if abs(drier + (tied + 1) / 2 - n / 2) <= n / 6:
+        return f"Compared with normal, the county is near the middle of the {n} counties."
+    if (RAIN[fips][key] < NORMAL_IS[key]) != (drier < n / 2):     # most counties are on its side of normal
+        return f"Compared with normal, {drier} of the {n} counties are drier."
     rank = rain_rank(key, fips)
-    return f"Compared with normal, the county is the {rank[0].lower() + rank[1:]} of the {len(order)} counties."
+    return f"Compared with normal, the county is {'' if tied else 'the '}{rank[0].lower() + rank[1:]} of the {n} counties."
 
 
 def rank_rows(key, fips):
@@ -478,8 +486,12 @@ def p30_take(place):
     if place is None:
         dry = [f for v, f in whole_percents() if v < DRY]
         wet = [f for v, f in whole_percents() if v >= WETTER]
-        said.append(f"{counties_text(len(wet))} got at least {WETTER}% of normal rain and {len(dry)} got less than {DRY}%.")
-        where = mostly_in(dry)
+        n = len(whole_percents())
+        if n in (len(dry), len(wet)):
+            said.append(f"All {n} counties got {'less than' if dry else 'at least'} {DRY if dry else WETTER}% of normal rain.")
+        else:
+            said.append(f"{counties_text(len(wet))} got at least {WETTER}% of normal rain and {len(dry)} got less than {DRY}%.")
+        where = mostly_in(dry) if len(dry) < n else None
         if where and len(dry) >= 3:
             said.append(f"The drier ones are mostly in {where}.")
     if is_num(before):
@@ -655,8 +667,9 @@ def d120_hover(place):
 
 # ---------------------------------------------------------------- next 7 days
 def about_text(middle):
-    """A statewide forecast amount in the card's style: 'about 0.8 in'."""
-    return "under 0.05 in" if middle < 0.05 else f"about {middle:.1f} in"
+    """A statewide forecast amount in the card's style: 'about 0.8 in'. A half goes up, as in the chart's own words: 2.25,
+    when the whole state is in the band of 2 to 2.5 in, reads 2.3 in both."""
+    return "under 0.05 in" if middle < 0.05 else f"about {middle + 1e-9:.1f} in"
 
 
 def part_days(part):
@@ -742,10 +755,10 @@ def qpf_numbers(place):
     fips = fips_of(place)
     issued, week = result("forecast", "issued"), week_range(fips)
     label = f"Next 7 days, forecast issued {day_text(issued)}" if issued else "Next 7 days, forecast"
-    value = NA if not week else f"about {week[2]:.1f} in" if place is None else band_text(FORECAST[fips])
+    value = NA if not week else about_text(week[2]) if place is None else band_text(FORECAST[fips])
     rows = [(label, value, False), normal_row(week_mornings(), normal_ahead(fips, week_mornings()))]
     if place is not None and FORECAST:
-        rows.append(("Missouri average", f"about {week_range(STATE_FIPS)[2]:.1f} in", False))
+        rows.append(("Missouri average", about_text(week_range(STATE_FIPS)[2]), False))
     return panel_html(head_html(f"Rain forecast: {'Missouri, county average' if place is None else place['county_name']}"),
                       shares_html("qpf", place), rows_html(rows), by_day_html(fips) if PARTS and week else "")
 

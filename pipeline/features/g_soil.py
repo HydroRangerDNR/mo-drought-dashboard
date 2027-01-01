@@ -136,7 +136,9 @@ def soil_take(place):
     if place is None:
         text = "The map covers the top 3 feet of ground, where most roots are."
         dry, wet = max(SOIL_REGIONS, key=SOIL_REGIONS.get), min(SOIL_REGIONS, key=SOIL_REGIONS.get)
-        if SOIL_REGIONS[dry] >= 0.5:
+        if part_words(SOIL_REGIONS[wet]) == "all":      # as in the worst weeks of a great drought
+            text += " All of the soil, in every part of the state, is in its driest 10% for the date."
+        elif SOIL_REGIONS[dry] >= 0.5:
             text += (f" It is driest in {dry}, where {part_words(SOIL_REGIONS[dry])} of the soil is in its driest 10% for"
                      f" the date. In {wet}, {part_words(SOIL_REGIONS[wet])} is.")
         else:

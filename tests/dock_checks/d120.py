@@ -65,7 +65,8 @@ def check(c, lab, base):
             if since.group(1) != short(rows[behind + 1][0]) or now < 1:
                 wrong.append((fips, title, rows[behind + 1][0]))
         most = max(gaps, key=abs)
-        if f"{'below' if most < 0 else 'above'} normal: {abs(most):.1f}"[:-1] not in facts['summary']:
+        said = re.search(rf"{'below' if most < 0 else 'above'} normal: ([\d.]+) in", facts['summary'])
+        if not said or abs(float(said.group(1)) - abs(most)) > 0.051:
             wrong.append((fips, facts['summary'], round(most, 2)))
     c.check('d120: running totals, the widest gap and the dates in the titles', not wrong, wrong[:3])
     if compare:

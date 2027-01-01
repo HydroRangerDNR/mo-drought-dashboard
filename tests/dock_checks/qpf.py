@@ -38,7 +38,7 @@ def check(c, lab, base):
         card = cell(panels[fips]['qpf'], 'Next 7 days, forecast') or ''
         numbers = [float(x) for x in re.findall(r'[\d.]+', card)]
         if fips == '29000':
-            if numbers != [round(middle + 1e-9, 1)]:
+            if card != ('under 0.05 in' if middle < 0.05 else f'about {middle + 1e-9:.1f} in'):
                 wrong.append((fips, 'card', card, middle))
         elif low >= 0.01 and (numbers != [low, high] or high != BANDS[BANDS.index(low) + 1]):
             wrong.append((fips, 'card', card, low, high))

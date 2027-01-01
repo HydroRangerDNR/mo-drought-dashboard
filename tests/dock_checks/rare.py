@@ -82,6 +82,9 @@ NAMES = '''async ([fips]) => { await window.lab.draw('rare', fips);
 def check(c, lab, base):
     record = fetch(base, 'charts/rare_palmer.json')
     months = [w[:7] for w in record['weeks']]
+    if not months:                     # NOAA's records could not be downloaded and none are saved
+        c.check('rare: without the long record the chart says so', bool(lab.build('rare')['empty']))
+        return
     names = {f['properties']['fips']: f['properties']['county_name'] for f in fetch(base, 'counties.geojson')['features']}
     names[STATEWIDE] = 'Missouri'
     month = MONTHS[int(months[-1][5:7]) - 1]
@@ -117,7 +120,7 @@ def check(c, lab, base):
             not wrong_rows and months[0] == '1895-01', wrong_rows[:6])
     c.check('rare: the title counts the spells that went as far as now', not wrong_titles, wrong_titles[:4])
 
-    for fips in (STATEWIDE, '29091', '29019', '29063', '29045'):
+    for fips in [f for f in (STATEWIDE, '29091', '29019', '29063', '29045') if f in record['places']]:    # NOAA may leave out a county
         values = record['places'][fips]['Palmer index']
         side, spells = spells_as_far(values)
         dark = [tuple(run) for run in lab.page.evaluate(DARK, [fips])]

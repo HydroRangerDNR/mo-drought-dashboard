@@ -120,7 +120,7 @@ const LARGEST_DOT = 4.2;
 function pileToFit(gages, along, roomAt) {
   let radius = LARGEST_DOT;
   let spots = pile(gages, along, radius);
-  while (radius > 1.8 && spots.some((s) => s.up + radius > roomAt(s.along))) {
+  while (radius > 1 && spots.some((s) => s.up + radius > roomAt(s.along))) {
     radius -= 0.3;
     spots = pile(gages, along, radius);
   }

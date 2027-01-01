@@ -131,6 +131,7 @@
 }
 
 .plan-explain .plan-explain-body {
+  position: relative;      /* holds the words for screen readers only, which would make the window itself scroll */
   display: block;
   overflow-y: auto;
   padding: 12px 24px 14px;
@@ -229,6 +230,11 @@
 .plan-explain .rules .ours > * {
   background: #fff;
   font-weight: 700;
+}
+
+.plan-explain .rules-note {
+  margin: 6px 0 0;
+  font-size: 13px;
 }
 
 .plan-explain .rules thead th:not(:first-child, :last-child),
@@ -460,6 +466,18 @@
   .plan-explain header { padding-block: 7px; }
   .plan-explain .plan-explain-body { padding-block: 8px; }
   .plan-explain section { margin-bottom: 7px; }
+}
+
+/* A very low window (a page zoomed to 400%): the heading scrolls with the text, which would have too little room. */
+@media (max-height: 420px) {
+  .plan-explain[open] {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .plan-explain .plan-explain-body {
+    overflow: visible;
+  }
 }
 
 /* Phones and narrow tablets: the window fills the screen and controls are finger-sized. Nothing in it scrolls

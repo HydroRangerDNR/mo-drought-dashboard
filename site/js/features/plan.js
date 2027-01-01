@@ -14,6 +14,7 @@ let fallbackWrap = null;     // used only while the page has no #story-actions s
 let dialog = null;
 let picker = null;
 let body = null;
+let status = null;           // for screen readers: the phase of the county picked in the window
 let places = null;
 
 const VIEW = 'plan';
@@ -137,22 +138,29 @@ function exampleCounty() {
 // ---------------------------------------------------------------- the judgment, at the top of the window
 
 // What the choice changes: the counties in each phase, and this county's phase, had the highest index, the middle one
-// or the lowest decided.
+// or the lowest decided. Under them the Drought Monitor alone, because the plan's text describes each of Phases 1 to 4 by
+// a Drought Monitor category: a reader of the plan will look for it.
 function rulesTable({ lined, phase }, fips) {
-  const { rules } = planData.statewide;
-  const lines = [
-    ['Highest', rules.highest, lined.length ? lined[lined.length - 1].phase : null],
-    ['Middle (this map)', rules.middle, phase],
-    ['Lowest', rules.lowest, lined.length ? lined[0].phase : null],
-  ];
-  return el('table', { class: 'rules' }, el('caption', {}, 'What the choice changes today: counties in each phase'),
+  const { rules, indices } = planData.statewide;
+  const monitor = planData.indices.findIndex((index) => index.key === 'usdm');
+  const row = (name, counts, own, attrs = {}) => el('tr', attrs, el('th', { scope: 'row' }, name),
+    counts.map((n) => el('td', {}, String(n))),
+    el('td', { class: 'own' }, own === null ? 'No value' : [swatch(phaseColor(own)), `Phase ${own}`]));
+  const table = el('table', { class: 'rules' }, el('caption', {}, 'What the choice changes today: counties in each phase'),
     el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Index that decides'),
       planView.classes.map((c, i) => el('th', { scope: 'col', 'aria-label': `Phase ${i}` },
         el('i', { class: 'strip', style: `background:${phaseColor(i)}`, 'aria-hidden': 'true' }), el('span', {}, 'Phase '), `${i}`)),
       el('th', { scope: 'col' }, countyName(fips)))),
-    el('tbody', {}, lines.map(([rule, counts, own], i) => el('tr', { class: i === 1 ? 'ours' : '' },
-      el('th', { scope: 'row' }, rule), counts.map((n) => el('td', {}, String(n))),
-      el('td', { class: 'own' }, own === null ? 'No value' : [swatch(phaseColor(own)), `Phase ${own}`])))));
+    el('tbody', {},
+      row('Highest', rules.highest, lined.length ? lined[lined.length - 1].phase : null),
+      row('Middle (this map)', rules.middle, phase, { class: 'ours' }),
+      row('Lowest', rules.lowest, lined.length ? lined[0].phase : null)));
+  if (!indices[monitor].counts.some(Boolean)) {
+    return table;                             // no Drought Monitor today
+  }
+  table.append(el('tfoot', {}, row('Drought Monitor alone', indices[monitor].counts, planData.counties[fips][monitor].phase)));
+  return el('div', {}, table, el('p', { class: 'rules-note' }, 'The plan\'s text also describes Phases 1 to 4 by their Drought '
+    + 'Monitor category (pages E-3 and E-4). On this map the Drought Monitor counts no more than any other index.'));
 }
 
 // What a missing streamflow value can do to a county's phase, with today's numbers; '' when it would raise none.
@@ -174,7 +182,7 @@ function judgment(found, fips) {
   const reason = (lead, ...rest) => el('li', {}, el('strong', {}, lead), ' ', ...rest);
   return el('section', { class: 'judgment' },
     el('h3', {}, 'The phase on this map is this dashboard\'s judgment, not a State declaration'),
-    el('p', {}, el('strong', {}, 'The plan\'s part: '), 'the 2023 state drought plan gives the values of each index that '
+    el('p', {}, el('strong', {}, 'The plan\'s part: '), 'the 2023 state drought plan proposes the values of each index that '
       + 'point to each phase. Phase 0 (Advisory) "represents the lack of drought conditions." Officials may declare a phase '
       + 'on any one index, but the plan says the five are generally meant to be used together. It gives no formula for that.'),
     el('p', {}, el('strong', {}, 'This dashboard\'s part: '), 'it takes the middle phase of a county\'s indices.'),
@@ -182,9 +190,9 @@ function judgment(found, fips) {
       el('div', {}, el('h4', {}, 'Why the middle'), el('ul', {},
         reason('It uses the indices together.', 'The plan says they are "generally intended to be used in concert with '
           + 'each other" (', el('a', { href: PLAN_PAGE, target: '_blank', rel: 'noopener' }, 'Appendix E, page E-1'), ').'),
-        reason('No single index decides.', 'The plan allows a declaration on one index, but says one alone "does not '
-          + 'mandate a declaration." The map shows a phase only when more than half of the county\'s indices point to it or '
-          + 'to a higher one.'),
+        reason('No single index decides.', 'The plan allows a declaration on one index, but says of Phase 1 that a signal '
+          + 'by one alone "does not mandate a declaration." The map shows a phase only when more than half of the county\'s '
+          + 'indices point to it or to a higher one.'),
         reason('The indices often disagree.', 'They measure different things over different spans of time. Today they are '
           + `two or more phases apart in ${apart} of ${all} counties.`),
         reason('When two are in the middle, the lower one is used,', 'because only half of the indices reach the higher '
@@ -271,11 +279,12 @@ function makeDialog() {
   picker = el('select', { id: 'plan-explain-county', onchange: () => show(picker.value) },
     countiesByName().map((f) => el('option', { value: f }, countyName(f))));
   body = el('div', { class: 'plan-explain-body' });
+  status = el('p', { class: 'plan-unseen', role: 'status' });   // stays while the body is drawn anew, so it is read aloud
   const close = el('button', { type: 'button', class: 'close', onclick: () => dialog.close() }, 'Close');
   dialog = el('dialog', { class: 'plan-explain', 'aria-labelledby': 'plan-explain-title' },
     el('header', {}, el('h2', { id: 'plan-explain-title' }, 'How the map picks a county\'s color'),
       el('label', { for: 'plan-explain-county' }, 'County'), picker, close),
-    body);
+    body, status);
   dialog.addEventListener('keydown', trapFocus);
   // A press on the dimmed page around the window closes it.
   dialog.addEventListener('mousedown', (event) => {
@@ -345,12 +354,13 @@ function show(fips) {
       + 'county\'s latest value. For precipitation, Palmer and Crop Moisture, below 0 is drier than normal.', lookupTable(found)),
     step(2, 'Put the phases in order and take the middle one',
       'The middle is this dashboard\'s choice. An index with no value is skipped.',
-      el('div', { class: 'result', 'aria-live': 'polite' }, found.lined.length ? lineUp(found) : null,
+      el('div', { class: 'result' }, found.lined.length ? lineUp(found) : null,
         answer(found, fips))),
     step(3, 'Treat it as a signal, not a declaration',
       'State officials declare drought phases; this map does not. The plan lets them act on any single index, and also '
       + 'weigh forecasts and what farmers, water suppliers and others see. This map does not count those.'),
     more].filter(Boolean));
+  status.textContent = `${countyName(fips)}: ${found.phase === null ? 'no primary index has a value' : `points to ${phaseName(found.phase)}`}`;
   slide();
 }
 

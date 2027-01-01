@@ -163,10 +163,10 @@ def county_entry(place):
     return {"near": [n["lake"]["id"] for _, n in near], "miles": round(near[0][0])}
 
 
-if RES_NEWEST:
-    add_file("dock/res.json", {
-        "date": RES_NEWEST.astimezone(CENTRAL).date().isoformat(), "start": RES_FIRST_DAY,
-        "lakes": [lake_entry(n) for n in sorted(RES_NUMBERS, key=lowest_lakes_first)],
-        "system": system_entry(),
-        "days": {n["lake"]["id"]: lake_days(n) for n in RES_NUMBERS if n["pool"] is not None},
-        "counties": {c["fips"]: county_entry(c) for c in COUNTIES}})
+# Always written, without lakes when none has a recent reading, so that the chart can say so.
+add_file("dock/res.json", {
+    "date": RES_NEWEST.astimezone(CENTRAL).date().isoformat(), "start": RES_FIRST_DAY,
+    "lakes": [lake_entry(n) for n in sorted(RES_NUMBERS, key=lowest_lakes_first)],
+    "system": system_entry(),
+    "days": {n["lake"]["id"]: lake_days(n) for n in RES_NUMBERS if n["pool"] is not None},
+    "counties": {c["fips"]: county_entry(c) for c in COUNTIES}} if RES_NEWEST else {"lakes": [], "counties": {}})

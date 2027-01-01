@@ -123,6 +123,13 @@ run_source("rare_history", "How rare is this: Palmer index and precipitation sin
            fetch_rare_history)
 RARE_MONTH = result("rare_history", "month")
 RARE_PLACES = result("rare_history", "places", {})
+# NOAA can correct its newest month after the history was downloaded. The notebook asks for the county values every day, so
+# they take the place of the saved ones, and the two Palmer views never show two numbers for one county and month.
+if RARE_MONTH and RARE_MONTH == PALMER_MONTH:
+    for _fips, _value in PALMER.items():
+        _saved = (RARE_PLACES.get(_fips) or {}).get("pdsi")
+        if _saved and month_after(_saved["first"], len(_saved["values"]) - 1) == RARE_MONTH:
+            _saved["values"][-1] = _value
 
 
 # ---------------------------------------------------------------- ranks against every year since 1895
@@ -328,6 +335,8 @@ add_legend(RARE_VIEW, rare_legend())
 if RARE_MONTH:
     # a file of its own (charts/rare_palmer.json), loaded only when the view opens: 132 years for 116 places
     add_chart("rare_palmer", rare_chart(), views=(RARE_VIEW,), own_file=True)
+else:
+    add_file("charts/rare_palmer.json", {"weeks": [], "places": {}})     # the view's chart reads it and says there is none
 add_source(("rare_history",), "How rare is this: Palmer index and precipitation since 1895",
            "National Oceanic and Atmospheric Administration, National Centers for Environmental Information, Climate "
            "at a Glance (county and statewide time series)", "Monthly", rare_history_latest)

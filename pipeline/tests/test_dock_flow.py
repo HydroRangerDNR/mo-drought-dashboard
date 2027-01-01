@@ -49,6 +49,7 @@ class StreamflowView(unittest.TestCase):
         cls.panels = {fips: views["flow"] for fips, views in load("panels.json").items()}
         cls.hover = load("hover.json").get("flow", {"what": "", "fips": {}})
         cls.chart = load("dock/flow.json")
+        cls.fresh = next(r for r in load("meta.json")["sources"] if r["data"] == "Streamflow")["status"] == "Up to date"
 
     def setUp(self):
         if not self.gages:
@@ -58,7 +59,8 @@ class StreamflowView(unittest.TestCase):
         self.assertEqual({g["site_no"]: g["pctl"] for g in self.chart["gages"]}, {g["site_no"]: g["pctl"] for g in self.gages})
         for g in self.chart["gages"]:
             self.assertTrue(g["usual"] is None or g["usual"] >= 0, g)
-            self.assertEqual(g["usual"] is None and g["pctl"] is not None, False, g)
+            if g["pctl"] is None:
+                self.assertIsNone(g["usual"], g)
 
     @unittest.skipUnless(os.path.exists(STATS), "no saved USGS statistics")
     def test_ranks_say_how_far_the_percentiles_go(self):
@@ -70,11 +72,13 @@ class StreamflowView(unittest.TestCase):
                 self.assertIsNone(g["known"], g)
                 continue
             day = dt.datetime.strptime(f"2024 {times[g['site_no']]}", "%Y %b %d").strftime("%m-%d")
-            past = stats[f"USGS-{g['site_no']}"]["doy"][day]
-            known = [p for p, v in zip((5, 10, 25, 50, 75, 90, 95), past) if v is not None]
-            self.assertEqual(g["known"], [known[0], known[-1]], g)
-            if g["pctl"] < 5:
-                self.assertLess(g["flow"], past[(5, 10, 25).index(known[0])], g)
+            past = ((stats.get(f"USGS-{g['site_no']}") or {}).get("doy") or {}).get(day) or []
+            known = {p: v for p, v in zip((5, 10, 25, 50, 75, 90, 95), past) if v is not None}
+            self.assertEqual(g["known"], [min(known), max(known)] if known else None, g)
+            self.assertEqual(g["usual"] is None, known.get(50) is None, g)
+            # Ranks kept from an earlier day, when today's flows failed, can be by statistics that are replaced since.
+            if g["pctl"] < 5 and known and self.fresh:
+                self.assertLess(g["flow"], known[min(known)], g)
 
     def test_words_of_beyond_match_what_is_known(self):
         known = {g["name"]: g for g in self.chart["gages"] if g["pctl"] is not None}
@@ -82,7 +86,9 @@ class StreamflowView(unittest.TestCase):
             numbers = words(panel["nums_html"])
             for name, g in known.items():
                 if g["fips"] == fips and g["flow"] > 0 and (g["pctl"] < 5 or g["pctl"] > 95):
-                    said = (f"Lower than in more than {100 - g['known'][0]} of 100" if g["pctl"] < 5
+                    low = g["pctl"] < 5
+                    said = (f"Among the {'lowest' if low else 'highest'} for the date" if not g["known"]
+                            else f"Lower than in more than {100 - g['known'][0]} of 100" if low
                             else f"Higher than in more than {g['known'][1]} of 100")
                     self.assertIn(said, numbers[numbers.index(name):], (fips, name))
 
@@ -129,10 +135,12 @@ class StreamflowView(unittest.TestCase):
             self.assertEqual((int(found[1]), found[3]), (round(most), last.strftime("%B")), take)
 
     def daily_shares(self):
-        years = [load(f"hydro/{g['site_no']}.json")["daily"] for g in self.gages if g["pctl"] is not None]
-        self.start = years[0]["start"]
+        # a streamgage that is back after some silent days has no file while the last good hydrographs are kept
+        years = [load(f"hydro/{g['site_no']}.json")["daily"] for g in self.gages
+                 if g["pctl"] is not None and os.path.exists(os.path.join(DATA, "hydro", f"{g['site_no']}.json"))]
+        self.start = years[0]["start"] if years else None
         shares = []
-        for i in range(len(years[0]["values"])):
+        for i in range(len(years[0]["values"]) if years else 0):
             low = [y["values"][i] < y["p25"][i] for y in years if y["values"][i] is not None and y["p25"][i] is not None]
             shares.append(100 * sum(low) / len(low) if len(low) >= 50 else None)
         return shares

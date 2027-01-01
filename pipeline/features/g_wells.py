@@ -144,10 +144,10 @@ def trend_weeks():
     percent of wells usually rising on that date (the middle one of the past years). The last week is the map's. No weeks
     without the 10-year record (the thresholds are unknown) or when the daily levels end a week or more before the map's."""
     history_end = max((f["past"].index.max() for f in WELL_FACTS.values() if f["past"] is not None), default=None)
-    end, levels_end = to_date(WELLS_DATE), max((f["levels_to"] or w["date"] for w in WELLS if (f := WELL_FACTS.get(w["site_id"]))), default=None)
-    if history_end is None or (end - to_date(levels_end)).days >= 7:
+    levels_end = max((f["levels_to"] or w["date"] for w in WELLS if (f := WELL_FACTS.get(w["site_id"]))), default=None)
+    if history_end is None or (to_date(WELLS_DATE) - to_date(levels_end)).days >= 7:
         return {"weeks": [], "rising": [], "steady": [], "falling": [], "usual_rising": []}
-    start = min(to_date(f["daily"]["start"]) for f in WELL_FACTS.values())
+    end, start = to_date(WELLS_DATE), min(to_date(f["daily"]["start"]) for f in WELL_FACTS.values())
     weeks = [end - dt.timedelta(days=7 * k) for k in range(53) if end - dt.timedelta(days=7 * k + TREND_DAYS - 1) >= start][::-1]
     at_week = {name: [0] * len(weeks) for name in ("Rising", "Steady", "Falling")}
     past_rising, past_judged = np.zeros((GW_HISTORY_YEARS, len(weeks))), np.zeros((GW_HISTORY_YEARS, len(weeks)))

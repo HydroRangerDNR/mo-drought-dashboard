@@ -14,7 +14,7 @@ import { monthTicks, dateLabel } from '../chart-time.js';
 export const files = ['dock/res.json'];
 
 export function build(place, [file]) {
-  if (!file) {
+  if (!file || !file.lakes.length) {
     return { title: `${place.name}: lake levels`, empty: 'Lake levels are not available today.' };
   }
   const byId = new Map(file.lakes.map((lake) => [lake.id, lake]));

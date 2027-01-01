@@ -212,7 +212,7 @@ class PalmerViews(unittest.TestCase):
                 self.assertIn(f"the last month this {facts['side']}", take, fips)
                 self.assertIn(f"{MONTHS[int(before[-1][5:7]) - 1]} {before[-1][:4]}.", take, fips)
             elif before:
-                self.assertIn(f"Earlier months this {facts['side']} came only in ", take, fips)
+                self.assertRegex(take, f"Earlier months this {facts['side']}( in Missouri)? came only in ", fips)
             else:
                 self.assertRegex(take, "no month since 1895 was this|is the deepest since 1895", fips)
 
@@ -226,6 +226,9 @@ class PalmerViews(unittest.TestCase):
                     self.assertIsNone(NOT_ABOUT_DM.search(text), f"{fips} {view}: {text}")
         self.assertEqual(sorted(self.hover["fips"]), sorted(self.latest))
         for fips, lines in load("hover.json")["rare"]["fips"].items():
+            if fips not in self.rare["places"]:      # NOAA did not send this county's long record
+                self.assertRegex(lines[0], r"^NOAA has no .* yet\.$", fips)
+                continue
             self.assertRegex(lines[0], r"(?:driest|wettest) [A-Z][a-z]+ since 1895$", fips)
             self.assertTrue(lines[1].startswith(f"Palmer index {self.latest[fips]:+.2f}, "), f"{fips}: {lines}")
         for fips, lines in self.hover["fips"].items():

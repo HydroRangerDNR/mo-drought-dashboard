@@ -356,9 +356,22 @@ def fetch_reservoirs():
 
 add_service_name("usace.army.mil", "U.S. Army Corps of Engineers")
 run_source("reservoirs", "Reservoir levels (U.S. Army Corps of Engineers)", fetch_reservoirs)
+
+
+def last_thirteen_months(record):
+    """A record with each of its {date: value} parts cut to the 13 months up to today. The last good result of a service
+    that has been silent for some days starts as many days too early."""
+    return {part: {day: v for day, v in days.items() if day >= RES_FIRST_DAY} if isinstance(days, dict) else days
+            for part, days in record.items()}
+
+
 RES_FIRST_DAY = result("reservoirs", "first_day")
-RES_LAKES = result("reservoirs", "lakes", {})
+if RES_FIRST_DAY:
+    RES_FIRST_DAY = max(RES_FIRST_DAY, thirteen_months_before(TODAY).isoformat())
+RES_LAKES = {lake_id: last_thirteen_months(record) for lake_id, record in result("reservoirs", "lakes", {}).items()}
 RES_MAINSTEM = result("reservoirs", "mainstem", {})
+if RES_MAINSTEM:
+    RES_MAINSTEM = {**RES_MAINSTEM, "dams": last_thirteen_months(RES_MAINSTEM.get("dams") or {})}
 
 
 # ---------------------------------------------------------------- numbers

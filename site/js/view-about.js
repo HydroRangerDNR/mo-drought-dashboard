@@ -40,6 +40,7 @@ const ABOUT = {
     'Click a streamgage for its charts. The same click selects its county.'],
   dcast: ['For each streamgage, the U.S. Geological Survey forecasts whether flow will be unusually low (streamflow '
     + 'drought) 1 to 13 weeks from now.',
+  'The Survey says its forecasts are most reliable in the first 4 to 6 weeks.',
   'The slider picks the week. Click a streamgage for its forecast week by week.'],
   res: ['Each diamond is a lake. The color compares its level with its normal pool, the level the lake is held at when '
     + 'it stores no flood water.',

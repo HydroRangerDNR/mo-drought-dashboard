@@ -182,7 +182,7 @@ function judgment(found, fips) {
   const reason = (lead, ...rest) => el('li', {}, el('strong', {}, lead), ' ', ...rest);
   return el('section', { class: 'judgment' },
     el('h3', {}, 'The phase on this map is this dashboard\'s judgment, not a State declaration'),
-    el('p', {}, el('strong', {}, 'The plan\'s part: '), 'the 2023 state drought plan gives the values of each index that '
+    el('p', {}, el('strong', {}, 'The plan\'s part: '), 'the 2023 state drought plan proposes the values of each index that '
       + 'point to each phase. Phase 0 (Advisory) "represents the lack of drought conditions." Officials may declare a phase '
       + 'on any one index, but the plan says the five are generally meant to be used together. It gives no formula for that.'),
     el('p', {}, el('strong', {}, 'This dashboard\'s part: '), 'it takes the middle phase of a county\'s indices.'),

@@ -125,12 +125,12 @@ const SHELL = [
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = 'data';
 // The data the page needs to start, stored at install so the app opens offline after a single visit. The map views'
-// files and the charts in files of their own are added from meta.json, and each lake's record from the Reservoirs
+// files and the files of the bottom charts (meta.chart_files, meta.dock_files) are added from meta.json, and each lake's record from the Reservoirs
 // view; streamgage and well records (data/hydro/) and the Compare weeks (data/compare/<date>.geojson) are stored as
 // they are opened.
 const START_DATA = [
   'meta.json', 'places.json', 'panels.json', 'legend.json', 'chart.json', 'counties.geojson', 'outline.geojson',
-  'gages.geojson', 'wells.geojson', 'dm_weekly.json', 'rail_lines.json',
+  'gages.geojson', 'wells.geojson', 'dm_weekly.json', 'rail_lines.json', 'hover.json',
   // The feature modules' own data: the Drought forecast weeks, the Compare week list, the Missouri River system.
   'dcast/sites.json', 'compare/index.json', 'reservoirs/mo_river_system.json',
 ];
@@ -143,7 +143,7 @@ const SITE_VIEWS = new Set(['flow', 'wlvl', 'wtr']);
 const DATA_PATH = new URL('data/', self.registration.scope).pathname;
 
 // The data files a meta.json names: each map view's shapes (the same names map-views.js asks for) and each chart
-// that has a file of its own (meta.chart_files).
+// that has files of its own (meta.chart_files, and meta.dock_files for the charts of js/dock/).
 function viewFiles(meta) {
   const info = meta.view_info || {};
   const views = (meta.view_buttons || [])
@@ -153,7 +153,7 @@ function viewFiles(meta) {
       const view = info[key] || {};
       return view.file || `views/${key}.${view.kind === 'counties' ? 'json' : 'geojson'}`;
     });
-  return views.concat(Object.values(meta.chart_files || {}));
+  return views.concat(Object.values(meta.chart_files || {}), meta.dock_files || []);
 }
 
 // The lake records the Reservoirs pop-ups read (reservoirs.js), one per point of the Reservoirs view.

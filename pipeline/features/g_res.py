@@ -23,7 +23,7 @@ def and_list(words):
 def low_sentence():
     """The part of the state with the lowest lake, and the lowest lakes there. The list ends at the first lake of another
     area, so that no lake left out is lower than one it names."""
-    ranked = sorted((n for n in RES_NUMBERS if n["feet"] is not None), key=lowest_first)
+    ranked = sorted((n for n in RES_NUMBERS if n["feet"] is not None), key=lowest_lakes_first)
     if not ranked:
         return "No lake level can be compared with normal pool today."
     low = [n for n in ranked if n["feet"] < LOW_FEET]
@@ -166,7 +166,7 @@ def county_entry(place):
 if RES_NEWEST:
     add_file("dock/res.json", {
         "date": RES_NEWEST.astimezone(CENTRAL).date().isoformat(), "start": RES_FIRST_DAY,
-        "lakes": [lake_entry(n) for n in sorted(RES_NUMBERS, key=lowest_first)],
+        "lakes": [lake_entry(n) for n in sorted(RES_NUMBERS, key=lowest_lakes_first)],
         "system": system_entry(),
         "days": {n["lake"]["id"]: lake_days(n) for n in RES_NUMBERS if n["pool"] is not None},
         "counties": {c["fips"]: county_entry(c) for c in COUNTIES}})

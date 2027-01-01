@@ -567,7 +567,7 @@ def lake_numbers(lake):
             "feet_year_ago": feet_from_normal(*pool_and_normal(record, 365)) if pool is not None else None}
 
 
-def lowest_first(n):
+def lowest_lakes_first(n):
     """Sort key of the lakes in the table and the chart: furthest below normal pool first, then the lake that is not
     compared and any without a reading."""
     return (n["feet"] is None, n["pool"] is None, n["feet"] or 0, n["lake"]["short"])
@@ -581,13 +581,6 @@ def county_lakes(place):
     fips = place["fips"]
     mine = [n for n in RES_NUMBERS if fips in LAKE_COUNTIES[n["lake"]["id"]]]
     return sorted(mine, key=lambda n: -LAKE_COUNTIES[n["lake"]["id"]][fips])
-
-
-def miles_between(lon1, lat1, lon2, lat2):
-    """Great-circle distance."""
-    x1, y1, x2, y2 = (math.radians(v) for v in (lon1, lat1, lon2, lat2))
-    h = math.sin((y2 - y1) / 2) ** 2 + math.cos(y1) * math.cos(y2) * math.sin((x2 - x1) / 2) ** 2
-    return 2 * 3958.8 * math.asin(math.sqrt(h))
 
 
 def lakes_by_distance(place):
@@ -623,7 +616,7 @@ def normal_line(n):
     return f"{vs_normal_text(n['feet'])} ({normal:.1f} ft)"
 
 
-def hover_line(n):
+def lake_hover_line(n):
     """The tooltip's line under the lake's name, as the streamgages' "Streamgage · Below normal for the date":
     'Reservoir · 6.0 ft below normal pool', or the level of a lake that is not compared."""
     if n["compared"] or n["pool"] is None:
@@ -643,7 +636,7 @@ def lake_feature(n):
     color, _ = RES_CLASSES[n["class"]]
     return point_feature(lake["lon"], lake["lat"], {
         "id": lake["id"], "name": lake["name"], "color": color, "shape": "diamond", "size": 12,
-        "hover_line": hover_line(n),
+        "hover_line": lake_hover_line(n),
         "kind_label": f"Reservoir · {lake['operator']}",
         "lines": popup_lines(n),
         "link": lake["link"],
@@ -787,7 +780,7 @@ def lake_table_html(numbers):
             f'<td style="{head_cell}">Vs normal</td><td style="{head_cell}">30 days</td>'
             f'<td style="{head_cell}">Low since</td></tr>')
     rows = []
-    for n in sorted(numbers, key=lowest_first):
+    for n in sorted(numbers, key=lowest_lakes_first):
         vs_normal = "Not compared" if n["pool"] is not None and not n["compared"] else feet_cell(n["feet"])
         rows.append(f'<tr><td style="padding:1px 0;border-bottom:1px solid {LINE};vertical-align:top;line-height:1.3;white-space:nowrap">'
                     f'{esc(n["lake"]["short"])}</td><td style="{cell}">{esc(vs_normal)}</td>'

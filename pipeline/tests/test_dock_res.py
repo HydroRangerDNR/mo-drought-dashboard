@@ -5,6 +5,7 @@ without a normal pool or a recent reading, a low Wappapello in summer).
 
     python -m unittest pipeline.tests.test_dock_res -v
 """
+import ast
 import datetime as dt
 import html
 import json
@@ -114,6 +115,15 @@ def a_lake(feet=1.0, last=TODAY):
             "flood": 620.0, "flood_storage": 4000.0, "conservation_bottom": 0.0}
 
 
+def shared_helper(name):
+    """One function of section 9d, as the pipeline runs it."""
+    with open(os.path.join(ROOT, "pipeline", "sections", "s09d_extensions.py"), encoding="utf-8") as f:
+        node = next(n for n in ast.parse(f.read()).body if isinstance(n, ast.FunctionDef) and n.name == name)
+    names = {"math": math}
+    exec(compile(ast.Module([node], []), name, "exec"), names)
+    return names[name]
+
+
 def build(**changes):
     """Runs both files on 13 lakes, each 1 ft above normal pool except those in `changes` ({lake id: record}).
     Returns what they wrote: files, the paragraph, numbers and hover words of the counties above, and the names."""
@@ -142,7 +152,7 @@ def build(**changes):
              "group_html": joined, "small_html": joined, "add_view": nothing, "add_legend": nothing, "add_source": nothing,
              "add_file": out["files"].__setitem__, "add_view_panels": lambda _view, numbers: out.update(numbers=words_of(numbers)),
              "tailor_view": tailor, "fips_at": nothing, "feature_collection": list,
-             "point_feature": lambda _lon, _lat, properties: properties}
+             "point_feature": lambda _lon, _lat, properties: properties, "miles_between": shared_helper("miles_between")}
     for name in ("f_reservoirs.py", "g_res.py"):
         path = os.path.join(ROOT, "pipeline", "features", name)
         with open(path, encoding="utf-8") as f:

@@ -187,11 +187,6 @@ TREND_WEEKS = trend_weeks()
 
 
 # ---------------------------------------------------------------- the charts' files
-def miles_between(lon1, lat1, lon2, lat2):
-    x = (lon2 - lon1) * np.cos(np.radians((lat1 + lat2) / 2))
-    return float(np.hypot(x, lat2 - lat1)) * 69.0
-
-
 def wells_near(place, wanted, count=1):
     """[(miles from the middle of the county, well)] of the nearest wells for which wanted(well) is true."""
     near = [(miles_between(place["cx"], place["cy"], w["lon"], w["lat"]), w) for w in WELLS if w["lon"] is not None and wanted(w)]

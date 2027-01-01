@@ -211,6 +211,13 @@ def feature_collection(features):
     return {"type": "FeatureCollection", "features": list(features)}
 
 
+def miles_between(lon1, lat1, lon2, lat2):
+    """Great-circle distance in miles, as the page's county card measures it (site/js/features/glance.js)."""
+    x1, y1, x2, y2 = (math.radians(v) for v in (lon1, lat1, lon2, lat2))
+    h = math.sin((y2 - y1) / 2) ** 2 + math.cos(y1) * math.cos(y2) * math.sin((x2 - x1) / 2) ** 2
+    return 2 * 3958.8 * math.asin(math.sqrt(h))
+
+
 def fips_at(lon, lat):
     """The FIPS code of the Missouri county containing a point, or None (the notebook's county_of_point)."""
     c = county_of_point(COUNTIES, lon, lat)

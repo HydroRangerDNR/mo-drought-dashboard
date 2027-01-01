@@ -517,7 +517,7 @@ def scorecard_table_html(rows):
     return f'<table style="border-collapse:collapse;width:100%;font-size:12px;color:{INK}">{cells}</table>'
 
 
-def hover_line(place):
+def phase_hover_line(place):
     """One line about a county, read by the headline (site/js/features/headline.js) and the guided tour (tour.js)."""
     phases = [r["phase"] for r in scorecard_rows(place)[0] if r["phase"] is not None]
     if not phases:
@@ -621,7 +621,7 @@ add_view("Drought", "plan", "Plan indices", "counties", classes=PLAN_CLASSES, af
          rail="tall")   # keeps the scorecard's small table text, so it fits beside the chart
 add_file("views/plan.json", {"classes": [list(c) for c in PLAN_CLASSES],
                              "fips": {c["fips"]: place_phase(c) for c in COUNTIES},
-                             "hover": {c["fips"]: hover_line(c) for c in COUNTIES}})
+                             "hover": {c["fips"]: phase_hover_line(c) for c in COUNTIES}})
 add_view_panels("plan", scorecard_html)
 # The plan's name for Phase 0 sounds like a warning; it "represents the lack of drought conditions" (page E-1). Its longer
 # label takes a line of its own on a phone (.plan-phase-0 in site/js/features/plan.css), where two classes share a line.

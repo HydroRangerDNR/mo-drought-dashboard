@@ -220,7 +220,9 @@ def meta_json():
             "map_title": MAP_TITLE_TEXT, "sidebar_note_html": SIDEBAR_NOTE, "no_data": NO_DATA,
             "sources_html": sources_html(), "sources": status_rows(),
             "view_info": VIEW_INFO, "chart_view_data": CHART_FOR_VIEW,      # section 9d: views added on GitHub
-            "chart_files": CHART_FILES}
+            "chart_files": CHART_FILES,
+            # the data of the views' own charts (js/dock/), which the offline app stores when it is installed (sw.js)
+            "dock_files": sorted(path for path in EXTRA_FILES if path.startswith("dock/"))}
 
 
 # ---------------------------------------------------------------- write everything (into a fresh folder, then swap)

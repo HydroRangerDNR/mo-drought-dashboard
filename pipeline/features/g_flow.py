@@ -30,13 +30,6 @@ def flow_usual(g):
     return flow_past(g).get(50)
 
 
-def miles_between(lon1, lat1, lon2, lat2):
-    """Great-circle distance, as in the page's county card (site/js/features/glance.js), so both name the same gage."""
-    a = (math.sin(math.radians(lat2 - lat1) / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2))
-         * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
-    return 2 * 3958.8 * math.asin(math.sqrt(a))
-
-
 def gages_around(place):
     """[(miles, gage)] of every streamgage by distance from a county's center, the nearest first."""
     placed = [g for g in GAGES if is_num(g.get("lon")) and is_num(g.get("lat"))]
@@ -53,7 +46,7 @@ def gage_year(g):
     return year if any(map(is_num, year.get("values", []))) else {}
 
 
-def lowest_first(gages):
+def lowest_gages_first(gages):
     """Streamgages from the lowest against its own past, those too new to rank last. Of several equally low the one that
     usually carries the most water leads (the notebook's featured_site takes the first, which can be a city drain)."""
     return sorted(gages, key=lambda g: (g["pctl"] if is_num(g["pctl"]) else 101, -(flow_usual(g) or 0), g["name"]))
@@ -61,7 +54,7 @@ def lowest_first(gages):
 
 def county_gage(gages):
     """The streamgage a county's chart and paragraph follow: its lowest with a year of daily flow (as featured_site)."""
-    return lowest_first([g for g in gages if gage_year(g)] or gages)[0]
+    return lowest_gages_first([g for g in gages if gage_year(g)] or gages)[0]
 
 
 # ---------------------------------------------------------------- the chart's data
@@ -301,7 +294,7 @@ def flow_numbers(place):
         return panel_html(head_html(f"Streamgages nearest to {place['county_name']}"), "".join(
             gage_block(g, f"{miles_text(m)} from the county's center")
             for m, g in gages_around(place)[:FLOW_NEAREST]))
-    return panel_html(head_html(f"Streamgages in {place['county_name']} ({len(gages)})"), "".join(map(gage_block, lowest_first(gages))))
+    return panel_html(head_html(f"Streamgages in {place['county_name']} ({len(gages)})"), "".join(map(gage_block, lowest_gages_first(gages))))
 
 
 # ---------------------------------------------------------------- the map's hover box
@@ -316,7 +309,7 @@ def flow_hover(place):
     ranked = [g for g in gages if is_num(g["pctl"])]
     if not ranked:
         return [f"{gages[0]['name']}: too short a record to rank"]
-    lowest = lowest_first(ranked)[0]
+    lowest = lowest_gages_first(ranked)[0]
     if len(gages) == 1:
         return [lowest["name"], f"{percentile_class(lowest['pctl'])}: {rank_line(lowest)}"]
     low = sum(map(is_low, ranked))

@@ -24,7 +24,7 @@ function shareList(nums) {
       const found = SHARE.exec(cell.textContent.trim().replace(/\s+/g, ' '));
       return found && swatchOf(cell) ? { label: found[1], share: found[2], swatch: swatchOf(cell) } : null;
     });
-    if (shares.length >= 2 && shares.every(Boolean)) {
+    if (shares.length >= 1 && shares.every(Boolean)) {
       return { table, shares };
     }
   }

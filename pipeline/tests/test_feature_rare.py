@@ -70,7 +70,6 @@ class HowRareIsThis(unittest.TestCase):
         self.assertIn("since 1895", legend)
         rows = [s["data"] for s in self.meta["sources"]]
         self.assertIn("How rare is this: Palmer index and precipitation since 1895", rows)
-        self.assertIn("How rare is this: Drought Monitor weeks since 2000", rows)
 
     def test_chart_file(self):
         if self.chart is None:

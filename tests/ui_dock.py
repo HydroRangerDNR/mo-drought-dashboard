@@ -457,7 +457,7 @@ BOXES = '''const box = (el) => { const r = el.getBoundingClientRect(); return [r
   const shown = (s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length).map(box);
   const tip = document.querySelector(".hover-tip");
   return { tip: tip && !tip.hidden ? box(tip) : null, text: tip && !tip.hidden ? tip.innerText : "",
-           open: shown("#map-open")[0], buttons: shown(".map-card, .numbers-btn"), cards: shown("#story-card, #data-card, #dock, #views-row"),
+           open: shown("#map-open")[0], buttons: shown(".map-card, .numbers-btn, .attribution"), cards: shown("#story-card, #data-card, #dock, #views-row"),
            window: [0, 0, innerWidth, innerHeight] };'''
 # The county lit up (its hover state), and what the chart's pointer marks strongly: an outlined county or a ringed site.
 LIT = '''const m = window.droughtMap; return [...new Set(m.querySourceFeatures("counties").map((f) => f.properties.fips))]
@@ -563,8 +563,9 @@ def check_hover_place(c, browser, page, base, out, errors):
 COUNTY_BOX = '''const m = window.droughtMap; const [w, s, e, n] = %s;
   const a = m.project([w, n]); const b = m.project([e, s]); const r = m.getContainer().getBoundingClientRect();
   return [r.left + a.x, r.top + a.y, r.left + b.x, r.top + b.y];'''
-# Counties at the corners of the state, next to the phone's top card, the tool buttons and the "Numbers" button.
-AT_RISK = {'29189': 'St. Louis County', '29510': 'St. Louis City', '29147': 'Nodaway', '29227': 'Worth', '29119': 'McDonald'}
+# Counties at the corners of the state, next to the phone's top card, the tool buttons, the "Numbers" button and the credits.
+AT_RISK = {'29189': 'St. Louis County', '29510': 'St. Louis City', '29147': 'Nodaway', '29227': 'Worth', '29119': 'McDonald',
+           '29155': 'Pemiscot'}
 
 
 def covered(page, bbox):

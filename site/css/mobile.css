@@ -631,6 +631,17 @@
     font-size: 10.5px;
   }
 
+  /* Only its button and link take a tap; beside them a tap reaches the county below. */
+  .attribution,
+  .attribution-powered {
+    pointer-events: none;
+  }
+
+  .attribution-text,
+  .attribution-powered a {
+    pointer-events: auto;
+  }
+
   .ui-top-left {
     top: calc(var(--open-top) + 10px);
     left: 10px;

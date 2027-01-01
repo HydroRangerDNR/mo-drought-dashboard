@@ -164,8 +164,9 @@ function setSiteHover(feature) {
 // ------------------------------------------------------------------ tooltip: where it goes
 const TIP_GAP = 10;      // px between the tooltip and the pointer or the tapped county
 const TIP_EDGE = 6;      // px between the tooltip and the edge of the open map
-// Parts that float on the open map: the tool buttons, the phone's "Numbers" button, the forecast week slider.
-const ON_THE_MAP = '.map-card, .numbers-btn, .dcast-week';
+// Parts that float on the open map: the tool buttons, the phone's "Numbers" button, the forecast week slider, and the
+// map's credits (on a phone they lie over the far southeast of the state).
+const ON_THE_MAP = '.map-card, .numbers-btn, .dcast-week, .attribution';
 
 // The open map between the cards and the parts that float on it, as boxes in pixels of the map.
 export function openMap() {

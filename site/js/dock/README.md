@@ -24,7 +24,8 @@ export function build(place, [soil]) {
 ```
 
 `place`: `view`, `fips` (`'29000'` statewide), `statewide`, `name` ("Missouri", "Callaway County"), `county` (its
-properties from `counties.geojson`, or null), `counties` (Map of fips to those properties), `meta` (`meta.json`; the map's
+properties from `counties.geojson`, or null statewide), `counties` (Map of fips to those properties; only `fips`, `county`
+and `county_name` when that file could not be loaded), `meta` (`meta.json`; the map's
 own class colors are `meta.view_classes[view]`, `[[color, label], ...]`, and `meta.site_classes`, `meta.trend_classes`),
 `phone` (true at 900 px and less), `print` (true when drawn for the printed page: no pointing, black-and-white safe),
 `width` and `height` of the chart in px (about 1390 x 135 on a desktop, 360 x 104 on a phone).
@@ -39,6 +40,12 @@ own class colors are `meta.view_classes[view]`, `[[color, label], ...]`, and `me
 | `config` | A Chart.js config, made with `chartConfig` of `tools.js` |
 | `placeOf(element)` | Optional: the place on the map a bar or dot stands for: `{ fips }`, `{ gage: site_no }`, `{ well: site_no }` or `{ point: id }`. `element` is `{ datasetIndex, index }`. Pointing at it then lights it up on the map; a click does what a click on the map would |
 | `elementsOf(place)` | Optional, the other way round: the `[{ datasetIndex, index }]` that stand for a place the pointer is on in the map |
+
+`width` and `height` are the chart's exact room, measured after its title and key are up, so `build()` may be called
+twice. For the printed page `print` is true, `phone` is false and the room is 739 x 180; leave words about clicking out of
+`note` then. On a phone the note shows only when there is no `key`, so a chart whose marks need explaining there says it in
+its key. On a touch screen the first tap on a bar with `placeOf` shows its tooltip and lights the place up; a second tap
+within 24 px opens it. A `build()` that throws or returns nothing shows "The chart could not be drawn", never another chart.
 
 Rules: the numbers must agree with the cards and the map (say so in `note` when a source differs); colors are the map's own
 classes; wording is plain American English with no em dashes; text drawn on a color passes WCAG AA contrast; color is never

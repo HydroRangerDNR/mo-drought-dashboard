@@ -1,7 +1,6 @@
 // Built-in copies of the fixed parts of data/meta.json (written by pipeline/sections/s10_export.py from the notebook's
 // dashboard definition). They are used only when meta.json cannot be loaded, or lacks one of these entries, so the
 // page still shows its buttons, legend wording and 'no data' sentences. Keep them in step with the pipeline.
-const NOTE_STYLE = 'font-size:12.5px;color:#4C5868;line-height:1.45;margin:0 0 8px';
 
 export const FALLBACK_META = {
   title: 'Missouri Drought Dashboard',
@@ -47,13 +46,7 @@ export const FALLBACK_META = {
     { color: '#8C510A', label: 'Falling' },
     { color: '#FFFFFF', label: 'Not enough data' },
   ],
-  map_title: 'Click a county for details. Click outside Missouri or press Clear selection to return to statewide.',
-  sidebar_note_html: [
-    'Find a county by name with the search button on the map.',
-    'Streamgages (Streams) and wells (Groundwater): click one for its details. The same click also selects the county '
-      + 'it is in.',
-    'For awareness only. Data are provisional. Sources and dates: menu at top right.',
-  ].map((text) => `<p style='${NOTE_STYLE}'>${text}</p>`).join(''),
+  map_title: 'Click a county to see its numbers.',
   no_data: {
     hero: 'No Drought Monitor statistics for this week yet. See Sources.',
     take: 'No Drought Monitor statistics for this week yet. See Sources.',

@@ -10,10 +10,10 @@
    the page, however fast they change and however slow the files are; a mode's chart; the sentences; the CSV download;
    the printed chart; "About this map" and County at a glance on every view.
 5. The real page with its map: each map view's hover box speaks of that view's data and never of the Drought Monitor
-   (except in the Drought Monitor view), ends with the name and date of the dataset, stays inside the open map and off its buttons, and a click keeps it; the
-   paragraph and numbers of a view are about its own dataset; a bar of the chart and its county on the map light each
-   other up; Better or worse has its own chart, words and printed page; a picked county is never under a card or a
-   button; and on a phone, taps on the map and on the chart.
+   (except in the Drought Monitor view), ends with the name and date of the dataset, stays inside the open map and off
+   its buttons, and a click keeps it and never moves the map; the paragraph and numbers of a view are about its own
+   dataset; a bar of the chart and its county on the map light each other up; Better or worse has its own chart, words
+   and printed page; and on a phone, taps on the map and on the chart, and a picked county that no card covers.
 
 Usage (from the repository root, with the site served locally):
     python3 -m http.server 8765 --directory site &
@@ -524,7 +524,7 @@ def check_page(c, browser, base, meta, only, out):
             nums = cards['nums'].split('Most recent')[0] if view == 'reports' else cards['nums']
             c.check(f'{view}: the paragraph and the numbers are about this dataset, not the Drought Monitor',
                     not names_dm(cards['take'] + ' ' + nums), (names_dm(cards['take']), names_dm(nums)))
-    for name, step in (('p30', check_hover_place), ('p30', check_picked_in_sight), ('dm', check_look_back_hover),
+    for name, step in (('p30', check_hover_place), ('p30', check_click_keeps_the_map), ('dm', check_look_back_hover),
                        ('soil', check_chart_link), ('flow', check_chart_link_to_site), ('change', check_change_mode),
                        ('soil', check_phone_taps)):
         if only and name not in only:
@@ -575,23 +575,20 @@ def covered(page, bbox):
     return size, [box for box in b['cards'] + b['buttons'] if overlap(size, box)]
 
 
-def check_picked_in_sight(c, browser, page, base, out, errors):
-    """A picked county is clear of the cards and of the tool buttons (one more row once a county is picked); leaving it
-    brings the map back."""
-    boxes = {f['properties']['fips']: f['properties']['bbox'] for f in fetch(base, 'counties.geojson')['features']}
+def check_click_keeps_the_map(c, browser, page, base, out, errors):
+    """On a desktop a click on a county never moves the map (the owner's rule), also where the county reaches under a
+    card or the tool buttons."""
     open_view(page, base, 'Rain', 'p30')
     camera = 'const m = window.droughtMap; const c = m.getCenter(); return [c.lng, c.lat, m.getZoom()];'
     home, bad = js(page, camera), []
     for fips, name in {**AT_RISK, CALLAWAY: 'Callaway'}.items():
         at = county_at(page, fips)
         page.mouse.click(at['x'], at['y'])
-        size, over = covered(page, boxes[fips])
-        if over or f'county={fips}' not in js(page, 'return location.hash;'):
-            bad.append((name, size, over))
-        if fips == CALLAWAY:
-            moved = [abs(a - b) for a, b in zip(js(page, camera), home)]
-            c.check('a picked county in the open does not move the map, also after one that did', max(moved) < 1e-6, moved)
-    c.check('a picked county is clear of the cards and the tool buttons', not bad, bad[:3])
+        page.wait_for_timeout(600)     # longer than the wait and the pan a phone has here (map-select.js)
+        moved = max(abs(a - b) for a, b in zip(js(page, camera), home))
+        if moved > 1e-6 or f'county={fips}' not in js(page, 'return location.hash;'):
+            bad.append((name, moved))
+    c.check('a click on a county never moves the map', not bad, bad[:3])
 
 
 def check_look_back_hover(c, browser, page, base, out, errors):

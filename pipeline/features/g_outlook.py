@@ -467,7 +467,7 @@ def outlook_card(place, view):
     counties are at each step, and what normal is."""
     kind, other = OUTLOOK_KIND[view], OUTLOOK_PAIR[view]
     name = "Missouri" if place is None else place["county_name"]
-    parts = [shares_bar(view, place), head_html(f"{kind} outlook for {name}"),
+    parts = [head_html(f"{kind} outlook for {name}"), shares_bar(view, place),
              group_html(f"{kind}, chance vs normal" + (" (most counties)" if place is None else "")),
              outlook_rows_html([(outlook_when(v), row_text(place, v)) for v in (view, other)])]
     if passed((CPC_DATES.get(view) or {}).get("end")):
@@ -689,7 +689,7 @@ def hazard_card(place):
                      ("Share in severe drought or worse now", f"{severe:.1f}%" if 9.5 <= severe < 10 else f"{round(severe)}%", False)]
         body.append(rows_html(rows))
     rule = " A county's category is the worst one that covers at least 10% of it." if DM_NOW else ""
-    return panel_html(bar, head, *body, small_html(HAZARD_NOTE + rule))
+    return panel_html(head, bar, *body, small_html(HAZARD_NOTE + rule))
 
 
 def hazard_hover(place):

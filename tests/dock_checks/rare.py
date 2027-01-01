@@ -75,7 +75,7 @@ NAMES = '''async ([fips]) => { await window.lab.draw('rare', fips);
     }
     return fillText.apply(this, arguments);
   };
-  c.draw(); c.ctx.fillText = fillText;
+  c.draw(); delete c.ctx.fillText;      // an own copy left behind would hide the words from the checks that follow
   return { names: names.sort((a, b) => a.left - b.left), left: c.chartArea.left, right: c.chartArea.right }; }'''
 
 

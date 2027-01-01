@@ -43,8 +43,8 @@ function placeCodes(data) {
 
 // Data files that views read besides their shapes, loaded in idle moments after the first map so that the first
 // switch to such a view does not wait for them: the feature modules' data (the Drought forecast weeks, the Compare
-// weeks list). The charts in files of their own (meta.chart_files) stay on demand, loaded when their view opens. The
-// service worker (sw.js START_DATA) stores all of these for offline use.
+// weeks list). The views' charts and their files follow (preloadCharts). The service worker (sw.js) stores all of
+// these for offline use.
 function viewDataFiles() {
   return ['dcast/sites.json', 'compare/index.json'];
 }
@@ -148,7 +148,7 @@ async function setupMap(data) {
 }
 
 async function start() {
-  // Draw the buttons and the sidebar note at once from the built-in copy, and show them once the fonts are in (or after
+  // Draw the buttons at once from the built-in copy, and show them once the fonts are in (or after
   // a second at most), so nothing on the page moves when the fonts or the data arrive.
   const asked = requestedView(FALLBACK_META.view_buttons);
   drawHeader(FALLBACK_META.topics, asked.topic);

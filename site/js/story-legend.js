@@ -3,6 +3,7 @@
 // (legend.json) and the shares from the class list in the numbers panel (panels.json), both written by the data
 // pipeline. When the numbers list the shares of the legend's classes, the legend shows them and that list is hidden in
 // the data card, so the classes are not listed twice; otherwise the legend is left exactly as the pipeline wrote it.
+// (A county that is all one class has a list of that class alone, 100%.)
 const SHARE = /^(.*\S)\s+(\d+(?:\.\d+)?%)$/;
 
 function swatchOf(cell) {
@@ -16,15 +17,18 @@ function legendClasses(legend) {
   return classes.length && classes.every((c) => c.label && c.swatch) ? classes : null;
 }
 
-// The numbers panel's list of class shares: { table, shares: [{ label, share, swatch }] }, or null.
-function shareList(nums) {
+const NO_DROUGHT = 'No drought';   // the one class a list may name that is not in the legend (the Drought Monitor's)
+
+// The numbers panel's list of class shares: { table, shares: [{ label, share, swatch }] }, or null. Every line is one of
+// the legend's classes or "No drought".
+function shareList(nums, classes) {
   for (const table of nums.querySelectorAll('table')) {
     const cells = [...table.querySelectorAll('td')].filter((cell) => cell.textContent.trim());
     const shares = cells.map((cell) => {
       const found = SHARE.exec(cell.textContent.trim().replace(/\s+/g, ' '));
       return found && swatchOf(cell) ? { label: found[1], share: found[2], swatch: swatchOf(cell) } : null;
     });
-    if (shares.length >= 1 && shares.every(Boolean)) {
+    if (shares.length && shares.every((s) => s && (s.label === NO_DROUGHT || classes.some((c) => sameClass(c.label, s.label))))) {
       return { table, shares };
     }
   }
@@ -69,8 +73,8 @@ function row(swatch, label, share) {
 // Called after the legend and numbers panels are drawn for a place and view.
 export function mergeShares(legend, nums) {
   const classes = legendClasses(legend);
-  const list = shareList(nums);
-  if (!classes || !list || !classes.some((c) => list.shares.some((s) => sameClass(c.label, s.label)))) {
+  const list = classes && shareList(nums, classes);
+  if (!list) {
     return;
   }
   const rows = [];

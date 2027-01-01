@@ -6,8 +6,8 @@
 // and otherwise shows the point alone; points stacked on one spot are all in the pop-up, newest first, before the
 // county. A click outside Missouri, the Clear selection button, the "All of Missouri" link, or a second click on the
 // selected county returns to statewide.
-// The map stays where the user left it on these clicks, with one exception: a picked county that lies under a card or a
-// button is moved just clear of it (keepPickedClear). On a desktop the pop-up lies over the data card (the right card),
+// The map stays where the user left it on these clicks (the owner's rule), with one exception on a narrow map (a phone):
+// a picked county that the cards now cover is moved just clear of them (keepPickedClear). On a desktop the pop-up lies over the data card (the right card),
 // as wide as it, and ends above the chart dock, so it covers neither the map's open area nor the chart; a cyan ring marks
 // the clicked site while its pop-up is open, and a light white veil fades everything outside the selected county.
 // Otherwise only an explicit request moves the map: the pop-up's "Zoom to" and "Pan to" buttons, the Zoom to selection
@@ -285,8 +285,8 @@ function followSelection(s, changed) {
 }
 
 // ------------------------------------------------------------------ the picked county stays in sight
-// Picking a county changes the cards: a longer headline makes the phone's top card taller, and the tool card gains a
-// row. When the county is then under one of them, the map moves just far enough to clear it, in one short pan without a
+// On a phone, picking a county changes the cards: a longer headline makes the top card taller, and the tool card gains
+// a row. When the county is then under one of them, the map moves just far enough to clear it, in one short pan without a
 // zoom; the county picked next starts from where the map was before.
 const CLEAR_PX = 6;      // px kept free around the county
 const SETTLE_MS = 120;   // the cards have their new heights by then (headline.js writes its lines a moment later)
@@ -308,6 +308,9 @@ function clearingMove(box, { open, taken }) {
 }
 
 async function keepPickedClear() {
+  if (!isNarrowMap()) {
+    return;   // on a wider map a click never moves the map
+  }
   const { fips } = state;
   await chartSettled();
   await new Promise((resolve) => { setTimeout(resolve, SETTLE_MS); });

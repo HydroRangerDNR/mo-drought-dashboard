@@ -183,13 +183,8 @@ def dm_weekly_json():
 
 
 # ---------------------------------------------------------------- page settings and source status
-# These four texts were fixed text in the Dashboards definition (section 12); the page shows them the same way.
-MAP_TITLE_TEXT = "Click a county for details. Click outside Missouri or press Clear selection to return to statewide."
-SIDEBAR_NOTE = ("<p style='font-size:12.5px;color:#4C5868;line-height:1.45;margin:0 0 8px'>Find a county by name with the "
-                "search button on the map.</p><p style='font-size:12.5px;color:#4C5868;line-height:1.45;margin:0 0 8px'>"
-                "Streamgages (Streams) and wells (Groundwater): click one for its details. The same click also selects "
-                "the county it is in.</p><p style='font-size:12.5px;color:#4C5868;line-height:1.45;margin:0 0 8px'>For "
-                "awareness only. Data are provisional. Sources and dates: menu at top right.</p>")
+# Fixed texts of the page (the hint under the legend, and the "no data" sentences of the Dashboards version).
+MAP_TITLE_TEXT = "Click a county to see its numbers."
 NO_DATA = {"hero": "No Drought Monitor statistics for this week yet. See Sources.",
            "take": "No Drought Monitor statistics for this week yet. See Sources.",
            "nums": "No numbers for this place and view yet. See Sources.",
@@ -217,7 +212,7 @@ def meta_json():
             "trend_classes": [{"color": c, "label": l} for c, l in TREND_CLASSES],
             # the map classes of each view, [[color, label], ...]: the charts of js/dock/ use the map's own colors
             "view_classes": {view: [list(c) for c in classes] for view, classes in VIEW_CLASSES.items()},
-            "map_title": MAP_TITLE_TEXT, "sidebar_note_html": SIDEBAR_NOTE, "no_data": NO_DATA,
+            "map_title": MAP_TITLE_TEXT, "no_data": NO_DATA,
             "sources_html": sources_html(), "sources": status_rows(),
             "view_info": VIEW_INFO, "chart_view_data": CHART_FOR_VIEW,      # section 9d: views added on GitHub
             "chart_files": CHART_FILES,

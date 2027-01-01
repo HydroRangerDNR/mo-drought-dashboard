@@ -133,7 +133,8 @@ def join_up(parts):
 def fetch_forecast_days(counties):
     """WPC forecast for each part of the 7 days: the band covering most of each county, as fetch_rain_forecast finds it
     for the 7-day total. The parts are renewed one by one through the day, so at some hours the last ones belong to the
-    next forecast and leave a gap of 12 hours; parts saved earlier that go with the same 7-day total are kept then."""
+    next forecast and leave a gap of 12 hours; parts saved earlier that go with the same 7-day total are kept then. So
+    they are when the first part starts later than the total (seen on Jan 1, 2027 at 1 AM)."""
     parts = []
     for layer in FORECAST_PARTS:
         start, end, issued = wpc_period(layer)
@@ -146,7 +147,8 @@ def fetch_forecast_days(counties):
         parts.append({"start": start, "end": end, "issued": issued, "band": band})
     start, end, issued = wpc_period(11)
     kept = load_cache("source_forecast_days.json")
-    if not join_up(parts) and kept and kept["issued"] == issued and join_up(kept["parts"]):
+    whole = join_up(parts) and parts[0]["start"] == start
+    if not whole and kept and kept["issued"] == issued and join_up(kept["parts"]) and kept["parts"][0]["start"] == kept["start"]:
         return kept
     return {"start": start, "end": end, "issued": issued, "parts": parts}
 
@@ -286,15 +288,16 @@ def band_range(bands):
     return [round(mean_of(v), 3) for v in (bands, [band_top(b) for b in bands], [band_middle(b) for b in bands])]
 
 
-def forecast_days():
-    """The parts of the forecast when they belong to the 7-day forecast on the map, else []."""
+def forecast_by_day():
+    """The forecast by day when it belongs to the 7-day forecast on the map, else None."""
     source = RESULTS.get("forecast_days")
-    if not source or not FORECAST or source["issued"][:10] != result("forecast", "issued"):
-        return []
-    return source["parts"]
+    return source if source and FORECAST and source["issued"][:10] == result("forecast", "issued") else None
 
 
-PARTS = forecast_days()
+BY_DAY = forecast_by_day()
+# The parts, when they start with the 7 days. Later parts can belong to the next forecast, which the chart shows as a gap;
+# when the first one does, the days cannot be told apart, and the chart shows the 7-day total alone.
+PARTS = BY_DAY["parts"] if BY_DAY and BY_DAY["parts"] and BY_DAY["parts"][0]["start"] == BY_DAY["start"] else []
 
 
 def utc(text):
@@ -303,7 +306,7 @@ def utc(text):
 
 def week_start():
     """When the 7 days of the forecast start: 12:00 UTC, or 00:00 UTC in the evening's forecast."""
-    return utc(RESULTS["forecast_days"]["start"] if PARTS else f"{result('forecast', 'issued') or TODAY} 12:00:00")
+    return utc(BY_DAY["start"] if BY_DAY else f"{result('forecast', 'issued') or TODAY} 12:00:00")
 
 
 def week_mornings():

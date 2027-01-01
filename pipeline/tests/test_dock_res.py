@@ -199,6 +199,13 @@ class ReservoirRules(unittest.TestCase):
         self.assertEqual(out["hover"]["29137"], ["Mark Twain Lake: no recent reading"])
         self.assertIn("No reading since Aug 15", out["numbers"]["29137"])
 
+    def test_an_older_reading_has_its_day(self):
+        """The card's heading has the day of the newest reading of all lakes. On Jan 1, 2027 it said "Jan 1" over "11:00 PM"."""
+        out = build(mark_twain=a_lake(-6.0, last=TODAY - dt.timedelta(days=1)))
+        self.assertIn("Reservoir levels, Aug 20", out["numbers"]["29137"])
+        self.assertIn("Lake level, Aug 19, 1:00 PM", out["numbers"]["29137"])
+        self.assertIn("Lake level, 1:00 PM", out["numbers"]["29209"])
+
     def test_a_service_that_is_silent_for_days(self):
         """The last good copy: after 2 days the charts still end today; after 5 no lake has a recent reading, and the files the
         page reads are there all the same."""

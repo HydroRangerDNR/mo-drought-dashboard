@@ -294,10 +294,17 @@ def forecast_by_day():
     return source if source and FORECAST and source["issued"][:10] == result("forecast", "issued") else None
 
 
+def parts_apart(source):
+    """The parts of the forecast, when each has its own days: they start with the 7 days, and none starts before the one
+    before it ends. The weather service renews them one by one, in no fixed order. When the last ones are newer, they leave a
+    gap, which the chart shows; in any other order two parts would share a day, and the chart shows the 7-day total alone: []."""
+    parts = source["parts"] if source else []
+    apart = all(a["end"] <= b["start"] for a, b in zip(parts, parts[1:]))
+    return parts if apart and parts and parts[0]["start"] == source["start"] else []
+
+
 BY_DAY = forecast_by_day()
-# The parts, when they start with the 7 days. Later parts can belong to the next forecast, which the chart shows as a gap;
-# when the first one does, the days cannot be told apart, and the chart shows the 7-day total alone.
-PARTS = BY_DAY["parts"] if BY_DAY and BY_DAY["parts"] and BY_DAY["parts"][0]["start"] == BY_DAY["start"] else []
+PARTS = parts_apart(BY_DAY)
 
 
 def utc(text):

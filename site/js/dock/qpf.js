@@ -42,6 +42,12 @@ function datesClear(columns, dayPx) {
   return dates.every(({ at, half }, i) => !i || at - half >= dates[i - 1].at + dates[i - 1].half + DATE_GAP);
 }
 
+// "Tue-Wed is from" or "Sun and later are from": the parts after the gap, which belong to a newer forecast than the others.
+function newerDays(parts) {
+  const newer = parts.slice(parts.findIndex((p, i) => i && p.start > parts[i - 1].end));
+  return newer.length === 1 ? `${datesOf(newer[0]).split(',')[0]} is from` : `${weekday(dayOf(newer[0].start))} and later are from`;
+}
+
 // Dates for days too narrow for "Wed, Dec 30": the month at the first day and where one starts, else the bare day. Pairs of
 // forecast days get their weekdays, which the title uses, "Sun-Mon 3-4", where there is room.
 function shortenDates(columns, dayPx) {
@@ -299,7 +305,7 @@ export function build(place, [file]) {
   return {
     title: titleOf(place, week, parts),
     note: !parts.length ? 'The forecast by day is not available today'
-      : notByDay.length ? `${datesOf(parts[parts.length - 1]).split(',')[0]} is from a newer forecast`
+      : notByDay.length ? `${newerDays(parts)} a newer forecast`
         : `A ${fell.length && hourOf(fell[0].start) !== hour ? 'forecast ' : ''}day runs from ${hour} to ${hour}`,
     key: [{ color: STRIPES, text: 'Low to high end of the forecast' },
       { color: '#FFFFFF', text: statewide ? 'Almost no rain' : 'No rain', mark: 'dot' }],

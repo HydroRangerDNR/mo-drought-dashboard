@@ -373,6 +373,23 @@ def sites_expected(data, view, fips, name):
     return f'{who} {state}', sub
 
 
+# How the headline sits in the story card: how many px its box and letters reach past the card's padding on each side (0
+# or less: inside), and whether anything of it is cut. The range gives the rectangles of the box and of each line of
+# text that is drawn. It leaves out the pieces that layout.css and mobile.css hide beside the "All of Missouri" link in
+# a low window and on a phone (.kicker-dot, .kicker-what): asked one by one, those answer 0, 0, 0, 0, as if they were
+# left of the card.
+FIT = '''const card = document.getElementById("story-card");
+  const edge = card.getBoundingClientRect(), style = getComputedStyle(card);
+  const box = document.querySelector("#hero .hero-box"), place = box.querySelector(":scope > div > div");
+  const range = document.createRange();
+  range.selectNode(box);
+  const drawn = [...range.getClientRects()];
+  return { past_right: Math.max(...drawn.map((r) => r.right)) - (edge.right - parseFloat(style.paddingRight)),
+           past_left: edge.left + parseFloat(style.paddingLeft) - Math.min(...drawn.map((r) => r.left)),
+           cut: box.scrollHeight > box.clientHeight + 1 || place.scrollWidth > place.clientWidth,
+           scroll: document.documentElement.scrollWidth, width: innerWidth };'''
+
+
 def load_data(base):
     names = {'meta': 'meta.json', 'places': 'places.json', 'panels': 'panels.json', 'legend': 'legend.json',
              'gages': 'gages.geojson', 'wells': 'wells.geojson', 'chart': 'chart.json',
@@ -606,14 +623,9 @@ def test_fit(c, browser, base, out, errors, name, viewport, data):
             go(page, hash_for(meta, view, fips))
             read_hero(page, view)
             time.sleep(0.3)
-            fit = js(page, '''const card = document.getElementById("story-card").getBoundingClientRect();
-              const parts = [...document.querySelectorAll("#hero .hero-box *")].map((e) => e.getBoundingClientRect());
-              const box = document.querySelector("#hero .hero-box");
-              return { wide: parts.filter((r) => r.right > card.right + 1 || r.left < card.left - 1).length,
-                       cut: box.scrollHeight > box.clientHeight + 1,
-                       scroll: document.documentElement.scrollWidth, width: innerWidth };''')
-            c.check(f'{name}: the {view} headline at {fips} fits in the story card, not cut', fit['wide'] == 0
-                    and not fit['cut'] and fit['scroll'] <= fit['width'], fit)
+            fit = js(page, FIT)
+            c.check(f'{name}: the {view} headline at {fips} fits in the story card, not cut', fit['past_right'] < 0.5
+                    and fit['past_left'] < 0.5 and not fit['cut'] and fit['scroll'] <= fit['width'], fit)
             c.check(f'{name}: no NaN, null, undefined or None on screen ({view})', not bad_text(page))
             wait_map_idle(page, START_S)
             page.screenshot(path=os.path.join(out, f'{name}_{view}_{fips}.png'))

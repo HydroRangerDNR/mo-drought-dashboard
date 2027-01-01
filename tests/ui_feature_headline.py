@@ -260,7 +260,7 @@ def expected(data, view, fips, week=1):
         phase = plan['fips'][fips]
         a, b = re.search(r'(\d+) of (\d+) primary indices', plan['hover'][fips]).groups()
         return f'Indices point to {phase_name(plan["classes"][phase])}', \
-            f'{a} of {b} primary indices with a value point to Phase {phase}'
+            f'{a} of {b} indices with a value agree'
     if view == 'rare':
         v, _ = panel.value(r'^Palmer index, \w+ \d{4}')
         number, rank = v.split(', ')

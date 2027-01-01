@@ -432,7 +432,7 @@ async function plan(p) {
   const agree = ((view.hover || {})[p.fips] || '').match(/(\d+) of (\d+) primary indices/);
   const color = view.classes[phase][0];
   return { head: `Indices point to ${phaseName(view.classes[phase])}`,
-    sub: agree ? `${agree[1]} of ${agree[2]} primary indices with a value point to Phase ${phase}` : 'Middle phase of the primary indices',
+    sub: agree ? `${agree[1]} of ${agree[2]} indices with a value agree` : 'Middle phase of the primary indices',
     color: color === '#FFFFFF' ? NEUTRAL : color };
 }
 

@@ -509,7 +509,7 @@ def check_page(c, browser, base, meta, only, out):
         c.check(f'{view}: pointing at Callaway County shows a hover box', bool(tip), tip)
         if view not in MAY_NAME_DM:
             c.check(f'{view}: the hover box is about this view, not the Drought Monitor', tip and not names_dm(tip), tip)
-        if view in hover:
+        if view in hover and 'Callaway' in tip:      # a well in the middle of the county answers for itself
             c.check(f'{view}: the hover box ends with the dataset and its date', tip.splitlines()[-1:] == [hover[view]['what']],
                     [tip, hover[view]['what']])
         page.screenshot(path=os.path.join(out, f'page-{view}.png'))

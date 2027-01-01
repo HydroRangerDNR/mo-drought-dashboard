@@ -354,7 +354,7 @@ function clearHover() {
 // ------------------------------------------------------------------ the place the dock's chart points at
 // Kind of site -> its map source and the property that holds its id (map-setup.js; map-views.js for a points view).
 const siteSource = (kind) => ({ gage: ['gages', 'site_no'], well: ['wells', 'site_no'], point: [`view-${state.view}`, 'id'] }[kind]);
-const RING = 9;          // px around a streamgage's symbol, as map-select.js rings a picked one
+const RING = 12;         // px around a streamgage's symbol: wider than a picked one's ring (map-select.js), easier to find
 let pointedCounty = null;
 
 // The marks, over everything else on the map (map-setup.js draws a picked county and site the same way). The county's is
@@ -378,7 +378,7 @@ function addPointedLayers() {
       'circle-radius': ['get', 'ring'],
       'circle-color': 'rgba(0, 255, 255, 0.25)',
       'circle-stroke-color': '#00FFFF',
-      'circle-stroke-width': 2,
+      'circle-stroke-width': 3,
     },
   });
 }
@@ -387,7 +387,7 @@ function addPointedLayers() {
 function ringAround(source, key, id) {
   const site = map.querySourceFeatures(source, { filter: ['==', ['get', key], id] })[0];
   const size = site && site.properties.symbol_radius;
-  return site ? { type: 'Feature', properties: { ring: size ? size + 2.3 : RING }, geometry: site.geometry } : EMPTY;
+  return site ? { type: 'Feature', properties: { ring: size ? size + 5.3 : RING }, geometry: site.geometry } : EMPTY;
 }
 
 // Marks the place the dock's chart points at (null: none), without the tooltip.

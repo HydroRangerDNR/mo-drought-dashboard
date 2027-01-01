@@ -654,9 +654,9 @@ html:not([data-features]):not([data-view="dm"]) #hero {
 }
 
 /* A low window (a laptop): the story card tightens so that the first lines of its paragraph show. The line above the
-   headline names the dataset and its date, so the legend's title goes. Three notes stay, because they say what the
-   classes are ("Percentile for the date"), and so does the title of the Palmer index, whose map is newer than the month
-   in its headline. */
+   headline names the dataset and its date, so the legend's title goes (screen readers still read it). Four notes stay:
+   three say what the classes are ("Percentile for the date") and one that a phase is not a declaration. So does the title
+   of the Palmer index, whose map is newer than the month in its headline. */
 @media (min-width: 901px) and (max-height: 760px) {
   .story-card {
     padding-top: 10px;
@@ -703,10 +703,17 @@ html:not([data-features]):not([data-view="dm"]) #hero {
     margin-top: 7px;
   }
 
-  html:not([data-view="soil"], [data-view="eddi"], [data-view="rare"], [data-view="pdsi"]) .legend-panel > div:first-child:not(.lookback-badge),
+  html:not([data-view="soil"], [data-view="eddi"], [data-view="rare"], [data-view="plan"], [data-view="pdsi"]) .legend-panel > div:first-child:not(.lookback-badge),
   html:not([data-view="pdsi"]) .legend-panel > div:first-child > span:first-child,
   html[data-view="pdsi"] .legend-panel > div:first-child > span + span {
-    display: none;
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .story-actions button {
+    margin-top: 0;
+    padding-block: 3px;
+    font-size: 13px;
   }
 
   .story-card .legend-panel table {

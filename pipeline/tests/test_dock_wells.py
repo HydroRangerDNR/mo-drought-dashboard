@@ -146,7 +146,8 @@ class ChartFiles(unittest.TestCase):
                 self.assertEqual((w["fips"], w["ft"], w["level_class"]), (fips, own["well"]["ft"], own["well"]["level"]))
                 self.assertEqual(len({len(own[k]) for k in ("values", "p25", "p50", "p75")}), 1)
                 self.assertLessEqual(len(own["well"]["steps"]), 3)
-                self.assertEqual((own["well"]["steps"] or [{"trend": "Not enough data"}])[-1]["trend"], w["trend_class"], fips)
+                now = [s["trend"] for s in own["well"]["steps"] if s["to"] == own["well"]["date"]]
+                self.assertEqual(now or ["Not enough data"], [w["trend_class"]], fips)
             else:
                 self.assertIn(own["nearest"], self.wells)
 

@@ -141,12 +141,13 @@ def last_30_days(w, back=0):
 
 def trend_weeks():
     """How many wells were rising, steady and falling on each week of the past year, by the map's own rule, and the
-    percent of wells usually rising on that date (the middle one of the past years). The last week is the map's."""
+    percent of wells usually rising on that date (the middle one of the past years). The last week is the map's. No weeks
+    without the 10-year record (the thresholds are unknown) or when the daily levels end a week or more before the map's."""
     history_end = max((f["past"].index.max() for f in WELL_FACTS.values() if f["past"] is not None), default=None)
-    if history_end is None:         # without the 10-year record the wells' thresholds are unknown
+    end, levels_end = to_date(WELLS_DATE), max((f["levels_to"] or w["date"] for w in WELLS if (f := WELL_FACTS.get(w["site_id"]))), default=None)
+    if history_end is None or (end - to_date(levels_end)).days >= 7:
         return {"weeks": [], "rising": [], "steady": [], "falling": [], "usual_rising": []}
     start = min(to_date(f["daily"]["start"]) for f in WELL_FACTS.values())
-    end = to_date(WELLS_DATE)
     weeks = [end - dt.timedelta(days=7 * k) for k in range(53) if end - dt.timedelta(days=7 * k + TREND_DAYS - 1) >= start][::-1]
     at_week = {name: [0] * len(weeks) for name in ("Rising", "Steady", "Falling")}
     past_rising, past_judged = np.zeros((GW_HISTORY_YEARS, len(weeks))), np.zeros((GW_HISTORY_YEARS, len(weeks)))
@@ -345,18 +346,18 @@ def level_take(place):
         return "Groundwater levels are not available today. See Sources."
     if place is not None:
         return county_level_take(place)
-    parts = []
+    regions = []
     worst = region_counts(ranked, lambda w: is_level(w, "Much below normal"))
     if worst and worst[0][1]:
         _, n, total, region = worst[0]
-        parts.append(f"Levels are lowest in {region}: {n} of {n_wells(total)} {'is' if n == 1 else 'are'} much below normal.")
+        regions.append(f"lowest in {region} ({n} of {n_wells(total)} much below normal)")
     best = region_counts(ranked, lambda w: is_level(w, "Above normal", "Much above normal"))
     if best and best[0][1] and best[0][3] != (worst[0][3] if worst else None):
         _, n, total, region = best[0]
-        parts.append(f"They are highest in {region}: {n} of {total} {'is' if n == 1 else 'are'} above normal.")
-    then = middle_level(-13)
+        regions.append(f"highest in {region} ({n} of {n_wells(total)} above normal)")
+    parts, then = [f"Levels are {' and '.join(regions)}."] if regions else [], middle_level(-13)
     if is_num(then) and abs(MIDDLE_FT - then) >= 0.3:
-        parts.append(f"Against usual, the middle well is {feet(MIDDLE_FT - then, ' feet')} {'higher' if MIDDLE_FT > then else 'lower'} than 12 weeks ago.")
+        parts.append(f"The middle well {'gained' if MIDDLE_FT > then else 'lost'} {feet(MIDDLE_FT - then, ' feet')} against usual in 12 weeks.")
     return " ".join(parts) or f"{n_wells(len(ranked))} can be compared with normal today."
 
 
@@ -406,7 +407,7 @@ def county_level_take(place):
     parts.append(f"That is {text}.")
     lowest = min((x for x in wells if is_num(x["ft"])), key=lambda x: x["ft"])
     if lowest["ft"] < w["ft"]:      # a well in a milder class can be farther down in feet, because it always moves more
-        parts.append(f"{lowest['name']} is farther below usual in feet ({feet(lowest['ft'], '')}), but its level swings more from year to year.")
+        parts.append(f"{lowest['name']} is farther below in feet ({feet(lowest['ft'], '')}), but it swings more from year to year.")
     return " ".join(parts)
 
 
@@ -570,7 +571,7 @@ def county_trend_numbers(place):
     moving = [step for pair in steps for step in pair if step and step["trend"] != "Steady"]
     note = "Feet: average of the last 3 days against the first 3." if any(has_feet(step) for step in moving) else ""
     why = ["the water did not end where its trend says"] * any(step["mixed"] for step in moving)
-    why += ["levels are missing at one end"] * any(step["change"] is None for step in moving)
+    why += ["daily levels are missing"] * any(step["change"] is None for step in moving)
     note += f" No feet: {', or '.join(why)}." if why else ""
     return panel_html(head_html(f"Wells in {place['county_name']} ({len(wells)}), to {day_text(max(w['date'] for w in wells))}"),
                       well_table(("Well", "Last 30 days", "30 days before"), rows), small_html(note.strip()) if note else "")

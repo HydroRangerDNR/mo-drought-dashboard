@@ -28,7 +28,7 @@ export function build(place, [state, own]) {
     return stepsChart(place, own);
   }
   if (!state || !state.weeks.length) {
-    return { title: 'Well levels, 30-day trend', empty: 'Groundwater trends are not available today.' };
+    return { title: 'Well levels, 30-day trend', empty: 'The trends of the past weeks are not available today.' };
   }
   return tideChart(place, state, own);
 }
@@ -171,9 +171,16 @@ function stepWords(step) {
   return hasFeet(step) ? `${step.change > 0 ? '↑' : '↓'} ${feet(step.change)}` : step.trend;
 }
 
-function stepsTitle({ name, steps }) {
-  const now = steps[steps.length - 1];
-  const before = steps.length > 1 && hasFeet(steps[steps.length - 2]) ? steps[steps.length - 2] : null;
+// How many steps ago a step ended: 0 for the last 30 days. (A step with too few levels is not in the file.)
+const stepsAgo = (step, well) => Math.round((dayNumber(well.date) - dayNumber(step.to)) / STEP_DAYS);
+
+function stepsTitle(well) {
+  const { name, steps } = well;
+  const now = steps.find((s) => stepsAgo(s, well) === 0);
+  const before = steps.find((s) => stepsAgo(s, well) === 1 && hasFeet(s));
+  if (!now) {
+    return `The ${name} has too few daily levels for a 30-day trend`;
+  }
   const after = before ? `after ${before.trend.toLowerCase()} ${feet(before.change)}` : '';
   if (now.mixed) {
     return `The ${name}'s trend is ${now.trend.toLowerCase()}, but it ended the 30 days ${ended(now)}`;
@@ -223,16 +230,16 @@ function stepsChart(place, own) {
           title: (items) => (items.length ? shortDay(isoOf(items[0].raw.x)) : ''),
           label: ({ raw }) => {
             const step = stepOf(raw.x);
-            return [`Water ${fixed(raw.y)} feet below the ground`, ...(step ? stepLinesOfTip(step, well.threshold) : [])];
+            return [`Water ${fixed(raw.y)} feet below the ground`, ...(step ? tipLines(step, well.threshold) : [])];
           },
         },
       },
-      plugins: [stepArrows(place, steps), moreWater()],
+      plugins: [stepArrows(place, well), moreWater()],
     }),
   };
 }
 
-function stepLinesOfTip(step, threshold) {
+function tipLines(step, threshold) {
   const span = `over the 30 days to ${shortDay(step.to)}`;
   if (hasFeet(step)) {
     return [`${step.change > 0 ? 'Up' : 'Down'} ${feet(step.change)} ${span}`, 'Average of the last 3 days against the first 3'];
@@ -242,8 +249,9 @@ function stepLinesOfTip(step, threshold) {
 }
 
 // Each step's arrow with its words, and a thin divider between the steps.
-function stepArrows(place, steps) {
-  const captions = ['60 to 90 days ago', '30 to 60 days ago', 'Last 30 days'];
+function stepArrows(place, well) {
+  const { steps } = well;
+  const captions = ['Last 30 days', '30 to 60 days ago', '60 to 90 days ago'];
   return {
     id: 'stepArrows',
     beforeDatasetsDraw(c) {
@@ -267,7 +275,7 @@ function stepArrows(place, steps) {
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'center';
       steps.forEach((s, i) => {
-        const isLast = i === steps.length - 1;
+        const isLast = stepsAgo(s, well) === 0;
         const color = s.mixed ? STEADY : trendColor(place, s.trend);
         const middle = x.getPixelForValue((dayNumber(s.from) + dayNumber(s.to)) / 2);
         let level = (top + bottom) / 2;
@@ -283,7 +291,7 @@ function stepArrows(place, steps) {
         if (captioned) {
           ctx.font = `${isLast ? 600 : 400} 11px ${FONT_FAMILY}`;
           ctx.fillStyle = INK2;
-          ctx.fillText(captions[captions.length - steps.length + i], middle, top + 6);
+          ctx.fillText(captions[stepsAgo(s, well)], middle, top + 6);
         }
         // the words above or below the arrow, where they hide fewer of the days, clear of the caption (on a phone, of the
         // "More water" of the first step), on white so that the dots do not show through

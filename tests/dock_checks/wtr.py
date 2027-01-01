@@ -111,6 +111,10 @@ def check(c, lab, base):
             wrong = step_problems(step, rise(daily["values"], end), measured(daily["values"], end), well["threshold"])
             if wrong:
                 problems.append((fips, step, wrong))
+        if shown["trend_class"] == "Not enough data":
+            if "too few daily levels" not in chart["title"]:
+                problems.append((fips, chart["title"]))
+            continue
         wrong = title_problem(chart["title"], well["steps"][-1]) or (
             f"the cards do not give the feet of {chart['title']!r}" if feet_not_in(chart["title"], said[fips]) else None)
         if wrong:

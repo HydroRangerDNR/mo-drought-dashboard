@@ -11,7 +11,7 @@
 import { chartConfig, timeScale, refLine, dayNumber, shortDay, isoOf, fixed, plural, INK, INK2, NAVY, FONT_FAMILY } from './tools.js';
 
 const FAR = 20;                        // feet below normal counted in the title
-const TICKS = [0, 200, 100, 50, 10];   // feet above and below; the later ones only where the labels stay apart
+const TICKS = [0, 100, 200, 50, 10];   // feet above and below; the later ones only where the labels stay apart
 const LABEL_GAP = 13;                  // px between two labels of an axis
 const SWINGS = 10;                     // feet from usual at which a "normal" well gets a word of explanation
 const WATER = '#1F5FA8';
@@ -126,9 +126,10 @@ function stemChart(place, state, own) {
 }
 
 // The feet of TICKS that lie on the scale, each kept only where its label stays clear of the ones before it. The scale's
-// own height decides, because the dock takes its final size after the chart is built.
+// own height decides, because the dock takes its final size after the chart is built; it still counts about 14 px that the
+// row under the plot takes afterwards.
 function stemTicks(scale) {
-  const pixels = scale.height / (scale.max - scale.min);
+  const pixels = (scale.height - 14) / (scale.max - scale.min);
   const kept = [];
   TICKS.flatMap((ft) => (ft ? [ft, -ft] : [0])).map(drawn).forEach((value) => {
     if (value >= scale.min && value <= scale.max && kept.every((v) => Math.abs(v - value) * pixels >= LABEL_GAP)) {

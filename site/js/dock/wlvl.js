@@ -199,12 +199,18 @@ function stemWords(wells, mark, phone) {
       const tip = (w) => y.getPixelForValue(drawn(w.ft));
       const spot = (i) => x.left + (x.width * (i + 0.5)) / wells.length;
       const free = Math.max(0, wells.findIndex((w) => tip(w) < bottom - 18));
-      const taken = Math.max(0, wells.findIndex((w) => tip(w) < top + 18));
+      const taken = wells.findIndex((w) => tip(w) < top + 18);           // -1 when every well is near or below its usual level
       const end = (w) => `${w.name}, ${phone ? feet(w.ft) : fromUsual(w.ft)}`;
-      say(`Lowest: ${end(low)}`, spot(free) + 6, bottom - 7, 'left', INK2);
-      say(`Highest: ${end(high)}`, spot(taken) - 8, top + 7, 'right', INK2);
-      if (!phone) {
-        say('Long stems are drawn shorter to fit: read the feet at the left', right - 4, bottom - 7, 'right', INK2);
+      const [lowest, highest] = [`Lowest: ${end(low)}`, `Highest: ${end(high)}`];
+      const hint = 'Long stems are drawn shorter to fit: read the feet at the left';
+      ctx.font = `400 11px ${FONT_FAMILY}`;
+      const [wideLow, wideHigh, wideHint] = [lowest, highest, hint].map((text) => ctx.measureText(text).width);
+      // where nearly all wells are far below (or above) usual, the words stay in the plot and cross some stems
+      const lowAt = Math.min(spot(free) + 6, right - wideLow - 4);
+      say(lowest, lowAt, bottom - 7, 'left', INK2);
+      say(highest, Math.max(taken < 0 ? right - 4 : spot(taken) - 8, x.left + wideHigh + 4), top + 7, 'right', INK2);
+      if (!phone && lowAt + wideLow + 12 < right - 4 - wideHint) {
+        say(hint, right - 4, bottom - 7, 'right', INK2);
       }
       say('Usual level for the date', right - 4, zero + 10, 'right', INK, 600);
       // the pointer: words left or right of a thin line down to the well
